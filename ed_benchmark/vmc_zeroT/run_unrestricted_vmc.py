@@ -39,6 +39,8 @@ from unrestricted_ansatz import (FullSpaceTrial, primitive_geometry, particle_nu
     ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS, InsufficientESS)
 from unrestricted_schedule import (SCHEDULE_DEFAULTS,add_schedule_arguments,point_schedule,
     validate_schedule,training_phase,training_budgets)
+from unrestricted_optimization import (split_chains,subset_evaluation,
+    limit_wavefunction_step,validation_check)
 
 
 def write_json(path, data):
@@ -114,6 +116,8 @@ def save_checkpoint(out, theta, step, history, sampler, bfgs, initial_hash,
         best_theta=best_theta,best_score=best_score,elapsed_seconds=elapsed,
         cpu_seconds=np.nan if cpu_seconds is None else cpu_seconds,
         rss_baseline=baseline,rss_peak=peak,bfgs_steps=bfgs.steps,
+        optimizer_controls_version=1,bfgs_step_scale=bfgs.step_scale,
+        bfgs_reject_streak=bfgs.reject_streak,bfgs_validation_fraction=bfgs.validation_fraction,
         bfgs_s=np.array([s for s,y in bfgs.history]).reshape(-1,len(theta)),
         bfgs_y=np.array([y for s,y in bfgs.history]).reshape(-1,len(theta)))
     if sampler is not None:
@@ -155,6 +159,17 @@ def restore_checkpoint(out, trial, sampler, bfgs, initial_hash):
                 sampler.rng.bit_generator.state = json.loads(str(z['sampler_rng_json']))
             bfgs.steps = int(z['bfgs_steps'])
             bfgs.history = [(s.copy(),y.copy()) for s,y in zip(z['bfgs_s'],z['bfgs_y'])]
+            if ('optimizer_controls_version' in z and 'bfgs_validation_fraction' in z
+                    and int(z['optimizer_controls_version'])==1
+                    and float(z['bfgs_validation_fraction'])==bfgs.validation_fraction):
+                bfgs.step_scale = float(z['bfgs_step_scale'])
+                bfgs.reject_streak = int(z['bfgs_reject_streak'])
+                if not np.isfinite(bfgs.step_scale) or not 0<bfgs.step_scale<=1 or not 0<=bfgs.reject_streak<3:
+                    raise ValueError('Invalid checkpoint optimizer step controls')
+            else:
+                # Old secants used the entire pool, including validation chains.
+                bfgs.history.clear();bfgs.steps = 0
+                state['optimizer_controls_migrated'] = True
     return state
 
 
@@ -218,7 +233,7 @@ def make_trial(g, nf, a):
 
 
 def source_hashes(a):
-    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
+    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_optimization.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
         names.append('unrestricted_observables.py')
     if a.get('geometry') == 'ring3':
@@ -275,6 +290,7 @@ def worker(a):
     print(f'[init] parameters ready; initializing {a["chains"]} Markov chains',flush=True)
     sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains'],a.get('sweep_size')) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
+    bfgs.validation_fraction = a.get('validation_fraction',.25) if sampler is not None and a['optimizer']=='bfgs' else 0.
     hashes = source_hashes(a)
     history,start_step,elapsed_before,cpu_before = [],0,0.,0.
     previous_baseline,previous_peak,legacy = None,0,False
@@ -291,12 +307,15 @@ def worker(a):
         events = json.loads(event_path.read_text()) if event_path.exists() else []
         events.append(dict(resumed_from_step=start_step,legacy_parameters_only=legacy,
             sampler_rng_restored=not legacy and sampler is not None,
-            optimizer_history_restored=not legacy,settings=a,source_sha256=hashes))
+            optimizer_history_restored=not legacy and not state.get('optimizer_controls_migrated',False),
+            optimizer_controls_migrated=state.get('optimizer_controls_migrated',False),settings=a,source_sha256=hashes))
         write_json(event_path,events)
         detail = 'legacy parameters; fresh chains/RNG and optimizer history' if legacy else 'parameters, chains/RNG and optimizer history'
         resume_progress = (f'final evaluation after {start_step} steps' if start_step==a['steps']
                     else f'continuing at {start_step+1}/{a["steps"]}')
         print(f'[resume] {a["ansatz"]}/{a["optimizer"]}: {resume_progress}; {detail}',flush=True)
+        if state.get('optimizer_controls_migrated'):
+            print('[resume] new step controls: rebuild curvature history; parameters and chains/RNG preserved',flush=True)
         write_csv(out/'history.csv',history)
     opt_start = time.perf_counter()
     cpu_start = time.process_time()
@@ -313,6 +332,7 @@ def worker(a):
             print(f'[step] {label}, {phase["stage"]}, samples={phase["train_samples"]}',flush=True)
             if phase['stage_bfgs_reset']:
                 bfgs.history.clear(); bfgs.steps = 0
+                bfgs.step_scale,bfgs.reject_streak = 1.,0
                 print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}; reset K-BFGS history',flush=True)
             t0 = time.perf_counter()
             if exact is not None:
@@ -323,10 +343,16 @@ def worker(a):
                 ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
                     progress=progress('energy '+label))
             eval_seconds = time.perf_counter()-t0
+            fit_mask,validation_mask,fit_chains,validation_chains = split_chains(
+                len(ev.occ),a['chains'],a.get('validation_fraction',.25) if exact is None and a['optimizer']=='bfgs' else 0.)
+            fit_ev = subset_evaluation(ev,fit_mask,fit_chains) if validation_mask is not None else ev
+            validation_ev = subset_evaluation(ev,validation_mask,validation_chains)
+            if validation_ev is not None:
+                print(f'[pool] fit={len(fit_ev.occ)} ({fit_chains} chains), held-out={len(validation_ev.occ)} ({validation_chains} chains)',flush=True)
             if ev.energy < best_score:
                 best_score,best_theta = ev.energy,theta.copy()
             t0 = time.perf_counter()
-            grad,jac,alloc = energy_gradient(trial,theta,ev,a['chunk_size'],
+            grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
                 store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
                 progress=progress('gradient '+label))
             gradient_seconds = time.perf_counter()-t0
@@ -344,6 +370,7 @@ def worker(a):
             if not np.all(np.isfinite(direction)) or np.dot(grad,direction) <= 0:
                 direction = grad.copy()
                 bfgs.history.clear()
+                bfgs.steps = 0
                 info['direction_fallback'] = True
             lr = phase['learning_rate']
             if a.get('schedule','constant') == 'constant':
@@ -354,7 +381,22 @@ def worker(a):
             if norm > a['max_step_norm']:
                 delta *= a['max_step_norm']/norm
             t0 = time.perf_counter()
+            if exact is None and a['optimizer']=='bfgs':
+                delta,trust_info = limit_wavefunction_step(trial,theta,fit_ev,delta,a['chunk_size'],
+                    a.get('wavefunction_radius',.1),progress=progress('step control '+label))
+                # Independent block limits can change a cross-block BFGS direction.
+                if float(grad@delta)>=0:
+                    bfgs.history.clear();bfgs.steps = 0
+                    delta = -lr*grad
+                    delta *= min(1.,a['max_step_norm']/max(np.linalg.norm(delta),1e-300))
+                    delta,trust_info = limit_wavefunction_step(trial,theta,fit_ev,delta,a['chunk_size'],a.get('wavefunction_radius',.1))
+                    info['direction_fallback'] = True
+                info.update(trust_info)
+            used_scale = bfgs.step_scale if a['optimizer']=='bfgs' else 1.
+            info['step_scale_before'] = used_scale
+            delta *= used_scale
             accepted,new_ev = False,None
+            overlap_scale = None
             trials = 0
             for backtrack in range(a['max_backtracks']+1):
                 trials += 1
@@ -365,34 +407,54 @@ def worker(a):
                         else mc_evaluation(trial,proposal,ev.occ,a['V'],a['chunk_size'],reference=ev,
                             progress=progress(f'line-search {label} trial={trials}'),
                             min_ess=a['min_ess_fraction']*len(ev.occ)))
-                    ess_ok = exact is not None or candidate.ess >= a['min_ess_fraction']*len(ev.occ)
-                    print(f'[line-search] E={candidate.energy:.9f}, ESS={candidate.ess:.1f}/{len(ev.occ)}, ESS_ok={ess_ok}',flush=True)
-                    if ess_ok and candidate.energy <= ev.energy+1e-4*float(grad@delta):
+                    candidate_fit = subset_evaluation(candidate,fit_mask,fit_chains) if validation_mask is not None else candidate
+                    ess_ok = exact is not None or candidate_fit.ess >= a['min_ess_fraction']*len(fit_ev.occ)
+                    val_ok = True
+                    if validation_ev is not None:
+                        candidate_validation = subset_evaluation(candidate,validation_mask,validation_chains)
+                        val_ok,val_info = validation_check(validation_ev,candidate_validation,validation_chains,
+                            a['min_ess_fraction'],a.get('validation_sigma',0.))
+                        info.update(val_info)
+                        print(f'[validation] dE={val_info["validation_energy_change"]:.6g} +/- {val_info["validation_change_error"]:.3g}, ESS={candidate_validation.ess:.1f}/{len(candidate_validation.occ)}, pass={val_ok}',flush=True)
+                    print(f'[line-search] E_fit={candidate_fit.energy:.9f}, ESS={candidate_fit.ess:.1f}/{len(fit_ev.occ)}, ESS_ok={ess_ok}',flush=True)
+                    if ess_ok and (validation_ev is None or val_info['validation_ess_ok']):
+                        if overlap_scale is None:overlap_scale = used_scale
+                    if ess_ok and val_ok and candidate_fit.energy <= fit_ev.energy+1e-4*float(grad@delta):
                         accepted,new_ev = True,candidate
+                        new_fit_ev = candidate_fit
                         break
                 except InsufficientESS as error:
                     print(f'[line-search] ESS={error.ess:.1f}/{len(ev.occ)} below {error.minimum:g}; skip local energy and backtrack',flush=True)
                 except (FloatingPointError,np.linalg.LinAlgError):
                     pass
-                delta *= .5
+                if backtrack<a['max_backtracks']:
+                    delta *= .5;used_scale *= .5
             if accepted:
                 if a['optimizer']=='bfgs':
                     # Same exact sum or reweighted MC pool at both ends of
                     # the secant. Finite-history storage does not retain O_sa.
-                    next_grad,_,_ = energy_gradient(trial,proposal,new_ev,a['chunk_size'],
+                    next_grad,_,_ = energy_gradient(trial,proposal,new_fit_ev,a['chunk_size'],
                         progress=progress('secant-gradient '+label))
                     info.update(bfgs.update(delta,next_grad-grad))
                 theta = proposal
                 if new_ev.energy < best_score:
                     best_score,best_theta = new_ev.energy,theta.copy()
-            else:
-                bfgs.history.clear()
-                info['bfgs_reset'] = True
+            if a['optimizer']=='bfgs':
+                # A new noisy direction need not inherit tiny scales tried only
+                # because a previous direction failed energy/hold-out checks.
+                control_scale = used_scale if accepted or overlap_scale is None else overlap_scale
+                failure_restart = bfgs.record_step(accepted,control_scale)
+                info['bfgs_failure_restart'] = failure_restart
+                info['bfgs_reset'] = bool(info.get('bfgs_reset',False) or failure_restart)
+                info['step_scale_after'] = bfgs.step_scale
+                info['optimizer_reject_streak'] = bfgs.reject_streak
             line_seconds = time.perf_counter()-t0
             row = dict(step=step,E=ev.energy,E_per_site=ev.energy/g.Ns,
                 point_role=a.get('point_role','anchor'),**phase,
                 mc_E_error=ev.error,variance=ev.variance,gradient_norm=float(np.linalg.norm(grad)),
                 accepted=accepted,E_correlated_after=None if new_ev is None else new_ev.energy,
+                E_fit_before=fit_ev.energy,E_fit_after=None if new_ev is None else new_fit_ev.energy,
+                fit_samples=len(fit_ev.occ),validation_samples=0 if validation_ev is None else len(validation_ev.occ),
                 line_search_trials=trials,step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
                 acceptance=acceptance,sampling_local_seconds=eval_seconds,gradient_seconds=gradient_seconds,
                 direction_seconds=solve_seconds,line_search_seconds=line_seconds,
@@ -465,6 +527,8 @@ def worker(a):
         geometry=a.get('geometry','primitive'),torus_matrix=g.M.tolist(),
         spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
+        wavefunction_radius=a.get('wavefunction_radius',.1),validation_fraction=a.get('validation_fraction',.25),
+        validation_sigma=a.get('validation_sigma',0.),
         steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
         resumed_from_step=start_step,resumed_from_legacy_checkpoint=legacy,training_this_invocation_seconds=invocation_seconds,
         training_baseline_rss_mib=baseline/2**20,training_peak_rss_mib=max(previous_peak,memory.peak)/2**20,
@@ -491,6 +555,8 @@ def worker(a):
         notes=['RSS is sampled every 10ms and includes NumPy/SciPy/runtime memory.',
                'Peak derivative output block excludes internal matrix-multiplication workspaces.',
                'BFGS depth is a restart period; no dense inverse Hessian is stored.',
+               'MC BFGS uses streaming per-block wavefunction tangent limits and held-out whole-chain checks.',
+               'Importance-weight ESS does not measure Markov-chain autocorrelation or guarantee unbiased reweighting.',
                'Exact evaluation and ED memory are excluded from MC training RSS.',
                'best_training_params may be biased by MC selection; reported energy is the last iterate.',
                'Legacy checkpoints recover parameters/trace, but not old RNG/chains, CPU time, or full RSS peak.'])
@@ -576,8 +642,11 @@ def parser():
     p.add_argument('--sr-learning-rate',type=float)
     p.add_argument('--bfgs-depth',type=int,help='Restart period; default min(L1,L2), paper gives no numerical K')
     p.add_argument('--max-step-norm',type=float,default=.5)
-    p.add_argument('--max-backtracks',type=int,default=6)
+    p.add_argument('--max-backtracks',type=int,default=12)
     p.add_argument('--min-ess-fraction',type=float,default=.3)
+    p.add_argument('--wavefunction-radius',type=float,default=.1,help='MC BFGS tangent std limit per F/Q, Jastrow and backflow block; 0 disables')
+    p.add_argument('--validation-fraction',type=float,default=.25,help='Fraction of whole MC chains held out of BFGS gradients; 0 disables')
+    p.add_argument('--validation-sigma',type=float,default=0.,help='Allowed held-out energy increase in paired standard errors; default requires nonincrease')
     p.add_argument('--sr-shift',type=float,default=.05)
     p.add_argument('--cg-tol',type=float,default=1e-6); p.add_argument('--cg-maxiter',type=int,default=100)
     p.add_argument('--max-jacobian-mib',type=float,default=4096)
@@ -625,7 +694,7 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel'}
+    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
@@ -725,6 +794,10 @@ def main(result_name='comparison'):
         raise ValueError('--sweep-size must be positive')
     if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
         raise ValueError('burn and backtracks must be nonnegative')
+    if not (np.isfinite(a['wavefunction_radius']) and a['wavefunction_radius']>=0
+            and np.isfinite(a['validation_fraction']) and 0<=a['validation_fraction']<1
+            and np.isfinite(a['validation_sigma']) and a['validation_sigma']>=0):
+        raise ValueError('Require radius>=0, 0<=validation-fraction<1, validation-sigma>=0, all finite')
     if a['pair_samples'] < 0 or a['pair_origins'] < 1:
         raise ValueError('Require pair-samples >= 0 and pair-origins >= 1')
     if (a['schedule']=='constant' and a['samples'] % a['chains']) or a['eval_samples'] % a['chains']:

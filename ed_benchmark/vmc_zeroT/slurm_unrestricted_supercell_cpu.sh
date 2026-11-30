@@ -33,6 +33,12 @@ SWEEP_SIZE="${SWEEP_SIZE:-auto}"
 PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"
 # Exact cached low-rank updates; full is the independent recomputation check.
 AMPLITUDE_KERNEL="${AMPLITUDE_KERNEL:-cached}"
+# BFGS step controls. ESS is kept as a weight-concentration check.
+WAVEFUNCTION_RADIUS="${WAVEFUNCTION_RADIUS:-0.1}"
+VALIDATION_FRACTION="${VALIDATION_FRACTION:-0.25}"
+VALIDATION_SIGMA="${VALIDATION_SIGMA:-0}"
+MAX_BACKTRACKS="${MAX_BACKTRACKS:-12}"
+MIN_ESS_FRACTION="${MIN_ESS_FRACTION:-0.3}"
 # Training schedule. Edit the defaults here when submitting without --export.
 SCHEDULE="${SCHEDULE:-three-stage}"
 ANCHOR_ITER="${ANCHOR_ITER:-230}"
@@ -81,6 +87,9 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --backflow "${BACKFLOW:-bond}" --bfgs-depth "${BFGS_DEPTH:-10}"
   --amplitude-kernel "$AMPLITUDE_KERNEL"
+  --wavefunction-radius "$WAVEFUNCTION_RADIUS" --validation-fraction "$VALIDATION_FRACTION"
+  --validation-sigma "$VALIDATION_SIGMA" --max-backtracks "$MAX_BACKTRACKS"
+  --min-ess-fraction "$MIN_ESS_FRACTION"
   --eval-samples "${EVAL_SAMPLES:-8192}" --chains "${CHAINS:-16}"
   --burn "${BURN:-16}" --eval-burn "${EVAL_BURN:-128}" --thin "${THIN:-2}"
   --pair-samples "${PAIR_SAMPLES:-128}" --pair-origins "${PAIR_ORIGINS:-4}"

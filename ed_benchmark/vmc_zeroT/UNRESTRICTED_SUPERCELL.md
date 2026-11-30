@@ -29,6 +29,63 @@ F 有 Ns*(Ns-1) 个实参数，不绑定不同超胞的矩阵元素。
 Python 默认 K=min(L1,L2)，超算脚本明确设 K=10，可通过 BFGS_DEPTH 修改。
 没有新增 BFGS/SR 比较，结果表为 `branch_scan.csv`。
 
+## ESS 与 MC 更新控制
+
+ESS 在这里指 importance-weight effective sample size（重加权有效样本数）：
+
+    w_s = |Psi_new(n_s) / Psi_old(n_s)|^2
+    ESS = (sum_s w_s)^2 / sum_s w_s^2
+
+它检查旧波函数采样能否代表一个新候选波函数。1024 个等权重样本的 ESS=1024；
+若权重几乎全落在一个样本上，ESS 接近 1。默认要求 ESS >= 0.3 * 样本数。
+这是权重集中度诊断，不包含链自相关修正，也不能保证没有采样池过拟合或重加权偏差。
+旧 `run_supercell_large.py` Slater 主训练使用 VMC_SR/shared_SR/普通 SR，
+每次基于当前态采样后直接做带 SR 预条件的更新，没有这一套候选态相关采样线搜索。
+ESS 不是 Pfaffian 专属的计算；本入口的 Slater K-BFGS 同样使用它。
+
+MC K-BFGS 默认增加以下步长控制，不改变 F/Q 的自由度：
+
+- 对 F/Q、Jastrow、backflow 三块分别限制 `std(delta log Psi)`，默认每块上限 0.1。
+  灵敏度由当前训练样本的解析导数分块流式计算，额外存储仅为 samples*3；
+  不保存完整 Jacobian、不求解 SR。BFGS 仍从单位逆 Hessian 开始，更新方向再受步长限制。
+  这避免高维、含噪声的 F 方向通过统一参数范数裁剪把相关因子更新也压得过小。
+- 默认将 25% 的完整 Markov 链留出，不参与梯度与 secant 的估计。
+  16 条链时为 12 条训练、4 条验证；1024 个保留样本中 768 个用于梯度，256 个用于验证，
+  不额外增加采样数。验证链也必须满足 ESS 阈值，且重加权能量默认不得上升。
+  少于 2 条链或每链少于 4 个保留帧时，自动关闭留出检查。
+- 跨步记住可用的回溯尺度，成功后温和增大，失败后缩小；
+  一次拒绝保留 BFGS 历史，连续 3 次拒绝才重启。默认最多回溯 12 次，
+  防止所有候选在到达足够小的步长前就被耗尽。
+
+验证链用于选步长，仍不是最终独立能量估计；最终 EVAL_SAMPLES 测量保留不变。
+主日志 `E` 是该步更新前、全部链重新采样的能量；`E_fit` 和 `[validation]` 是候选检查，
+不要把候选的更低能量直接当作最终结果。`history.csv` 保存 fit/validation 样本数、
+候选验证变化及误差、分块切向标准差/裁剪因子、步长尺度与重启原因。
+若整步拒绝，validation 字段表示最后一个完成能量计算的候选，`accepted=False` 表示未采用它。
+
+sh 中可直接调整：
+
+```bash
+WAVEFUNCTION_RADIUS="${WAVEFUNCTION_RADIUS:-0.1}"
+VALIDATION_FRACTION="${VALIDATION_FRACTION:-0.25}"
+VALIDATION_SIGMA="${VALIDATION_SIGMA:-0}"
+MAX_BACKTRACKS="${MAX_BACKTRACKS:-12}"
+MIN_ESS_FRACTION="${MIN_ESS_FRACTION:-0.3}"
+```
+
+Python 对应 `--wavefunction-radius`、`--validation-fraction`、`--validation-sigma`、
+`--max-backtracks`、`--min-ess-fraction`。radius=0 关闭分块限制，validation-fraction=0
+关闭留出检查；validation-sigma>0 允许验证能量在指定倍数的配对误差内上升。
+不建议为了通过更新而降低 ESS 门槛。上述求解器控制允许在原目录续跑时修改；
+旧 checkpoint 或改变验证链比例时，首次恢复会清空不匹配的曲率历史，保留参数、链及 RNG。
+新的 checkpoint 同时保存步长尺度和连续拒绝计数，后续中断续跑精确恢复它们。
+
+本地 4x4、V=3.5、lc_same、depth=15、固定 lr=0.03 的短测中，
+每步 256 样本（192 fit + 64 validation），4 次更新全部在首次候选接受。
+更新前重新采样能量依次为 -67.689、-69.760、-69.773、-72.311；
+第 4 次更新后另取 512 样本的独立最终测量为 -72.689 +/- 0.364。
+这是优化行为检查，不能用 4 步结果声称基态收敛。
+
 ## V 连续扫描与方向
 
 默认 `--scan-mode continuation --direction up`，扫描 V=0.5,0.7,...,3.5。

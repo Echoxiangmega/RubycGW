@@ -657,6 +657,21 @@ class FiniteDepthBFGS:
         if depth < 1:
             raise ValueError('BFGS depth must be >=1')
         self.depth,self.history,self.steps = int(depth),[],0
+        self.step_scale,self.reject_streak = 1.,0
+        self.validation_fraction = 0.
+
+    def record_step(self,accepted,used_scale,restart_after=3):
+        """Remember a usable line-search scale; preserve history on one miss."""
+        if accepted:
+            self.step_scale = min(1.,max(1e-12,used_scale*1.5))
+            self.reject_streak = 0
+            return False
+        self.step_scale = min(1.,max(1e-12,used_scale*.5))
+        self.reject_streak += 1
+        if self.reject_streak>=restart_after:
+            self.history.clear();self.steps = 0;self.reject_streak = 0
+            return True
+        return False
 
     @property
     def nbytes(self):
