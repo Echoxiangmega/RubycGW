@@ -36,7 +36,7 @@ from scipy.sparse import load_npz, save_npz
 from scipy.sparse.linalg import eigsh
 
 from unrestricted_ansatz import (FullSpaceTrial, primitive_geometry, particle_number,
-    ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS)
+    ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS, InsufficientESS)
 from unrestricted_schedule import (SCHEDULE_DEFAULTS,add_schedule_arguments,point_schedule,
     validate_schedule,training_phase,training_budgets)
 
@@ -67,6 +67,24 @@ def write_csv(path, rows):
     with Path(path).open('w',newline='') as f:
         w = csv.DictWriter(f,fieldnames=keys,lineterminator='\n')
         w.writeheader(); w.writerows(rows)
+
+
+class Progress:
+    """Throttled synchronous progress; never changes RNG or numerical state."""
+    def __init__(self,label,interval=30.):
+        self.label,self.interval = label,interval
+        self.started = time.perf_counter()
+        self.last,self.previous = -float('inf'),None
+
+    def __call__(self,done,total,detail=''):
+        now = time.perf_counter()
+        final = done >= total
+        if (self.interval <= 0 or self.previous == (done,total,detail)
+                or (done > 0 and not final and now-self.last < self.interval)):
+            return
+        percent = 100*done/max(total,1)
+        print(f'[{self.label}] {percent:.1f}% ({done:g}/{total:g}) {detail}; elapsed={now-self.started:.1f}s',flush=True)
+        self.last,self.previous = now,(done,total,detail)
 
 
 def read_history(path):
@@ -223,8 +241,15 @@ def load_exact(g, nf, V, a):
 
 def worker(a):
     out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
+    started = time.perf_counter()
+    print(f'[worker] V={a["V"]:g} {a["seed"]}/{a["ansatz"]}/{a["optimizer"]}, '
+          f'{a.get("point_role","anchor")} target={a["steps"]}; output={out}',flush=True)
+    print('[init] constructing geometry, Jastrow and backflow channels',flush=True)
     g,nf = geometry(a)
     trial = make_trial(g,nf,a)
+    print(f'[init] trial ready: Ns={g.Ns}, Nf={nf}, parameters={trial.nparam}, elapsed={time.perf_counter()-started:.1f}s',flush=True)
+    def progress(label):
+        return Progress(label,a.get('progress_interval',30.))
     resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
     if resuming and (out/'initial_params.npz').exists():
         with np.load(out/'initial_params.npz',allow_pickle=False) as z:
@@ -239,12 +264,14 @@ def worker(a):
                 raise ValueError('Invalid continuation parameter vector')
             print(f'[continuation] V={a["V"]:g} from V={a["warm_start_V"]:g}: {a["warm_start"]}',flush=True)
         else:
+            print(f'[init] preparing seed {a["seed"]}',flush=True)
             theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
         np.savez(out/'initial_params.npz',theta=theta)
     init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
     if a.get('warm_start_parameter_sha256') and init_hash != a['warm_start_parameter_sha256']:
         raise ValueError('Continuation initial parameters differ from the preceding V final state')
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
+    print(f'[init] parameters ready; initializing {a["chains"]} Markov chains',flush=True)
     sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains'],a.get('sweep_size')) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
     hashes = source_hashes(a)
@@ -266,9 +293,9 @@ def worker(a):
             optimizer_history_restored=not legacy,settings=a,source_sha256=hashes))
         write_json(event_path,events)
         detail = 'legacy parameters; fresh chains/RNG and optimizer history' if legacy else 'parameters, chains/RNG and optimizer history'
-        progress = (f'final evaluation after {start_step} steps' if start_step==a['steps']
+        resume_progress = (f'final evaluation after {start_step} steps' if start_step==a['steps']
                     else f'continuing at {start_step+1}/{a["steps"]}')
-        print(f'[resume] {a["ansatz"]}/{a["optimizer"]}: {progress}; {detail}',flush=True)
+        print(f'[resume] {a["ansatz"]}/{a["optimizer"]}: {resume_progress}; {detail}',flush=True)
         write_csv(out/'history.csv',history)
     opt_start = time.perf_counter()
     cpu_start = time.process_time()
@@ -281,6 +308,8 @@ def worker(a):
             if a['time_budget'] is not None and step > start_step and start-opt_start >= a['time_budget']:
                 break
             phase = training_phase(a,step)
+            label = f'V={a["V"]:g} {a["seed"]} step={step+1}/{a["steps"]}'
+            print(f'[step] {label}, {phase["stage"]}, samples={phase["train_samples"]}',flush=True)
             if phase['stage_bfgs_reset']:
                 bfgs.history.clear(); bfgs.steps = 0
                 print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}; reset K-BFGS history',flush=True)
@@ -288,14 +317,17 @@ def worker(a):
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
             else:
-                occ,acceptance = sampler.draw(theta,phase['train_samples'],a['burn'],a['thin'])
-                ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
+                occ,acceptance = sampler.draw(theta,phase['train_samples'],a['burn'],a['thin'],
+                    progress=progress('sampling '+label))
+                ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
+                    progress=progress('energy '+label))
             eval_seconds = time.perf_counter()-t0
             if ev.energy < best_score:
                 best_score,best_theta = ev.energy,theta.copy()
             t0 = time.perf_counter()
             grad,jac,alloc = energy_gradient(trial,theta,ev,a['chunk_size'],
-                store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'])
+                store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
+                progress=progress('gradient '+label))
             gradient_seconds = time.perf_counter()-t0
             t0 = time.perf_counter()
             info = {}
@@ -326,13 +358,19 @@ def worker(a):
             for backtrack in range(a['max_backtracks']+1):
                 trials += 1
                 proposal = theta+delta
+                print(f'[line-search] {label}, trial={trials}/{a["max_backtracks"]+1}, step_norm={np.linalg.norm(delta):.4g}',flush=True)
                 try:
                     candidate = (exact.evaluate(trial,proposal,a['chunk_size']) if exact is not None
-                        else mc_evaluation(trial,proposal,ev.occ,a['V'],a['chunk_size'],reference=ev))
+                        else mc_evaluation(trial,proposal,ev.occ,a['V'],a['chunk_size'],reference=ev,
+                            progress=progress(f'line-search {label} trial={trials}'),
+                            min_ess=a['min_ess_fraction']*len(ev.occ)))
                     ess_ok = exact is not None or candidate.ess >= a['min_ess_fraction']*len(ev.occ)
+                    print(f'[line-search] E={candidate.energy:.9f}, ESS={candidate.ess:.1f}/{len(ev.occ)}, ESS_ok={ess_ok}',flush=True)
                     if ess_ok and candidate.energy <= ev.energy+1e-4*float(grad@delta):
                         accepted,new_ev = True,candidate
                         break
+                except InsufficientESS as error:
+                    print(f'[line-search] ESS={error.ess:.1f}/{len(ev.occ)} below {error.minimum:g}; skip local energy and backtrack',flush=True)
                 except (FloatingPointError,np.linalg.LinAlgError):
                     pass
                 delta *= .5
@@ -340,7 +378,8 @@ def worker(a):
                 if a['optimizer']=='bfgs':
                     # Same exact sum or reweighted MC pool at both ends of
                     # the secant. Finite-history storage does not retain O_sa.
-                    next_grad,_,_ = energy_gradient(trial,proposal,new_ev,a['chunk_size'])
+                    next_grad,_,_ = energy_gradient(trial,proposal,new_ev,a['chunk_size'],
+                        progress=progress('secant-gradient '+label))
                     info.update(bfgs.update(delta,next_grad-grad))
                 theta = proposal
                 if new_ev.energy < best_score:
@@ -380,6 +419,7 @@ def worker(a):
     np.savez(out/'final_params.npz',theta=theta)
     np.savez(out/'best_training_params.npz',theta=best_theta)
     t0 = time.perf_counter()
+    orders_accumulator = None
     with PeakRSS() as eval_memory:
         if a['ed'] or exact is not None:
             if exact is None:
@@ -391,9 +431,17 @@ def worker(a):
                 density=np.bincount(final.occ.ravel(),weights=np.repeat(final.weights,nf),minlength=g.Ns))
             final_source = 'exact_fixed_N_sum'
         else:
+            print(f'[final] independent sampling: {a["eval_samples"]} states',flush=True)
             final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'],a.get('sweep_size'))
-            occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'])
-            final = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
+            occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'],
+                progress=progress('final sampling'))
+            if a.get('measure_orders',False):
+                from unrestricted_observables import OrderAccumulator
+                orders_accumulator = OrderAccumulator(trial,np.full(len(occ),1/len(occ)))
+                print('[final] fused energy and hopping observables: one shared pass',flush=True)
+            final = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
+                hop_observer=None if orders_accumulator is None else orders_accumulator.consume,
+                progress=progress('final energy + orders'))
             initial,final_source = None,'independent_MC'
         order_summary = {}
         if a.get('measure_orders', False):
@@ -401,7 +449,8 @@ def worker(a):
             print('[observables] density, bonds, charge/current/pseudospin correlations and pairs',flush=True)
             order_summary = measure_orders(trial,theta,final,out,chunk=a['chunk_size'],
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
-                rng_seed=a['rng_seed']+200003)
+                rng_seed=a['rng_seed']+200003,accumulated=orders_accumulator,
+                progress=progress('final correlations'))
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
@@ -530,6 +579,7 @@ def parser():
     p.add_argument('--cg-tol',type=float,default=1e-6); p.add_argument('--cg-maxiter',type=int,default=100)
     p.add_argument('--max-jacobian-mib',type=float,default=4096)
     p.add_argument('--time-budget',type=float,help='Training wall-time limit per run; checked between complete steps')
+    p.add_argument('--progress-interval',type=float,default=30.,help='Seconds between progress messages within sampling/energy/gradient; 0 disables periodic messages')
     p.add_argument('--rng-seed',type=int,default=2026)
     p.add_argument('--output',type=Path,default=Path('results/unrestricted_2x2'))
     p.add_argument('--resume',action='store_true',help='Load saved settings, skip completed runs, and continue checkpoints')
@@ -572,7 +622,7 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range'}
+    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval'}
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
@@ -666,6 +716,8 @@ def main(result_name='comparison'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     validate_schedule(a)
+    if not np.isfinite(a['progress_interval']) or a['progress_interval'] < 0:
+        raise ValueError('--progress-interval must be finite and nonnegative')
     if a['sweep_size'] is not None and a['sweep_size'] < 1:
         raise ValueError('--sweep-size must be positive')
     if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
@@ -722,9 +774,8 @@ def main(result_name='comparison'):
                 prepare_reference(a,V,reference)
         for ansatz in (['slater','pfaffian'] if a['ansatz']=='both' else [a['ansatz']]):
             for seed in a['seeds']:
-                # Validate initializers before launching workers.
-                trial = make_trial(g,nf,dict(a,ansatz=ansatz))
-                trial.initialize(seed,a['seed_amplitude'],a['jitter'],a['rng_seed'])
+                # The worker initializes and validates once, with visible
+                # progress, instead of repeating the costly setup here.
                 for opt in (['bfgs','sr'] if a['optimizer']=='both' else [a['optimizer']]):
                     key = (ansatz,seed,opt)
                     warm = continuation_source(previous[key]) if a['scan_mode']=='continuation' and key in previous else {}
@@ -735,6 +786,7 @@ def main(result_name='comparison'):
                     completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)
                                  if (run/'summary.json').exists() else 0)
                     if not (a['resume'] and completed >= config['steps']):
+                        print(f'[launch] V={V:g}, seed={seed}, {config["point_role"]}, target={config["steps"]}; {run}',flush=True)
                         write_json(run/'config.json',config)
                         # Fresh process for each run: allocator high-water marks
                         # and BFGS/SR memory measurements cannot contaminate one another.

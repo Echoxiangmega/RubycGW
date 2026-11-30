@@ -202,6 +202,21 @@ python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/unrestri
 
 ## 最终关联量
 
+最终 MC 能量与 hopping 关联量共用一次流式计算。每个样本块只计算一组物理键的
+振幅比，同时累加能量、键密度矩阵、LC、BOW 和 pseudospin 的矩阵；
+不再为这些关联量做第二轮相同的 hopping 扫描。
+缓存仅限当前 chunk 的 hopping 数组及累积矩阵，不保存 samples*edges 全量缓存；
+用于 MC 分块误差的三角形电流局域值仍保存。
+配对关联有独立的四费米算符及 PAIR_SAMPLES，不能由这一轮单粒子 hopping 完全替代。
+
+重复振幅评估会先准备固定参数快照：Jastrow 合并为一个加权矩阵，
+backflow 按“自身+图邻居”的稀疏支撑精确计算 R F R^T 或 R Q；
+避免每次提案都构造全部 Jastrow features、稠密选择矩阵及相同的参数矩阵。
+零 backflow 时直接提取占据子矩阵。保留原稠密解析导数实现作为独立校验路径。
+这里仍计算完整目标 Pfaffian，不是已经实现了所有 Pfaffian/Woodbury 低秩更新。
+相关采样线搜索会先检查 ESS；低于原接受阈值的候选直接回溯，
+不再先花时间计算一个必定被拒绝候选的局域能量。接受阈值和变分目标不变。
+
 最终测量使用最后一步波函数和独立预热的 MC 链，不使用训练最低噪声能量挑选参数。
 所有 seed 都计算相同的观测量，不把 seed 名称当作优化后相的标签。
 
@@ -236,6 +251,32 @@ LC/pseudospin 二阶矩用 Hermitian 算符的局域估计量 Gram 矩阵。
 这是 CPU 全矩阵参考实现，F 参数数目、部分中间数组随 Ns^2 增长，
 采样与关联测量会反复评估完整 Pfaffian。4x4 的耗时不能从旧 Bloch/Slater
 Woodbury 版本直接外推；先短跑检查每步时间，再决定训练与最终采样预算。
+
+## 启动、首步与测量进度
+
+之前只在完整训练步结束后打印一行，首步的预热、采样、局域能量和多次线搜索
+可能持续多分钟。因此只有 geometry/scan 两行不能判断是初始化还是采样。
+现在会立即打印 launch、worker、init、step，再分别打印 sampling、energy、gradient、
+line-search、final sampling、final energy + orders、final correlations 的进度。
+去除了父进程和 worker 对同一个初态重复构造 trial/对角化的开销。
+
+sh 的 `PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"` 控制环节内部提示的秒数间隔，
+Python 对应 `--progress-interval 30`。例如改成 10 就约每 10 秒提示一次；
+提示在计算块/提案之间发出，单个块很慢时会超过该间隔。
+0 关闭这些周期提示，但保留启动、每步和线搜索事件。
+进度不改变采样 RNG、sweep、保留样本数或训练日程，可在 resume 时调整。
+
+更新后的源码只对新启动进程生效；不要依赖正在运行的旧 Python 进程自动切换实现。
+已有 checkpoint 可用原提交命令恢复，保留已完成步的参数、链、RNG 和 BFGS 历史。
+若训练完成而最终测量未完成，resume 会只补做最终测量。
+
+开发验证：49 项测试覆盖稠密/稀疏振幅一致性、复数 Jastrow/backflow、
+精确节点、融合/独立测量的一致性、禁止第二轮 hopping、低 ESS 跳过能量以及续跑。
+288 格点、16 构型的单次振幅检查中，固定参数快照路径在零相关因子时约快 7.5 倍，
+非零 Jastrow/backflow 时约快 2.5 倍；这是振幅内核计时，不代表完整任务的加速倍数。
+4x4、Nf=72、V=3.5、32 个训练样本的同初态短测中，
+ESS 提前检查跳过 5 次必拒候选的局域能量，把首步从约 70.4 秒降到 17.4 秒，
+最终参数逐项相同。这些短测不证明能量收敛，也不承诺 16384 样本的完整测量耗时。
 
 验证：`OPENBLAS_NUM_THREADS=1 python -m pytest tests/test_unrestricted_vmc.py
 tests/test_unrestricted_resume.py tests/test_unrestricted_supercell.py -q`。

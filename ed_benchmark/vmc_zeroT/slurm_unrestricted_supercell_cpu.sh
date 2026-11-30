@@ -30,6 +30,7 @@ DIRECTION="${DIRECTION:-up}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
 # Moves per chain in one sweep; auto preserves the default Nf moves.
 SWEEP_SIZE="${SWEEP_SIZE:-auto}"
+PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"
 # Training schedule. Edit the defaults here when submitting without --export.
 SCHEDULE="${SCHEDULE:-three-stage}"
 ANCHOR_ITER="${ANCHOR_ITER:-230}"
@@ -81,6 +82,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py
   --burn "${BURN:-16}" --eval-burn "${EVAL_BURN:-128}" --thin "${THIN:-2}"
   --pair-samples "${PAIR_SAMPLES:-128}" --pair-origins "${PAIR_ORIGINS:-4}"
   --chunk-size "${CHUNK_SIZE:-32}"
+  --progress-interval "$PROGRESS_INTERVAL"
   --rng-seed "${RNG_SEED:-2026}" --output "$OUT")
 if [[ "$SCHEDULE" == three-stage ]]; then
   CMD+=(--schedule three-stage

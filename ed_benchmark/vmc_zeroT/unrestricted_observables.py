@@ -23,7 +23,8 @@ def hop_estimators(trial, theta, occ, chunk=64):
     rows, edges = np.nonzero(n[:, trial.edge_i] != n[:, trial.edge_j])
     src = np.where(n[rows, trial.edge_i[edges]], trial.edge_i[edges], trial.edge_j[edges])
     dst = np.where(n[rows, trial.edge_i[edges]], trial.edge_j[edges], trial.edge_i[edges])
-    base = trial.logpsi(occ, theta)
+    prepared = trial.prepare(theta)
+    base = prepared.logpsi(occ)
     for start in range(0, len(rows), chunk):
         r, e, s, d = (v[start:start+chunk] for v in (rows, edges, src, dst))
         target = occ[r].copy()
@@ -31,7 +32,7 @@ def hop_estimators(trial, theta, occ, chunk=64):
         target.sort(axis=1)
         between = ((occ[r] > np.minimum(s,d)[:,None]) &
                    (occ[r] < np.maximum(s,d)[:,None])).sum(axis=1)
-        ratio = (1-2*(between % 2))*np.exp(trial.logpsi(target,theta)-base[r])
+        ratio = (1-2*(between % 2))*np.exp(prepared.logpsi(target)-base[r])
         values[r,e,(s != trial.edge_i[e]).astype(int)] = ratio
     return n.astype(float), values
 
@@ -111,7 +112,8 @@ def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
     multiply by the conjugate amplitude ratio, rather than assuming O=O^dag.
     """
     a,b = pair_bonds(trial.g,cell_a),pair_bonds(trial.g,cell_b)
-    base = trial.logpsi(occ,theta)
+    prepared = trial.prepare(theta)
+    base = prepared.logpsi(occ)
     out = np.zeros((len(occ),3,3),complex)
     targets, rows, coeffs, us, vs = [],[],[],[],[]
     def flush():
@@ -120,7 +122,7 @@ def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
         x,r,c,u,v = (np.concatenate(z) for z in (targets,rows,coeffs,us,vs))
         for start in range(0,len(x),chunk):
             s = slice(start,start+chunk)
-            ratio = np.exp(np.conj(trial.logpsi(x[s],theta)-base[r[s]]))
+            ratio = np.exp(np.conj(prepared.logpsi(x[s])-base[r[s]]))
             np.add.at(out,(r[s],u[s],v[s]),c[s]*ratio)
         for z in (targets,rows,coeffs,us,vs):
             z.clear()
@@ -140,41 +142,67 @@ def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
     return out
 
 
+class OrderAccumulator:
+    """Streaming observables from the energy pass; no samples*edges cache."""
+    def __init__(self,trial,weights):
+        self.trial,self.weights = trial,np.asarray(weights)
+        self.triangles,self.jc,self.pc,self.pd,self.pterms = operator_coefficients(trial)
+        ns,nt = trial.g.Ns,len(self.triangles)
+        self.density,self.nn = np.zeros(ns),np.zeros((ns,ns))
+        self.rho = np.zeros((len(trial.g.edges),2),complex)
+        self.jm,self.jj = np.zeros(nt,complex),np.zeros((nt,nt),complex)
+        self.pm,self.pp = np.zeros(ns,complex),np.zeros((ns,ns),complex)
+        self.bm,self.b2 = 0j,0.
+        self.triangle_probs = np.zeros(4)
+        self.jsamples = []
+        self.consumed = 0
+
+    def consume(self,start,n,hop):
+        self.add(n,hop,self.weights[start:start+len(n)])
+
+    def add(self,n,hop,ww):
+        trial = self.trial
+        jl = np.einsum('bed,ted->bt',hop,self.jc,optimize=True)
+        pl = np.einsum('bed,ped->bp',hop,self.pc,optimize=True)+n@self.pd.T
+        bl = ((hop[:,:,0]+hop[:,:,1])*trial.star).sum(axis=1)/len(trial.g.edges)
+        self.density += ww@n
+        self.nn += n.T@(ww[:,None]*n)
+        self.rho += np.einsum('b,bed->ed',ww,hop)
+        self.jm += ww@jl; self.jj += jl.conj().T@(ww[:,None]*jl)
+        self.pm += ww@pl; self.pp += pl.conj().T@(ww[:,None]*pl)
+        self.bm += ww@bl; self.b2 += float(ww@abs(bl)**2)
+        number = n.reshape(len(n),-1,3).sum(axis=2)
+        for k in range(4):
+            self.triangle_probs[k] += float(ww@(number == k).mean(axis=1))
+        self.jsamples.append(jl)
+        self.consumed += len(n)
+
+
 def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
-                   pair_origins=4,rng_seed=2026):
+                   pair_origins=4,rng_seed=2026,accumulated=None,progress=None):
     from run_unrestricted_vmc import write_csv, write_json
     from order_diagnostics import _peak
     g,nf = trial.g,trial.nf
-    triangles,jc,pc,pd,pterms = operator_coefficients(trial)
-    nt,ns = len(triangles),g.Ns
-    density,nn = np.zeros(ns),np.zeros((ns,ns))
-    rho = np.zeros((len(g.edges),2),complex)
-    jm,jj = np.zeros(nt,complex),np.zeros((nt,nt),complex)
-    pm,pp = np.zeros(ns,complex),np.zeros((ns,ns),complex)
-    bm,b2 = 0j,0.
-    triangle_probs = np.zeros(4)
-    jsamples,psamples,bsamples = [],[],[]
     w = ev.weights
-    # Zero-amplitude states make J_loc undefined. Their O|psi> contribution
-    # is explicitly restored by the exact operator-vector path below.
-    support = np.flatnonzero(w > 0)
-    for start in range(0,len(support),chunk):
-        ids = support[start:start+chunk]
-        n,hop = hop_estimators(trial,theta,ev.occ[ids],chunk)
-        ww = w[ids]
-        jl = np.einsum('bed,ted->bt',hop,jc,optimize=True)
-        pl = np.einsum('bed,ped->bp',hop,pc,optimize=True)+n@pd.T
-        bl = ((hop[:,:,0]+hop[:,:,1])*trial.star).sum(axis=1)/len(g.edges)
-        density += ww@n
-        nn += n.T@(ww[:,None]*n)
-        rho += np.einsum('b,bed->ed',ww,hop)
-        jm += ww@jl; jj += jl.conj().T@(ww[:,None]*jl)
-        pm += ww@pl; pp += pl.conj().T@(ww[:,None]*pl)
-        bm += ww@bl; b2 += float(ww@abs(bl)**2)
-        number = n.reshape(len(n),-1,3).sum(axis=2)
-        for k in range(4):
-            triangle_probs[k] += float(ww@(number == k).mean(axis=1))
-        jsamples.append(jl); psamples.append(pl); bsamples.append(bl)
+    fused = accumulated is not None
+    if accumulated is None:
+        accumulated = OrderAccumulator(trial,w)
+        support = np.flatnonzero(w > 0)
+        for start in range(0,len(support),chunk):
+            ids = support[start:start+chunk]
+            n,hop = hop_estimators(trial,theta,ev.occ[ids],chunk)
+            accumulated.add(n,hop,w[ids])
+            if progress: progress(min(start+chunk,len(support)),len(support),'hopping observables')
+    elif (accumulated.trial is not trial or accumulated.consumed != len(ev.occ)
+          or not np.array_equal(accumulated.weights,w)):
+        raise ValueError('Fused measurement accumulator does not match final samples/weights')
+    triangles,pterms = accumulated.triangles,accumulated.pterms
+    nt,ns = len(triangles),g.Ns
+    density,nn,rho = accumulated.density,accumulated.nn,accumulated.rho
+    jm,jj,pm,pp = accumulated.jm,accumulated.jj,accumulated.pm,accumulated.pp
+    bm,b2 = accumulated.bm,accumulated.b2
+    triangle_probs,jsamples = accumulated.triangle_probs,accumulated.jsamples
+    if progress: progress(0,1,'structure factors from accumulated matrices; no new hopping evaluations')
     if ev.psi is not None:
         # Independent sparse action also covers exact wavefunction nodes.
         from observables import op_sum, current_terms
@@ -204,7 +232,8 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
                    triangle_number_mean=float(np.arange(4)@triangle_probs),
                    triangle_number_deviation_from_one=float((np.arange(4)-1)**2@triangle_probs),
                    triangle_single_occupancy_probability=float(triangle_probs[1]),
-                   observable_samples=len(ev.occ),observable_source='exact' if ev.psi is not None else 'independent_MC')
+                   observable_samples=len(ev.occ),observable_source='exact' if ev.psi is not None else 'independent_MC',
+                   hopping_measurement='fused_energy_and_orders' if fused else 'standalone_orders')
     # Historical CO_E/CO_N and intertriangle diagnostics.
     E,N = np.zeros((6,4)),np.zeros((6,2))
     for sub in range(2):
@@ -304,6 +333,7 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
         for ci in origins:
             dist = np.linalg.norm(centers[None,:,:]-centers[ci]+shifts[:,None,:],axis=2).min(axis=0)
             cj = int(np.argmax(dist))
+            if progress: progress(len(matrices),len(origins),f'pair correlations origin={ci}, samples={count}')
             samples = pair_matrix_samples(trial,theta,ev.occ[ids],int(ci),cj,chunk)
             matrices.append(samples.mean(axis=0))
             channels = []
@@ -326,6 +356,7 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
                             channel_samples=np.asarray(channel_samples),sample_indices=ids)
     write_json(out/'observables.json',summary)
     plot_maps(out,g,density,rho_edge,jm,pm,pair_rows if pair_samples else [])
+    if progress: progress(1,1,'observables and plots complete')
     return summary
 
 

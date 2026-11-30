@@ -91,6 +91,16 @@ class FullSpaceTrial:
         self.edge_i = np.array([e.i for e in g.edges])
         self.edge_j = np.array([e.j for e in g.edges])
         self.edge_t = np.array([g.t[e.kind] for e in g.edges])
+        # Fixed sparse support of T(n): self plus graph neighbours.
+        pattern = np.any(self.bmats != 0,axis=0) if self.nb else np.zeros((g.Ns,g.Ns),bool)
+        np.fill_diagonal(pattern,False)
+        width = 1+int(pattern.sum(axis=1).max())
+        self.btargets = np.repeat(np.arange(g.Ns)[:,None],width,axis=1)
+        self.bvalid = np.zeros((g.Ns,width),bool); self.bvalid[:,0] = True
+        for i in range(g.Ns):
+            neighbours = np.flatnonzero(pattern[i])
+            self.btargets[i,1:1+len(neighbours)] = neighbours
+            self.bvalid[i,1:1+len(neighbours)] = True
 
     def pack(self, matrix, v=None, eta=None):
         z = matrix.ravel() if self.ansatz == 'slater' else matrix[self.upper]
@@ -189,6 +199,10 @@ class FullSpaceTrial:
     def logpsi(self, occ, theta):
         return self._parts(occ, theta)[0]
 
+    def prepare(self, theta):
+        """Snapshot fixed parameters for repeated exact amplitude evaluations."""
+        return PreparedTrial(self,theta)
+
     def _chain_derivative(self, c, r, dn, matrix, features, base_factor):
         if self.ansatz == 'slater':
             z = (r.swapaxes(1,2)@c).reshape(len(r),-1)
@@ -251,13 +265,15 @@ class FullSpaceTrial:
                     c[j,i] = -c[i,j]
         return c
 
-    def local_energies(self, occ, theta, V, chunk=64):
+    def local_energies(self, occ, theta, V, chunk=64, hop_observer=None, progress=None):
         """Batched exact hop amplitudes, including the change of backflow.
 
         No Slater-only rank-one approximation is used when occupations change.
         """
         occ = np.asarray(occ,int)
+        prepared = self.prepare(theta)
         out = np.empty(len(occ),complex)
+        if progress: progress(0,len(occ),'local energy / hopping ratios')
         for start in range(0,len(occ),chunk):
             x = occ[start:start+chunk]
             n = np.zeros((len(x),self.g.Ns),bool)
@@ -272,15 +288,76 @@ class FullSpaceTrial:
             target.sort(axis=1)
             between = ((x[rows]>np.minimum(src,dst)[:,None]) &
                        (x[rows]<np.maximum(src,dst)[:,None])).sum(axis=1)
-            base = self.logpsi(x,theta)
+            base = prepared.logpsi(x)
+            hops = np.zeros((len(x),len(self.g.edges),2),complex) if hop_observer else None
             for a in range(0,len(target),chunk):
                 rr = slice(a,a+chunk)
-                ratio = np.exp(self.logpsi(target[rr],theta)-base[rows[rr]])
-                np.add.at(energy,rows[rr],self.edge_t[edges[rr]]*(1-2*(between[rr]%2))*ratio)
+                ratio = (1-2*(between[rr]%2))*np.exp(prepared.logpsi(target[rr])-base[rows[rr]])
+                np.add.at(energy,rows[rr],self.edge_t[edges[rr]]*ratio)
+                if hops is not None:
+                    hops[rows[rr],edges[rr],(src[rr] != self.edge_i[edges[rr]]).astype(int)] = ratio
+                if progress:
+                    done = start+len(x)*min(a+chunk,len(target))/len(target)
+                    progress(done,len(occ),f'root batch {start}:{start+len(x)}, hops {min(a+chunk,len(target))}/{len(target)}')
             out[start:start+chunk] = energy
+            if hop_observer: hop_observer(start,n.astype(float),hops)
+        if progress: progress(len(occ),len(occ),'local energy complete')
         if not np.all(np.isfinite(out)):
             raise FloatingPointError('Nonfinite local energy; check nodes/conditioning or reduce step size')
         return out
+
+
+class PreparedTrial:
+    """Exact sparse evaluation of R F R^T or R Q at fixed theta.
+
+    No variational restriction or approximate low-rank update is introduced.
+    Dense _parts remains the independent analytic-derivative reference.
+    """
+    def __init__(self, trial, theta):
+        self.trial = trial
+        matrix,v,eta = trial.unpack(theta)
+        self.matrix = matrix.copy()
+        self.nu = trial.nf/trial.g.Ns
+        self.jmat = np.einsum('k,kij->ij',v,trial.jmats,optimize=True)
+        self.jrows = self.jmat.sum(axis=1)
+        self.jconstant = .5*self.nu**2*self.jmat.sum()
+        self.has_jastrow = bool(np.any(v))
+        self.has_backflow = bool(np.any(eta))
+        if self.has_backflow:
+            b = np.einsum('k,kij->ij',eta,trial.bmats,optimize=True)
+            self.bweights = b[np.arange(trial.g.Ns)[:,None],trial.btargets]*trial.bvalid
+
+    def logpsi(self, occ):
+        t = self.trial
+        occ = np.asarray(occ,int).reshape(-1,t.nf)
+        if not self.has_backflow:
+            a = self.matrix[occ] if t.ansatz == 'slater' else self.matrix[occ[:,:,None],occ[:,None,:]]
+        else:
+            ids = t.btargets[occ]
+            filled = np.zeros((len(occ),t.g.Ns),float)
+            filled[np.arange(len(occ))[:,None],occ] = 1.
+            coeff = self.bweights[occ]*(filled[np.arange(len(occ))[:,None,None],ids]-self.nu)
+            coeff[:,:,0] += 1.
+            if t.ansatz == 'slater':
+                a = np.einsum('bip,bipa->bia',coeff,self.matrix[ids],optimize=True)
+            else:
+                a = np.zeros((len(occ),t.nf,t.nf),complex)
+                # Contract one neighbour index at a time, bounding memory by
+                # O(chunk*Nf^2*degree), rather than a five-dimensional gather.
+                for p in range(ids.shape[2]):
+                    block = self.matrix[ids[:,:,p,None,None],ids[:,None,:,:]]
+                    a += coeff[:,:,p,None]*np.einsum('bijk,bjk->bij',block,coeff,optimize=True)
+                # Roundoff-only skew projection improves elimination stability.
+                a = .5*(a-a.swapaxes(1,2))
+        if t.ansatz == 'slater':
+            sign,ab = np.linalg.slogdet(a)
+            logs = ab+1j*np.angle(sign)
+        else:
+            logs = logpf_batch(a)
+        if self.has_jastrow:
+            sub = self.jmat[occ[:,:,None],occ[:,None,:]]
+            logs += .5*sub.sum(axis=(1,2))-self.nu*self.jrows[occ].sum(axis=1)+self.jconstant
+        return logs
 
 
 class Metropolis:
@@ -298,10 +375,13 @@ class Metropolis:
         else:
             raise ValueError('Could not find nonzero initial Markov states')
 
-    def draw(self, theta, samples, burn=32, thin=2):
+    def draw(self, theta, samples, burn=32, thin=2, progress=None):
         chains = len(self.occ)
         frames = (samples+chains-1)//chains
-        logp = self.trial.logpsi(self.occ,theta).real
+        prepared = self.trial.prepare(theta)
+        logp = prepared.logpsi(self.occ).real
+        total = (burn+frames*thin)*self.sweep_size
+        if progress: progress(0,total,f'{chains} chains, {samples} retained samples, burn={burn}, thin={thin}, sweep-size={self.sweep_size}')
         saved, accepted, attempted = [], 0, 0
         for sweep in range(burn+frames*thin):
             for _ in range(self.sweep_size):
@@ -315,12 +395,14 @@ class Metropolis:
                         empty = np.setdiff1d(np.arange(self.trial.g.Ns),proposal[b],assume_unique=True)
                         proposal[b,self.rng.integers(self.trial.nf)] = self.rng.choice(empty)
                         proposal[b].sort()
-                lp = self.trial.logpsi(proposal,theta).real
+                lp = prepared.logpsi(proposal).real
                 take = np.log(self.rng.random(chains)) < 2*(lp-logp)
                 self.occ[take],logp[take] = proposal[take],lp[take]
                 accepted += int(take.sum()); attempted += chains
+                if progress: progress(attempted/chains,total,f'acceptance={accepted/attempted:.3f}, retained={len(saved)*chains}/{samples}')
             if sweep >= burn and (sweep-burn)%thin == 0:
                 saved.append(self.occ.copy())
+        if progress: progress(total,total,f'complete: retained={min(len(saved)*chains,samples)}/{samples}, acceptance={accepted/attempted:.3f}')
         return np.concatenate(saved)[:samples], accepted/attempted
 
 
@@ -350,20 +432,32 @@ def block_error(values, chains=1):
     return float(means.std(ddof=1)/np.sqrt(len(means))) if len(means)>1 else float('nan')
 
 
-def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1):
-    logs = np.concatenate([trial.logpsi(occ[a:a+chunk],theta) for a in range(0,len(occ),chunk)])
+class InsufficientESS(FloatingPointError):
+    def __init__(self,ess,minimum):
+        self.ess,self.minimum = ess,minimum
+        super().__init__(f'Correlated-sampling ESS {ess:g} below {minimum:g}')
+
+
+def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1, hop_observer=None, progress=None, min_ess=0.):
+    prepared = trial.prepare(theta)
+    logs = np.concatenate([prepared.logpsi(occ[a:a+chunk]) for a in range(0,len(occ),chunk)])
     if reference is None:
         weights = np.full(len(occ),1/len(occ))
     else:
         ratio = 2*(logs.real-reference.logs.real)
         weights = np.exp(ratio-np.max(ratio))
         weights /= weights.sum()
-    local = trial.local_energies(occ,theta,V,chunk)
+    ess = float(1/np.dot(weights,weights))
+    if reference is not None and ess < min_ess:
+        # The line search must reject this proposal regardless of its energy.
+        # Avoid millions of target amplitudes for a known unusable MC pool.
+        raise InsufficientESS(ess,min_ess)
+    local = trial.local_energies(occ,theta,V,chunk,hop_observer=hop_observer,progress=progress)
     energy = float(np.dot(weights,local).real)
     var = float(np.dot(weights,abs(local-energy)**2))
     return Evaluation(occ,logs,weights,energy,local,var,
                       block_error(local,chains) if reference is None else float('nan'),
-                      ess=float(1/np.dot(weights,weights)))
+                      ess=ess)
 
 
 class ExactProblem:
@@ -392,7 +486,7 @@ class ExactProblem:
                           ess=float(1/np.sum(abs(psi)**4)))
 
 
-def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobian_mib=4096):
+def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobian_mib=4096, progress=None):
     """BFGS streams O(chunk*P); SR explicitly stores O(samples*P).
 
     Stored SR columns are normalized amplitude derivatives (exact mode) or
@@ -406,6 +500,7 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
     grad = np.zeros(trial.nparam)
     mean = np.zeros(trial.nparam,complex)
     peak_block = 0
+    if progress: progress(0,len(ev.occ),'analytic derivatives')
     for a in range(0,len(ev.occ),chunk):
         sl = slice(a,a+chunk)
         if ev.psi is not None:
@@ -420,6 +515,7 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
         peak_block = max(peak_block,d.nbytes)
         if jac is not None:
             jac[sl] = d
+        if progress: progress(min(a+chunk,len(ev.occ)),len(ev.occ),'analytic derivatives')
     if jac is not None:
         # Center in blocks: avoid a second full samples-by-parameters array.
         for a in range(0,len(ev.occ),chunk):
