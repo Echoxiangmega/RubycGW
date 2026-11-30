@@ -66,6 +66,77 @@ def write_csv(path, rows):
         w.writeheader(); w.writerows(rows)
 
 
+def read_history(path):
+    if not path.exists():
+        return []
+    def value(x):
+        if x == '':
+            return None
+        if x in ('True','False'):
+            return x == 'True'
+        try:
+            return float(x)
+        except ValueError:
+            return x
+    with path.open(newline='',encoding='utf-8') as f:
+        rows = [{k:value(v) for k,v in row.items()} for row in csv.DictReader(f)]
+    for row in rows:
+        row['step'] = int(row['step'])
+    return rows
+
+
+def save_checkpoint(out, theta, step, history, sampler, bfgs, initial_hash,
+                    best_theta, best_score, elapsed, cpu_seconds, baseline, peak):
+    """One atomic bundle: parameters, trace, Markov/RNG and optimizer state."""
+    payload = dict(schema_version=2,theta=theta,step=step,
+        initial_parameter_sha256=initial_hash,history_json=json.dumps(history),
+        best_theta=best_theta,best_score=best_score,elapsed_seconds=elapsed,
+        cpu_seconds=np.nan if cpu_seconds is None else cpu_seconds,
+        rss_baseline=baseline,rss_peak=peak,bfgs_steps=bfgs.steps,
+        bfgs_s=np.array([s for s,y in bfgs.history]).reshape(-1,len(theta)),
+        bfgs_y=np.array([y for s,y in bfgs.history]).reshape(-1,len(theta)))
+    if sampler is not None:
+        payload.update(sampler_occ=sampler.occ,
+                       sampler_rng_json=json.dumps(sampler.rng.bit_generator.state))
+    tmp = out/'checkpoint.npz.tmp'
+    with tmp.open('wb') as f:
+        np.savez_compressed(f,**payload)
+    tmp.replace(out/'checkpoint.npz')
+
+
+def restore_checkpoint(out, trial, sampler, bfgs, initial_hash):
+    with np.load(out/'checkpoint.npz',allow_pickle=False) as z:
+        theta,step = z['theta'].copy(),int(z['step'])
+        if theta.shape != (trial.nparam,) or not np.all(np.isfinite(theta)) or step < 0:
+            raise ValueError('Invalid checkpoint parameter shape, values, or step')
+        legacy = 'schema_version' not in z
+        if not legacy and str(z['initial_parameter_sha256']) != initial_hash:
+            raise ValueError('Checkpoint initial state does not match initial_params.npz')
+        history = read_history(out/'history.csv') if legacy else json.loads(str(z['history_json']))
+        history = [row for row in history if int(row['step']) < step]
+        if [int(row['step']) for row in history] != list(range(step)):
+            raise ValueError('Checkpoint and trace disagree; preserve both files for inspection')
+        elapsed = float(history[-1]['elapsed_seconds']) if history else 0.
+        state = dict(theta=theta,start_step=step,history=history,elapsed=elapsed,
+            cpu_seconds=None,best_theta=theta.copy(),best_score=float('inf'),
+            rss_baseline=None,rss_peak=max((r['rss_bytes'] for r in history),default=0),legacy=legacy)
+        if not legacy:
+            state.update(elapsed=float(z['elapsed_seconds']),cpu_seconds=float(z['cpu_seconds']),
+                         best_theta=z['best_theta'].copy(),best_score=float(z['best_score']),
+                         rss_baseline=int(z['rss_baseline']),rss_peak=int(z['rss_peak']))
+            if not np.isfinite(state['cpu_seconds']):
+                state['cpu_seconds'] = None
+            if sampler is not None:
+                occ = z['sampler_occ'].copy()
+                if occ.shape != sampler.occ.shape:
+                    raise ValueError('Checkpoint chain shape differs; keep --chains unchanged')
+                sampler.occ = occ
+                sampler.rng.bit_generator.state = json.loads(str(z['sampler_rng_json']))
+            bfgs.steps = int(z['bfgs_steps'])
+            bfgs.history = [(s.copy(),y.copy()) for s,y in zip(z['bfgs_s'],z['bfgs_y'])]
+    return state
+
+
 def rss_bytes():
     if sys.platform == 'win32':
         if _psutil is None:
@@ -130,20 +201,52 @@ def worker(a):
     out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
     g,nf = geometry(a)
     trial = FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'])
-    theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
+    resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
+    if resuming and (out/'initial_params.npz').exists():
+        with np.load(out/'initial_params.npz',allow_pickle=False) as z:
+            theta = z['theta'].copy()
+        if theta.shape != (trial.nparam,):
+            raise ValueError('Initial parameter shape does not match this run')
+    else:
+        theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
+        np.savez(out/'initial_params.npz',theta=theta)
     init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
-    np.savez(out/'initial_params.npz',theta=theta)
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
     sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains']) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
-    history = []
-    opt_start = time.perf_counter()
+    source_hashes = {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
+                     for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')}
+    history,start_step,elapsed_before,cpu_before = [],0,0.,0.
+    previous_baseline,previous_peak,legacy = None,0,False
     best_theta,best_score = theta.copy(),float('inf')
+    if resuming:
+        state = restore_checkpoint(out,trial,sampler,bfgs,init_hash)
+        theta,start_step,history = state['theta'],state['start_step'],state['history']
+        elapsed_before,cpu_before = state['elapsed'],state['cpu_seconds']
+        best_theta,best_score = state['best_theta'],state['best_score']
+        previous_baseline,previous_peak,legacy = state['rss_baseline'],state['rss_peak'],state['legacy']
+        if start_step > a['steps']:
+            raise ValueError(f'Checkpoint already has {start_step} steps; do not reduce --steps')
+        event_path = out/'resume_events.json'
+        events = json.loads(event_path.read_text()) if event_path.exists() else []
+        events.append(dict(resumed_from_step=start_step,legacy_parameters_only=legacy,
+            sampler_rng_restored=not legacy and sampler is not None,
+            optimizer_history_restored=not legacy,settings=a,source_sha256=source_hashes))
+        write_json(event_path,events)
+        detail = 'legacy parameters; fresh chains/RNG and optimizer history' if legacy else 'parameters, chains/RNG and optimizer history'
+        progress = (f'final evaluation after {start_step} steps' if start_step==a['steps']
+                    else f'continuing at {start_step+1}/{a["steps"]}')
+        print(f'[resume] {a["ansatz"]}/{a["optimizer"]}: {progress}; {detail}',flush=True)
+        write_csv(out/'history.csv',history)
+    opt_start = time.perf_counter()
     cpu_start = time.process_time()
     with PeakRSS() as memory:
-        for step in range(a['steps']):
+        baseline = memory.baseline if previous_baseline is None else previous_baseline
+        save_checkpoint(out,theta,start_step,history,sampler,bfgs,init_hash,best_theta,best_score,
+                        elapsed_before,cpu_before,baseline,max(previous_peak,memory.peak))
+        for step in range(start_step,a['steps']):
             start = time.perf_counter()
-            if a['time_budget'] is not None and step and start-opt_start >= a['time_budget']:
+            if a['time_budget'] is not None and step > start_step and start-opt_start >= a['time_budget']:
                 break
             t0 = time.perf_counter()
             if exact is not None:
@@ -163,6 +266,9 @@ def worker(a):
             if a['optimizer']=='sr':
                 direction,info = sr_direction(jac,grad,a['sr_shift'],a['cg_tol'],a['cg_maxiter'])
                 del jac
+                if info['sr_regularization_retries']:
+                    print(f'[SR damping] step={step+1}, shift={info["sr_shift_effective"]:g}, '
+                          f'diag_shift={info["sr_relative_shift"]:g}, residual={info["cg_relative_residual"]:.3g}',flush=True)
             else:
                 direction = bfgs.direction(grad)
             solve_seconds = time.perf_counter()-t0
@@ -210,16 +316,21 @@ def worker(a):
                 line_search_trials=trials,step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
                 acceptance=acceptance,sampling_local_seconds=eval_seconds,gradient_seconds=gradient_seconds,
                 direction_seconds=solve_seconds,line_search_seconds=line_seconds,
-                step_seconds=time.perf_counter()-start,elapsed_seconds=time.perf_counter()-opt_start,
+                step_seconds=time.perf_counter()-start,elapsed_seconds=elapsed_before+time.perf_counter()-opt_start,
                 rss_bytes=rss_bytes(),**alloc,**info)
             history.append(row)
+            # The checkpoint owns its trace, so a crash between these writes
+            # cannot mix parameters from one step with a trace from another.
+            save_checkpoint(out,theta,step+1,history,sampler,bfgs,init_hash,best_theta,best_score,
+                row['elapsed_seconds'],None if cpu_before is None else cpu_before+time.process_time()-cpu_start,
+                baseline,max(previous_peak,memory.peak))
             write_csv(out/'history.csv',history)
-            np.savez(out/'checkpoint.npz',theta=theta,step=step+1)
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
                   f"E={ev.energy:.9f} +/- {ev.error:.3g}, accept={accepted}, "
                   f"t={row['elapsed_seconds']:.2f}s",flush=True)
-    training_seconds = time.perf_counter()-opt_start
-    training_cpu_seconds = time.process_time()-cpu_start
+    invocation_seconds = time.perf_counter()-opt_start
+    training_seconds = elapsed_before+invocation_seconds
+    training_cpu_seconds = None if cpu_before is None else cpu_before+time.process_time()-cpu_start
     highwater_bytes = peak_rss_bytes()
     training_highwater = None if highwater_bytes is None else highwater_bytes/2**20
     # Evaluate the last iterate, not the noisy minimum among training scores.
@@ -248,8 +359,9 @@ def worker(a):
         spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
         steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
-        training_baseline_rss_mib=memory.baseline/2**20,training_peak_rss_mib=memory.peak/2**20,
-        training_peak_rss_increase_mib=(memory.peak-memory.baseline)/2**20,
+        resumed_from_step=start_step,resumed_from_legacy_checkpoint=legacy,training_this_invocation_seconds=invocation_seconds,
+        training_baseline_rss_mib=baseline/2**20,training_peak_rss_mib=max(previous_peak,memory.peak)/2**20,
+        training_peak_rss_increase_mib=max(0,max(previous_peak,memory.peak)-baseline)/2**20,
         process_highwater_after_training_mib=training_highwater,
         final_evaluation_peak_rss_mib=eval_memory.peak/2**20,
         final_evaluation_seconds=time.perf_counter()-t0,
@@ -264,15 +376,17 @@ def worker(a):
         direction_seconds=sum(r['direction_seconds'] for r in history),
         line_search_seconds=sum(r['line_search_seconds'] for r in history),
         accepted_steps=sum(r['accepted'] for r in history),
-        cg_retried_steps=sum(r.get('cg_retried',False) for r in history),
-        max_cg_relative_residual=max((r.get('cg_relative_residual',0.) for r in history),default=0.),
-        source_sha256={name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
-                       for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')},
+        cg_retried_steps=sum(bool(r.get('cg_retried',False)) for r in history),
+        max_cg_relative_residual=max((r.get('cg_relative_residual') or 0. for r in history),default=0.),
+        sr_regularized_steps=sum((r.get('sr_regularization_retries') or 0)>0 for r in history),
+        max_sr_relative_shift=max((r.get('sr_relative_shift') or 0. for r in history),default=0.),
+        source_sha256=source_hashes,
         notes=['RSS is sampled every 10ms and includes NumPy/SciPy/runtime memory.',
                'Peak derivative output block excludes internal matrix-multiplication workspaces.',
                'BFGS depth is a restart period; no dense inverse Hessian is stored.',
                'Exact evaluation and ED memory are excluded from MC training RSS.',
-               'best_training_params may be biased by MC selection; reported energy is the last iterate.'])
+               'best_training_params may be biased by MC selection; reported energy is the last iterate.',
+               'Legacy checkpoints recover parameters/trace, but not old RNG/chains, CPU time, or full RSS peak.'])
     if a.get('reference'):
         z = np.load(Path(a['reference'])/'reference.npz')
         e0 = float(z['eigenvalues'][0])
@@ -347,9 +461,36 @@ def parser():
     p.add_argument('--time-budget',type=float,help='Training wall-time limit per run; checked between complete steps')
     p.add_argument('--rng-seed',type=int,default=2026)
     p.add_argument('--output',type=Path,default=Path('results/unrestricted_2x2'))
-    p.add_argument('--resume',action='store_true',help='Reuse completed runs with identical settings; partial runs restart')
+    p.add_argument('--resume',action='store_true',help='Load saved settings, skip completed runs, and continue checkpoints')
     p.add_argument('--worker-config',type=Path,help=argparse.SUPPRESS)
     return p
+
+
+def resolve_arguments(argv=None):
+    """--resume --output DIR inherits omitted arguments from that run."""
+    argv = sys.argv[1:] if argv is None else argv
+    p = parser()
+    args = vars(p.parse_args(argv))
+    if args['resume'] and args['worker_config'] is None:
+        settings_path = args['output'].resolve()/'settings.json'
+        if not settings_path.exists():
+            raise FileNotFoundError(f'Cannot resume: {settings_path} does not exist')
+        saved = json.loads(settings_path.read_text())
+        options = {flag:action.dest for action in p._actions for flag in action.option_strings}
+        explicit = {options[token.split('=',1)[0]] for token in argv if token.split('=',1)[0] in options}
+        args.update({key:value for key,value in saved.items() if key not in explicit})
+        args['output'] = Path(args['output'])
+        args['resume'] = True
+    return args
+
+
+def check_resume_settings(saved, settings):
+    # Solver controls may change to recover a failed solve; the physical
+    # system, ansatz, initialization and sampling distribution stay fixed.
+    mutable = {'output','steps','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib'}
+    changed = [key for key,value in saved.items() if key not in mutable and settings.get(key)!=value]
+    if changed:
+        raise ValueError(f'Resume changes incompatible settings: {", ".join(changed)}; use a new output directory')
 
 
 def make_plots(out, summaries):
@@ -380,7 +521,7 @@ def make_plots(out, summaries):
 
 
 def main():
-    a = vars(parser().parse_args())
+    a = resolve_arguments()
     if a['worker_config']:
         worker(json.loads(a['worker_config'].read_text())); return
     g,nf = geometry(a)
@@ -404,10 +545,20 @@ def main():
     if (out/'settings.json').exists():
         if not a['resume']:
             raise FileExistsError(f'{out} already has settings; use a new output directory or --resume')
-        if json.loads((out/'settings.json').read_text()) != settings:
-            raise ValueError('Resume settings differ; use a new output directory')
+        saved_settings = json.loads((out/'settings.json').read_text())
+        check_resume_settings(saved_settings,settings)
+        if saved_settings != settings:
+            audit_path = out/'settings_history.json'
+            audit = json.loads(audit_path.read_text()) if audit_path.exists() else []
+            audit.append(dict(previous=saved_settings,current=settings))
+            write_json(audit_path,audit)
     write_json(out/'settings.json',settings)
     import scipy
+    if a['resume'] and (out/'runtime.json').exists():
+        audit_path = out/'runtime_history.json'
+        audit = json.loads(audit_path.read_text()) if audit_path.exists() else []
+        audit.append(json.loads((out/'runtime.json').read_text()))
+        write_json(audit_path,audit)
     write_json(out/'runtime.json',dict(python=sys.version,numpy=np.__version__,scipy=scipy.__version__,
         platform=platform.platform(),cpu_count=os.cpu_count(),
         thread_environment={k:os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')},
@@ -430,12 +581,14 @@ def main():
                 for opt in (['bfgs','sr'] if a['optimizer']=='both' else [a['optimizer']]):
                     run = out/tag/ansatz/seed/opt; run.mkdir(parents=True,exist_ok=True)
                     config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
-                                  reference=str(reference) if reference.exists() else None)
-                    write_json(run/'config.json',config)
-                    if not (a['resume'] and (run/'summary.json').exists()):
+                                  reference=str(reference) if reference.exists() else None,resume=a['resume'])
+                    completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)
+                                 if (run/'summary.json').exists() else 0)
+                    if not (a['resume'] and completed >= a['steps']):
+                        write_json(run/'config.json',config)
                         # Fresh process for each run: allocator high-water marks
                         # and BFGS/SR memory measurements cannot contaminate one another.
-                        with (run/'run.log').open('w') as log:
+                        with (run/'run.log').open('a' if a['resume'] else 'w') as log:
                             proc = subprocess.Popen([sys.executable,__file__,'--worker-config',str(run/'config.json')],
                                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
                             for line in proc.stdout:

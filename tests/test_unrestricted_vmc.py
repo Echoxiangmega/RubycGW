@@ -122,13 +122,29 @@ def test_sr_retry_and_explicit_memory_guard():
     assert info['cg_retried'] and info['cg_info'] == 0
     np.testing.assert_allclose((np.real(jac.conj().T@jac)+.1*np.eye(9))@direction,gradient,atol=1e-9)
     with pytest.raises(RuntimeError,match='SR CG failed'):
-        sr_direction(jac,gradient,shift=.1,tol=1e-12,maxiter=1)
+        sr_direction(jac,gradient,shift=.1,tol=1e-12,maxiter=1,adaptive=False)
     g = primitive_geometry(2,2)
     trial = FullSpaceTrial(g,2,'slater')
     theta = trial.initialize()
     ev = ExactProblem(g,2,1.).evaluate(trial,theta)
     with pytest.raises(MemoryError,match='SR Jacobian needs'):
         energy_gradient(trial,theta,ev,store_jacobian=True,max_jacobian_mib=.001)
+
+
+def test_adaptive_sr_reports_and_solves_regularized_metric():
+    rng = np.random.default_rng(186)
+    jac = (rng.normal(size=(50,24))+1j*rng.normal(size=(50,24)))*np.logspace(-5,5,24)
+    force = rng.normal(size=24)
+    with pytest.raises(RuntimeError,match='SR CG failed'):
+        sr_direction(jac,force,tol=1e-6,maxiter=1,adaptive=False)
+    direction,info = sr_direction(jac,force,tol=1e-6,maxiter=1)
+    assert info['sr_regularization_retries'] > 0 and info['sr_relative_shift'] > 0
+    metric = np.real(jac.conj().T@jac)
+    regularized = metric+np.diag(info['sr_shift_effective']+info['sr_relative_shift']*np.diag(metric))
+    residual = np.linalg.norm(regularized@direction-force)/np.linalg.norm(force)
+    assert residual < 1.01e-6
+    with pytest.raises(FloatingPointError,match='Nonfinite SR'):
+        sr_direction(np.full((2,2),np.nan),np.ones(2))
 
 
 def test_metropolis_recovers_exact_energy():

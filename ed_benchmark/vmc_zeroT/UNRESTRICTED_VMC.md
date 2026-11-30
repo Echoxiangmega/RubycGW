@@ -86,8 +86,12 @@ BFGS 使用恒等初始逆 Hessian 的双循环递推，只保存 s/y 历史，�
 
 SR 用同样的解析导数和物理期望值，但保存完整复数样本 Jacobian，通过 CG 求解
 (Re D^H D + shift I)d=g；**不构造稠密 P*P 度量矩阵**。
-`--sr-shift` 默认 .05，`--cg-maxiter` 首轮预算默认 100；未收敛时从已有解重试，
-追加最多三倍预算，仍未满足检查则报错，不静默接受未收敛方向。重试次数、终止码和残差写入记录。
+`--sr-shift` 默认 .05，`--cg-maxiter` 首轮预算默认 100；未收敛时先从已有解追加最多
+三倍预算。若仍失败，逐级增强绝对和相对对角正则化，求解
+`[Re D^H D + lambda I + rho diag(Re D^H D)] d = g`。
+默认第一轮 rho=0；触发恢复时 rho 依次为 .001、.01、.1、1，lambda 同步乘 10、100、1000、10000。
+增强正则化只改变优化方向，不改变物理 Hamiltonian/能量目标，也不放宽 CG 容差。
+每次使用的正则化、重试次数、终止码和独立残差均写入记录；非有限输入或所有恢复均失败仍报错并保留检查点。
 默认 `--max-jacobian-mib 4096` 在分配前检查 Jacobian 大小。
 
 两种算法共用步长范数上限和相关采样回溯检查，因而统计包含线搜索和额外梯度计算的
@@ -135,11 +139,39 @@ sbatch --export=ALL,L1=2,L2=2,V=1.5,STEPS=100,SAMPLES=1024 \
 
 脚本在 2x2 默认开启 ED；更大尺寸默认关闭，也可通过 ED=0/1 指定。CONDA_BASE 可选，
 不指定则使用提交环境中的 Python。脚本只依赖 numpy/scipy/matplotlib。
-完成后 `--resume` 可复用参数完全相同的完整分支；中断的分支从相同初态重跑，
-**当前不从 checkpoint.npz 自动恢复优化器历史或 Markov 链**。每个 V 独立初始化，
-不会和旧 continuation 扫描混用。
+中断后可以只给出原输出目录，其他未指定参数会从 `settings.json` 读取：
+
+```powershell
+git pull --ff-only
+python ed_benchmark/vmc_zeroT/run_unrestricted_vmc.py --resume --output results/unrestricted_2x2_laptop
+```
+
+达到目标步数的完整分支会跳过；未完成分支从 `checkpoint.npz` 的下一步继续。
+新检查点以原子替换保存参数、逐步记录、采样链、RNG、BFGS 历史、最佳训练参数及累计时间；
+恢复后不会重复已完成的训练步。即使所有训练步已完成但最终 ED 评估中断，也会直接补做评估。
+`run.log` 追加写入，`resume_events.json` 记录恢复方式与源码哈希。
+
+**兼容修复前的旧检查点**（只有 theta 和 step）：可保留已有参数和 history.csv，
+从下一步继续，但旧程序没有保存的 RNG、Markov 链、BFGS 历史、完整内存峰值和 CPU 时间无法恢复。
+程序明确标记 `legacy parameters; fresh chains/RNG and optimizer history`，重新预热采样链；
+不声称与不中断运行完全相同。新生成的检查点随后采用完整格式。
+
+恢复时允许增加 `--steps`，或修改 `--cg-maxiter`、`--cg-tol`、`--sr-shift`、内存上限和每次时间预算。
+物理模型、ansatz、初始化和采样设置变化会拒绝恢复。修改示例：
+
+```powershell
+python ed_benchmark/vmc_zeroT/run_unrestricted_vmc.py --resume --output results/unrestricted_2x2_laptop --cg-maxiter 300
+```
+
+设置和运行环境的变化保存在 `settings_history.json`、`runtime_history.json`；已完成分支的原配置保持原样。
+每个 V 仍独立初始化，不会和旧 ring3 continuation 扫描混用。
 
 这是可检查的 CPU 参考实现：改变 backflow 后会批量重算目标构型振幅，未假定旧的
 Slater 专用 rank-one 更新仍适用。大尺寸的耗时仍可能由采样/hopping 振幅而非优化器主导。
 
-测试：`OPENBLAS_NUM_THREADS=1 python -m pytest tests/test_unrestricted_vmc.py -q`。
+测试：`OPENBLAS_NUM_THREADS=1 python -m pytest tests/test_unrestricted_vmc.py tests/test_unrestricted_resume.py -q`。
+
+SR/恢复修复验证：14 项测试通过，包括异常后续跑与不中断运行的参数一致性、旧检查点兼容、
+病态矩阵的自适应正则化。另在 24-site、Nf=6、V=3.5、1024 个训练样本上完成 300 步；
+其中 5 步触发相对对角正则化 rho=.001，最终求解残差均小于 1e-6，训练未中断。
+该单次稳定性检查的精确最终能量为 -7.8393913786，ED 为 -7.9754142401；不表示变分能量已收敛。

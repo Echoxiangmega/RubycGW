@@ -413,30 +413,59 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
                      'derivative_block_bytes':peak_block,'gradient_bytes':grad.nbytes}
 
 
-def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100):
+def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True):
+    """Solve SR with checked residuals and, on failure, stronger damping.
+
+    A fixed absolute shift can disappear numerically when rare near-node
+    samples produce very large log derivatives. Relative diagonal damping
+    regularizes the corresponding correlation matrix without a dense metric.
+    Every change is reported; the requested CG tolerance is never relaxed.
+    """
+    if not np.all(np.isfinite(jac)) or not np.all(np.isfinite(gradient)):
+        raise FloatingPointError('Nonfinite SR derivatives/force; checkpoint is preserved')
     p = len(gradient)
     count = [0]
     def callback(_):
         count[0] += 1
-    # Re(D^H z)=Re(D^T z*) avoids conjugating/copying the entire Jacobian.
-    def mv(v):
-        return np.real(jac.T@np.conj(jac@v))+shift*v
-    op = LinearOperator((p,p),matvec=mv,dtype=float)
-    diagonal = np.einsum('ij,ij->j',jac.real,jac.real)+np.einsum('ij,ij->j',jac.imag,jac.imag)+shift
-    pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
-    direction,info = cg(op,gradient,M=pre,rtol=tol,atol=0.,maxiter=maxiter,callback=callback)
-    first_info = int(info)
-    if info > 0:
-        direction,info = cg(op,gradient,M=pre,x0=direction,rtol=tol,atol=0.,
-                            maxiter=3*maxiter,callback=callback)
-    residual = float(np.linalg.norm(mv(direction)-gradient)/max(1e-30,np.linalg.norm(gradient)))
-    # SciPy may return maxiter when convergence happens on the very last
-    # iteration. Independently check the actual residual before classifying.
-    if info < 0 or not np.isfinite(residual) or residual > tol*(1+1e-3)+1e-12:
-        raise RuntimeError(f'SR CG failed: info={info}, relative residual={residual:g}; '
-                           'increase --cg-maxiter or --sr-shift')
-    return direction,{'cg_iterations':count[0],'cg_info':0,'cg_solver_info':int(info),'cg_first_info':first_info,
-                      'cg_retried':first_info>0,'cg_relative_residual':residual}
+    metric_diagonal = (np.einsum('ij,ij->j',jac.real,jac.real)+
+                       np.einsum('ij,ij->j',jac.imag,jac.imag))
+    if not np.all(np.isfinite(metric_diagonal)):
+        raise FloatingPointError('SR metric diagonal overflow; checkpoint is preserved')
+    target = tol*(1+1e-3)+1e-12
+    attempts = [(shift,0.,maxiter),(shift,0.,3*maxiter)]
+    if adaptive:
+        attempts += [(shift*10**k,10.**(k-4),max(3*maxiter,min(100,2*p)))
+                     for k in range(1,5)]
+    direction, first_info, first_residual, fixed_residual = None, None, None, None
+    for attempt,(effective_shift,relative_shift,budget) in enumerate(attempts):
+        regularizer = effective_shift+relative_shift*metric_diagonal
+        diagonal = metric_diagonal+regularizer
+        # Re(D^H z)=Re(D^T z*) avoids copying/conjugating the full Jacobian.
+        def mv(v):
+            return np.real(jac.T@np.conj(jac@v))+regularizer*v
+        op = LinearOperator((p,p),matvec=mv,dtype=float)
+        pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
+        # Reuse the original solve only when its regularization is unchanged.
+        x0 = direction if attempt == 1 else None
+        direction,info = cg(op,gradient,M=pre,x0=x0,rtol=tol,atol=0.,
+                            maxiter=budget,callback=callback)
+        if first_info is None:
+            first_info = int(info)
+        residual = float(np.linalg.norm(mv(direction)-gradient)/max(1e-30,np.linalg.norm(gradient)))
+        if first_residual is None:
+            first_residual = residual
+        if attempt <= 1:
+            fixed_residual = residual
+        # SciPy can report maxiter despite convergence on the final iteration.
+        if info >= 0 and np.isfinite(residual) and residual <= target:
+            return direction,dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
+                cg_first_info=first_info,cg_retried=attempt>0,cg_relative_residual=residual,
+                cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
+                sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,
+                sr_relative_shift=relative_shift,sr_shift_requested=shift)
+    raise RuntimeError(f'SR CG failed after adaptive damping: info={info}, '
+                       f'relative residual={residual:g}; checkpoint is preserved; '
+                       'resume with larger --cg-maxiter or --sr-shift')
 
 
 class FiniteDepthBFGS:
