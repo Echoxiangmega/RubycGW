@@ -37,6 +37,8 @@ from scipy.sparse.linalg import eigsh
 
 from unrestricted_ansatz import (FullSpaceTrial, primitive_geometry, particle_number,
     ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS)
+from unrestricted_schedule import (SCHEDULE_DEFAULTS,add_schedule_arguments,point_schedule,
+    validate_schedule,training_phase,training_budgets)
 
 
 def write_json(path, data):
@@ -197,7 +199,7 @@ def make_trial(g, nf, a):
 
 
 def source_hashes(a):
-    names = ['unrestricted_ansatz.py','run_unrestricted_vmc.py']
+    names = ['unrestricted_ansatz.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
         names.append('unrestricted_observables.py')
     if a.get('geometry') == 'ring3':
@@ -278,11 +280,15 @@ def worker(a):
             start = time.perf_counter()
             if a['time_budget'] is not None and step > start_step and start-opt_start >= a['time_budget']:
                 break
+            phase = training_phase(a,step)
+            if phase['stage_bfgs_reset']:
+                bfgs.history.clear(); bfgs.steps = 0
+                print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}; reset K-BFGS history',flush=True)
             t0 = time.perf_counter()
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
             else:
-                occ,acceptance = sampler.draw(theta,a['samples'],a['burn'],a['thin'])
+                occ,acceptance = sampler.draw(theta,phase['train_samples'],a['burn'],a['thin'])
                 ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
             eval_seconds = time.perf_counter()-t0
             if ev.energy < best_score:
@@ -306,7 +312,10 @@ def worker(a):
                 direction = grad.copy()
                 bfgs.history.clear()
                 info['direction_fallback'] = True
-            lr = a.get(a['optimizer']+'_learning_rate') or a['learning_rate']
+            lr = phase['learning_rate']
+            if a.get('schedule','constant') == 'constant':
+                lr = a.get(a['optimizer']+'_learning_rate') or lr
+            phase['learning_rate'] = lr
             delta = -lr*direction
             norm = np.linalg.norm(delta)
             if norm > a['max_step_norm']:
@@ -341,6 +350,7 @@ def worker(a):
                 info['bfgs_reset'] = True
             line_seconds = time.perf_counter()-t0
             row = dict(step=step,E=ev.energy,E_per_site=ev.energy/g.Ns,
+                point_role=a.get('point_role','anchor'),**phase,
                 mc_E_error=ev.error,variance=ev.variance,gradient_norm=float(np.linalg.norm(grad)),
                 accepted=accepted,E_correlated_after=None if new_ev is None else new_ev.energy,
                 line_search_trials=trials,step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
@@ -356,6 +366,7 @@ def worker(a):
                 baseline,max(previous_peak,memory.peak))
             write_csv(out/'history.csv',history)
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
+                  f"{phase['stage']} samples={phase['train_samples']} lr={lr:g} "
                   f"E={ev.energy:.9f} +/- {ev.error:.3g}, accept={accepted}, "
                   f"t={row['elapsed_seconds']:.2f}s",flush=True)
     invocation_seconds = time.perf_counter()-opt_start
@@ -392,6 +403,9 @@ def worker(a):
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
                 rng_seed=a['rng_seed']+200003)
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
+        schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
+        phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
+        phase_learning_rates=a.get('phase_learning_rates',[a['learning_rate']]),
         scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
         warm_start=a.get('warm_start'),warm_start_V=a.get('warm_start_V'),
         warm_start_parameter_sha256=a.get('warm_start_parameter_sha256'),
@@ -497,6 +511,7 @@ def parser():
     p.add_argument('--ed-eigenpairs',type=int,default=4)
     p.add_argument('--steps',type=int,default=40)
     p.add_argument('--samples',type=int,default=512,help='Training samples, not final measurement samples')
+    add_schedule_arguments(p)
     p.add_argument('--eval-samples',type=int,default=4096)
     p.add_argument('--chains',type=int,default=16)
     p.add_argument('--burn',type=int,default=16); p.add_argument('--eval-burn',type=int,default=128)
@@ -525,6 +540,14 @@ def resolve_arguments(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     p = parser()
     args = vars(p.parse_args(argv))
+    options = {flag:action.dest for action in p._actions for flag in action.option_strings}
+    explicit = {options[token.split('=',1)[0]] for token in argv if token.split('=',1)[0] in options}
+    staged = set(SCHEDULE_DEFAULTS)-{'schedule'}
+    if not args['resume'] and 'schedule' not in explicit:
+        if explicit & staged:
+            args['schedule'] = 'three-stage'
+        elif explicit & {'steps','samples'}:
+            args['schedule'] = 'constant'
     if args['output'] is None:
         args['output'] = Path(f'results/unrestricted_ring3_{args["L1"]}x{args["L2"]}')/args['scan_mode']/args['direction']
     if args['resume'] and args['worker_config'] is None:
@@ -535,8 +558,7 @@ def resolve_arguments(argv=None):
         # Runs created before directional scans were independent at every V.
         saved.setdefault('scan_mode','independent')
         saved.setdefault('direction','up')
-        options = {flag:action.dest for action in p._actions for flag in action.option_strings}
-        explicit = {options[token.split('=',1)[0]] for token in argv if token.split('=',1)[0] in options}
+        saved.setdefault('schedule','constant')
         args.update({key:value for key,value in saved.items() if key not in explicit})
         if explicit & {'V_min','V_max','V_step'} and 'V_values' not in explicit:
             args['V_values'] = None
@@ -548,8 +570,8 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range'}
-    defaults = dict(geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
+    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range'}
+    defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None)
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
@@ -641,11 +663,12 @@ def main(result_name='comparison'):
     for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
+    validate_schedule(a)
     if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
         raise ValueError('burn and backtracks must be nonnegative')
     if a['pair_samples'] < 0 or a['pair_origins'] < 1:
         raise ValueError('Require pair-samples >= 0 and pair-origins >= 1')
-    if a['samples'] % a['chains'] or a['eval_samples'] % a['chains']:
+    if (a['schedule']=='constant' and a['samples'] % a['chains']) or a['eval_samples'] % a['chains']:
         raise ValueError('samples and eval-samples must be multiples of chains for block errors')
     if a['measure_orders'] and a['pair_samples'] and a['mode']=='mc' and not a['ed'] and a['pair_samples'] < a['chains']:
         raise ValueError('Nonzero pair-samples must be >= chains; use 0 to disable')
@@ -663,9 +686,9 @@ def main(result_name='comparison'):
             raise FileExistsError(f'{out} already has settings; use a new output directory or --resume')
         saved_settings = json.loads((out/'settings.json').read_text())
         check_resume_settings(saved_settings,settings)
-        if (a['scan_mode']=='continuation' and saved_settings['steps'] != a['steps']
+        if (a['scan_mode']=='continuation' and training_budgets(saved_settings) != training_budgets(a)
                 and any(any((out/f'V_{v:g}'.replace('.','p')).glob('**/checkpoint.npz')) for v in a['V_values'][1:])):
-            raise ValueError('Changing --steps on an existing continuation scan can invalidate downstream V states; use a new output directory')
+            raise ValueError('Changing training budgets on an existing continuation scan can invalidate downstream V states; use a new output directory')
         if saved_settings != settings:
             audit_path = out/'settings_history.json'
             audit = json.loads(audit_path.read_text()) if audit_path.exists() else []
@@ -703,10 +726,11 @@ def main(result_name='comparison'):
                     warm = continuation_source(previous[key]) if a['scan_mode']=='continuation' and key in previous else {}
                     run = out/tag/ansatz/seed/opt; run.mkdir(parents=True,exist_ok=True)
                     config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
-                                  reference=str(reference) if reference.exists() else None,resume=a['resume'],**warm)
+                                  reference=str(reference) if reference.exists() else None,resume=a['resume'],
+                                  **warm,**point_schedule(a,anchor=not bool(warm)))
                     completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)
                                  if (run/'summary.json').exists() else 0)
-                    if not (a['resume'] and completed >= a['steps']):
+                    if not (a['resume'] and completed >= config['steps']):
                         write_json(run/'config.json',config)
                         # Fresh process for each run: allocator high-water marks
                         # and BFGS/SR memory measurements cannot contaminate one another.
@@ -726,7 +750,7 @@ def main(result_name='comparison'):
                     summaries.append(row)
                     write_csv(out/f'{result_name}.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
                     previous[key] = row
-                    if a['scan_mode']=='continuation' and row['steps_completed'] < a['steps']:
+                    if a['scan_mode']=='continuation' and row['steps_completed'] < config['steps']:
                         print(f'[paused] V={V:g}, {seed}/{opt}: incomplete training; resume this output before advancing V',flush=True)
                         return
     if result_name == 'comparison':

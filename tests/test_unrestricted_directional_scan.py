@@ -139,6 +139,12 @@ def test_slurm_direction_range_and_output_isolation(tmp_path,explicit):
     cmd = json.loads(result.stdout)
     assert cmd[cmd.index('--direction')+1]=='down'
     assert cmd[cmd.index('--scan-mode')+1]=='continuation'
+    assert cmd[cmd.index('--schedule')+1]=='three-stage'
+    assert cmd[cmd.index('--anchor-iter')+1]=='230'
+    assert cmd[cmd.index('--cont-iter')+1]=='160'
+    assert cmd[cmd.index('--train-samples-early')+1]=='1024'
+    assert cmd[cmd.index('--train-samples-late')+1]=='2048'
+    assert cmd[cmd.index('--train-samples-refine')+1]=='4096'
     assert cmd[cmd.index('--output')+1]==str(tmp_path/'results/continuation/down/seed_normal')
     if explicit:
         i = cmd.index('--V-values')

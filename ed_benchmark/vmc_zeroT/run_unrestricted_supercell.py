@@ -18,6 +18,7 @@ def main():
         p.description = __doc__
         p.set_defaults(geometry='ring3',ansatz='pfaffian',optimizer='bfgs',
                        seeds=SEEDS,measure_orders=True,steps=100,samples=1024,
+                       schedule='three-stage',
                        scan_mode='continuation',default_v_range=[.5,3.5,.2],
                        eval_samples=8192,output=None)
         for action in p._actions:

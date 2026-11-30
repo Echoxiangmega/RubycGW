@@ -43,6 +43,55 @@ Python 默认 K=min(L1,L2)，超算脚本明确设 K=10，可通过 BFGS_DEPTH �
 `--scan-mode independent` 可保留各 V 独立初始化的运行方式。
 up 与 down 分别从各自区间端点的 seed 开始，互不借用另一个方向的结果。
 
+## 三阶段训练与 anchor/后续点预算
+
+生产入口和 sh 默认 `--schedule three-stage`。anchor 是每个 seed 在扫描方向上的
+第一个 V：up 的 V-min 或 down 的 V-max。后续点使用 cont 配置。
+independent 模式的每个 V 都独立初始化，因此每个点都使用 anchor 配置。
+
+| 点类型 | 总迭代数 | early | late | refine |
+|---|---:|---|---|---|
+| anchor | 230 | 第 1–80 步 | 第 81–180 步 | 第 181–230 步 |
+| 后续 V | 160 | 第 1–50 步 | 第 51–120 步 | 第 121–160 步 |
+| 训练样本数/步 | | 1024 | 2048 | 4096 |
+| anchor 学习率 | | 0.03 | 0.015 | 0.005 |
+| 后续 V 学习率 | | 0.015 | 0.0075 | 0.003 |
+
+switch1/switch2 是已完成的累计步数，不是各阶段长度。阶段按迭代次数切换，
+不按线搜索接受步数切换；K-BFGS depth 仍按接受步数计数。
+切换阶段时清空 K-BFGS 历史并重置其重启计数，Markov 链和 RNG 继续使用。
+每步 history.csv 记录 point_role、stage、train_samples、learning_rate、stage_bfgs_reset。
+断点续跑从完整 checkpoint 的绝对步数恢复阶段；已通过阶段边界的点不会重新执行前一阶段。
+最终独立测量始终由 EVAL_SAMPLES 控制，默认 8192，与三阶段训练样本数分开。
+
+在 sh 开头可直接改这些设置的默认值：
+
+```bash
+SCHEDULE="${SCHEDULE:-three-stage}"
+ANCHOR_ITER="${ANCHOR_ITER:-230}"
+ANCHOR_SWITCH1="${ANCHOR_SWITCH1:-80}"
+ANCHOR_SWITCH2="${ANCHOR_SWITCH2:-180}"
+CONT_ITER="${CONT_ITER:-160}"
+CONT_SWITCH1="${CONT_SWITCH1:-50}"
+CONT_SWITCH2="${CONT_SWITCH2:-120}"
+TRAIN_SAMPLES_EARLY="${TRAIN_SAMPLES_EARLY:-1024}"
+TRAIN_SAMPLES_LATE="${TRAIN_SAMPLES_LATE:-2048}"
+TRAIN_SAMPLES_REFINE="${TRAIN_SAMPLES_REFINE:-4096}"
+```
+
+学习率对应 ANCHOR_LR、ANCHOR_LR_MID、ANCHOR_LR_REFINE 和
+CONT_LR、CONT_LR_MID、CONT_LR_REFINE，全部已在 sh 中列出。
+Python 参数为 `--anchor-iter/--cont-iter`（也接受 `--anchor-steps/--cont-steps`），
+`--anchor-switch1/2`、`--cont-switch1/2`、`--train-samples-early/late/refine`，
+以及相应的 `--anchor-lr`、`--anchor-lr-mid/refine`、`--cont-lr`、`--cont-lr-mid/refine`。
+所有训练样本数必须为 chains 的正整数倍，切换点满足 0 <= switch1 <= switch2 <= 总步数。
+三阶段使用各阶段学习率；旧全局 learning-rate 和优化器专用 learning-rate 不覆盖它们。
+
+`SCHEDULE=constant` 或 `--schedule constant` 恢复旧的固定 STEPS/SAMPLES/LEARNING_RATE。
+直接使用 Python 做旧式短检查时，显式 `--steps/--samples` 且未指定阶段参数会自动选 constant。
+旧检查点默认仍按 constant 恢复，不能在同一输出目录内切换训练日程。
+三阶段下 STEPS/SAMPLES 不决定训练预算，应改 ANCHOR_ITER/CONT_ITER 和三个 TRAIN_SAMPLES 参数。
+
 ## 初态
 
 全部 seed 只决定初值，优化时使用相同的全实空间自由度。
@@ -82,7 +131,7 @@ SD/ISD 的初始键型使用旧 18 格点 pattern 的平铺，避免把一个局
 OPENBLAS_NUM_THREADS=3 OMP_NUM_THREADS=3 python ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py \
   --L1 4 --L2 4 --filling 1/4 --t 1 --t1 -0.5 --t2 0.5 \
   --V-min 0.5 --V-max 3.5 --V-step 0.2 --direction up \
-  --bfgs-depth 10 --steps 100 --samples 1024 \
+  --bfgs-depth 10 --schedule three-stage --anchor-iter 230 --cont-iter 160 \
   --eval-samples 8192 --pair-samples 128 --pair-origins 4 --chunk-size 32 \
   --output results/unrestricted_ring3_4x4/continuation/up
 ```
@@ -99,10 +148,10 @@ down 扫描将 `--direction up` 改为 `--direction down`，并使用另一个 o
 
 ```bash
 mkdir -p logs
-sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=up,STEPS=100,SAMPLES=1024,BFGS_DEPTH=10 \
+sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=up,ANCHOR_ITER=230,CONT_ITER=160,BFGS_DEPTH=10 \
   ed_benchmark/vmc_zeroT/slurm_unrestricted_supercell_cpu.sh
 
-sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=down,STEPS=100,SAMPLES=1024,BFGS_DEPTH=10 \
+sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=down,ANCHOR_ITER=230,CONT_ITER=160,BFGS_DEPTH=10 \
   ed_benchmark/vmc_zeroT/slurm_unrestricted_supercell_cpu.sh
 ```
 
@@ -118,9 +167,11 @@ sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=down,STEP
 相同提交命令会自动续跑已有输出。checkpoint 原子保存参数、Markov 链、RNG、
 BFGS 历史和计时；已完成任务跳过。某个 V 在 time-budget 内未达到目标步数，
 会保存该点并暂停整条扫描，不把未完成结果传到下一个 V；再次提交相同命令即可继续。
-已有下游 V checkpoint 后不允许直接增加 STEPS，以免使它们的初值来源失效；
+已有下游 V checkpoint 后不允许直接增加 STEPS 或 ANCHOR_ITER/CONT_ITER，以免使它们的初值来源失效；
 要整体增加预算，请另设 OUT_ROOT 重跑。旧版独立扫描仍按原模式恢复，
 不能在同一输出目录内切换为 continuation，也不能切换 up/down。
+旧 constant 扫描通过 Python `--resume --output ...` 自动继承旧配置；用 sh 续跑时设置
+`SCHEDULE=constant`。要改为三阶段，请设置新的 OUT_ROOT，不覆盖旧扫描。
 Python 入口只给原目录即可恢复：
 
 ```bash

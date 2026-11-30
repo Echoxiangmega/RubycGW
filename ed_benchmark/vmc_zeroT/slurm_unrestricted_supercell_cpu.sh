@@ -28,6 +28,26 @@ L1="${L1:-4}"
 L2="${L2:-4}"
 DIRECTION="${DIRECTION:-up}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
+# Training schedule. Edit the defaults here when submitting without --export.
+SCHEDULE="${SCHEDULE:-three-stage}"
+ANCHOR_ITER="${ANCHOR_ITER:-230}"
+ANCHOR_SWITCH1="${ANCHOR_SWITCH1:-80}"
+ANCHOR_SWITCH2="${ANCHOR_SWITCH2:-180}"
+CONT_ITER="${CONT_ITER:-160}"
+CONT_SWITCH1="${CONT_SWITCH1:-50}"
+CONT_SWITCH2="${CONT_SWITCH2:-120}"
+TRAIN_SAMPLES_EARLY="${TRAIN_SAMPLES_EARLY:-1024}"
+TRAIN_SAMPLES_LATE="${TRAIN_SAMPLES_LATE:-2048}"
+TRAIN_SAMPLES_REFINE="${TRAIN_SAMPLES_REFINE:-4096}"
+ANCHOR_LR="${ANCHOR_LR:-0.03}"
+ANCHOR_LR_MID="${ANCHOR_LR_MID:-0.015}"
+ANCHOR_LR_REFINE="${ANCHOR_LR_REFINE:-0.005}"
+CONT_LR="${CONT_LR:-0.015}"
+CONT_LR_MID="${CONT_LR_MID:-0.0075}"
+CONT_LR_REFINE="${CONT_LR_REFINE:-0.003}"
+if [[ "$SCHEDULE" != three-stage && "$SCHEDULE" != constant ]]; then
+  echo "SCHEDULE must be three-stage or constant" >&2; exit 2
+fi
 if [[ "$DIRECTION" != up && "$DIRECTION" != down ]]; then
   echo "DIRECTION must be up or down" >&2; exit 2
 fi
@@ -55,12 +75,23 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py
   --ansatz pfaffian --optimizer bfgs --seeds "$SEED"
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --backflow "${BACKFLOW:-bond}" --bfgs-depth "${BFGS_DEPTH:-10}"
-  --steps "${STEPS:-100}" --samples "${SAMPLES:-1024}"
   --eval-samples "${EVAL_SAMPLES:-8192}" --chains "${CHAINS:-16}"
   --burn "${BURN:-16}" --eval-burn "${EVAL_BURN:-128}" --thin "${THIN:-2}"
   --pair-samples "${PAIR_SAMPLES:-128}" --pair-origins "${PAIR_ORIGINS:-4}"
-  --chunk-size "${CHUNK_SIZE:-32}" --learning-rate "${LEARNING_RATE:-0.05}"
+  --chunk-size "${CHUNK_SIZE:-32}"
   --rng-seed "${RNG_SEED:-2026}" --output "$OUT")
+if [[ "$SCHEDULE" == three-stage ]]; then
+  CMD+=(--schedule three-stage
+    --anchor-iter "$ANCHOR_ITER" --anchor-switch1 "$ANCHOR_SWITCH1" --anchor-switch2 "$ANCHOR_SWITCH2"
+    --cont-iter "$CONT_ITER" --cont-switch1 "$CONT_SWITCH1" --cont-switch2 "$CONT_SWITCH2"
+    --train-samples-early "$TRAIN_SAMPLES_EARLY" --train-samples-late "$TRAIN_SAMPLES_LATE"
+    --train-samples-refine "$TRAIN_SAMPLES_REFINE"
+    --anchor-lr "$ANCHOR_LR" --anchor-lr-mid "$ANCHOR_LR_MID" --anchor-lr-refine "$ANCHOR_LR_REFINE"
+    --cont-lr "$CONT_LR" --cont-lr-mid "$CONT_LR_MID" --cont-lr-refine "$CONT_LR_REFINE")
+else
+  CMD+=(--schedule constant --steps "${STEPS:-100}" --samples "${SAMPLES:-1024}"
+    --learning-rate "${LEARNING_RATE:-0.05}")
+fi
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != "0" ]]; then CMD+=(--resume); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
 srun "${CMD[@]}"
