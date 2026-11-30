@@ -1,5 +1,8 @@
 # 全实空间 Ruby VMC：BFGS / SR 对照
 
+只比较 Pfaffian 的不同 BFGS depth，可直接用专用脚本：
+[PFAFFIAN_DEPTH_COMPARISON.md](PFAFFIAN_DEPTH_COMPARISON.md)。
+
 本入口直接优化全系统复数 Slater 轨道或反对称配对矩阵，不固定变分超胞、
 动量分块、C3、CO/LC/SDW 图案或配对的 s/d/f 对称性。保留有限系统的物理 PBC。
 这是 NumPy/SciPy CPU 实现，不依赖 JAX、NetKet。
