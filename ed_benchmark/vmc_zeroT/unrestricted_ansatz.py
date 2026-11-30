@@ -71,12 +71,16 @@ def logpf_batch(matrix):
 
 
 class FullSpaceTrial:
-    def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None):
+    def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None,
+                 amplitude_kernel='cached'):
         if ansatz not in ('slater', 'pfaffian'):
             raise ValueError(ansatz)
         if ansatz == 'pfaffian' and nf % 2:
             raise ValueError('This number-projected Pfaffian requires even Nf; use Slater for odd Nf')
         self.g, self.nf, self.ansatz = g, nf, ansatz
+        if amplitude_kernel not in ('cached','full'):
+            raise ValueError(amplitude_kernel)
+        self.amplitude_kernel = amplitude_kernel
         self.star = ruby_star_formfactor(g) if star is None else np.asarray(star, float)
         self.jlabels, _, self.jmats, _ = jastrow_channels(g, 'bond_aware', shells)
         self.blabels, bf, _ = bond_backflow_channels(g)
@@ -266,10 +270,7 @@ class FullSpaceTrial:
         return c
 
     def local_energies(self, occ, theta, V, chunk=64, hop_observer=None, progress=None):
-        """Batched exact hop amplitudes, including the change of backflow.
-
-        No Slater-only rank-one approximation is used when occupations change.
-        """
+        """Exact cached low-rank hops, including all changed backflow rows."""
         occ = np.asarray(occ,int)
         prepared = self.prepare(theta)
         out = np.empty(len(occ),complex)
@@ -283,22 +284,29 @@ class FullSpaceTrial:
             rows,edges = np.nonzero(n[:,self.edge_i] != n[:,self.edge_j])
             src = np.where(n[rows,self.edge_i[edges]],self.edge_i[edges],self.edge_j[edges])
             dst = np.where(n[rows,self.edge_i[edges]],self.edge_j[edges],self.edge_i[edges])
-            target = x[rows].copy()
-            target[np.arange(len(target)),np.argmax(target==src[:,None],axis=1)] = dst
-            target.sort(axis=1)
-            between = ((x[rows]>np.minimum(src,dst)[:,None]) &
-                       (x[rows]<np.maximum(src,dst)[:,None])).sum(axis=1)
-            base = prepared.logpsi(x)
+            cache = prepared.root_cache(x) if self.amplitude_kernel == 'cached' else None
+            if cache is None:
+                base = prepared.logpsi(x)
             hops = np.zeros((len(x),len(self.g.edges),2),complex) if hop_observer else None
-            for a in range(0,len(target),chunk):
+            for a in range(0,len(rows),chunk):
                 rr = slice(a,a+chunk)
-                ratio = (1-2*(between[rr]%2))*np.exp(prepared.logpsi(target[rr])-base[rows[rr]])
+                if cache is not None:
+                    ratio = cache.propose(rows[rr],src[rr],dst[rr]).ratio
+                else:
+                    target = x[rows[rr]].copy()
+                    target[np.arange(len(target)),np.argmax(target==src[rr,None],axis=1)] = dst[rr]
+                    target.sort(axis=1)
+                    between = ((x[rows[rr]]>np.minimum(src[rr],dst[rr])[:,None]) &
+                               (x[rows[rr]]<np.maximum(src[rr],dst[rr])[:,None])).sum(axis=1)
+                    ratio = (1-2*(between%2))*np.exp(prepared.logpsi(target)-base[rows[rr]])
                 np.add.at(energy,rows[rr],self.edge_t[edges[rr]]*ratio)
                 if hops is not None:
                     hops[rows[rr],edges[rr],(src[rr] != self.edge_i[edges[rr]]).astype(int)] = ratio
                 if progress:
-                    done = start+len(x)*min(a+chunk,len(target))/len(target)
-                    progress(done,len(occ),f'root batch {start}:{start+len(x)}, hops {min(a+chunk,len(target))}/{len(target)}')
+                    done = start+len(x)*min(a+chunk,len(rows))/len(rows)
+                    detail = f'root batch {start}:{start+len(x)}, hops {min(a+chunk,len(rows))}/{len(rows)}, kernel={self.amplitude_kernel}'
+                    if cache is not None:detail += f', full fallbacks={cache.fallback_count}/{cache.ratio_count}'
+                    progress(done,len(occ),detail)
             out[start:start+chunk] = energy
             if hop_observer: hop_observer(start,n.astype(float),hops)
         if progress: progress(len(occ),len(occ),'local energy complete')
@@ -310,7 +318,7 @@ class FullSpaceTrial:
 class PreparedTrial:
     """Exact sparse evaluation of R F R^T or R Q at fixed theta.
 
-    No variational restriction or approximate low-rank update is introduced.
+    Low-rank updates use the same exact matrix rows without a cutoff.
     Dense _parts remains the independent analytic-derivative reference.
     """
     def __init__(self, trial, theta):
@@ -325,39 +333,68 @@ class PreparedTrial:
         self.has_backflow = bool(np.any(eta))
         if self.has_backflow:
             b = np.einsum('k,kij->ij',eta,trial.bmats,optimize=True)
+            self.bmatrix = b
             self.bweights = b[np.arange(trial.g.Ns)[:,None],trial.btargets]*trial.bvalid
 
-    def logpsi(self, occ):
+    def sparse_rows(self,occ):
         t = self.trial
         occ = np.asarray(occ,int).reshape(-1,t.nf)
         if not self.has_backflow:
-            a = self.matrix[occ] if t.ansatz == 'slater' else self.matrix[occ[:,:,None],occ[:,None,:]]
+            return occ[:,:,None],np.ones((*occ.shape,1),complex)
+        ids = t.btargets[occ]
+        filled = np.zeros((len(occ),t.g.Ns),float)
+        filled[np.arange(len(occ))[:,None],occ] = 1.
+        coeff = self.bweights[occ]*(filled[np.arange(len(occ))[:,None,None],ids]-self.nu)
+        coeff[:,:,0] += 1.
+        return ids,coeff
+
+    def matrix_rows(self,occ,selected=None):
+        """Selected rows of the exact configuration matrix, in given order."""
+        if not self.has_backflow:
+            rows = occ if selected is None else occ[np.arange(len(occ))[:,None],selected]
+            if self.trial.ansatz == 'slater':return self.matrix[rows]
+            return self.matrix[rows[:,:,None],occ[:,None,:]]
+        ids,coeff = self.sparse_rows(occ)
+        if selected is None:
+            ri,rc = ids,coeff
         else:
-            ids = t.btargets[occ]
-            filled = np.zeros((len(occ),t.g.Ns),float)
-            filled[np.arange(len(occ))[:,None],occ] = 1.
-            coeff = self.bweights[occ]*(filled[np.arange(len(occ))[:,None,None],ids]-self.nu)
-            coeff[:,:,0] += 1.
-            if t.ansatz == 'slater':
-                a = np.einsum('bip,bipa->bia',coeff,self.matrix[ids],optimize=True)
-            else:
-                a = np.zeros((len(occ),t.nf,t.nf),complex)
-                # Contract one neighbour index at a time, bounding memory by
-                # O(chunk*Nf^2*degree), rather than a five-dimensional gather.
-                for p in range(ids.shape[2]):
-                    block = self.matrix[ids[:,:,p,None,None],ids[:,None,:,:]]
-                    a += coeff[:,:,p,None]*np.einsum('bijk,bjk->bij',block,coeff,optimize=True)
-                # Roundoff-only skew projection improves elimination stability.
+            ri = ids[np.arange(len(ids))[:,None],selected]
+            rc = coeff[np.arange(len(ids))[:,None],selected]
+        if self.trial.ansatz == 'slater':
+            a = np.einsum('bip,bipa->bia',rc,self.matrix[ri],optimize=True)
+        else:
+            a = np.zeros((len(ids),ri.shape[1],self.trial.nf),complex)
+            for p in range(ri.shape[2]):
+                block = self.matrix[ri[:,:,p,None,None],ids[:,None,:,:]]
+                a += rc[:,:,p,None]*np.einsum('bijk,bjk->bij',block,coeff,optimize=True)
+            if selected is None:
                 a = .5*(a-a.swapaxes(1,2))
-        if t.ansatz == 'slater':
+        return a
+
+    def matrix_logs(self,a):
+        if self.trial.ansatz == 'slater':
             sign,ab = np.linalg.slogdet(a)
-            logs = ab+1j*np.angle(sign)
-        else:
-            logs = logpf_batch(a)
-        if self.has_jastrow:
-            sub = self.jmat[occ[:,:,None],occ[:,None,:]]
-            logs += .5*sub.sum(axis=(1,2))-self.nu*self.jrows[occ].sum(axis=1)+self.jconstant
-        return logs
+            return ab+1j*np.angle(sign)
+        return logpf_batch(a)
+
+    def jastrow(self,occ):
+        if not self.has_jastrow:return np.zeros(len(occ))
+        sub = self.jmat[occ[:,:,None],occ[:,None,:]]
+        return .5*sub.sum(axis=(1,2))-self.nu*self.jrows[occ].sum(axis=1)+self.jconstant
+
+    def hop_jastrow_delta(self,occ,src,dst):
+        if not self.has_jastrow:return np.zeros(len(occ))
+        return ((self.jmat[dst[:,None],occ]-self.jmat[src[:,None],occ]).sum(axis=1)
+            -self.nu*(self.jrows[dst]-self.jrows[src])
+            +.5*(self.jmat[src,src]+self.jmat[dst,dst]-2*self.jmat[src,dst]))
+
+    def logpsi(self,occ):
+        occ = np.asarray(occ,int).reshape(-1,self.trial.nf)
+        return self.matrix_logs(self.matrix_rows(occ))+self.jastrow(occ)
+
+    def root_cache(self,occ):
+        from unrestricted_fast_updates import RootCache
+        return RootCache(self,occ,logpf_batch)
 
 
 class Metropolis:
@@ -379,30 +416,58 @@ class Metropolis:
         chains = len(self.occ)
         frames = (samples+chains-1)//chains
         prepared = self.trial.prepare(theta)
-        logp = prepared.logpsi(self.occ).real
+        cache = prepared.root_cache(self.occ) if self.trial.amplitude_kernel == 'cached' else None
+        logp = prepared.logpsi(self.occ).real if cache is None else cache.logs.real.copy()
         total = (burn+frames*thin)*self.sweep_size
-        if progress: progress(0,total,f'{chains} chains, {samples} retained samples, burn={burn}, thin={thin}, sweep-size={self.sweep_size}')
+        if progress: progress(0,total,f'{chains} chains, {samples} retained samples, burn={burn}, thin={thin}, sweep-size={self.sweep_size}, kernel={self.trial.amplitude_kernel}')
         saved, accepted, attempted = [], 0, 0
         for sweep in range(burn+frames*thin):
             for _ in range(self.sweep_size):
                 proposal = self.occ.copy()
+                global_move = np.zeros(chains,bool)
+                src,dst = np.empty(chains,int),np.empty(chains,int)
                 # A symmetric mixture of single hops and uniform whole-state
                 # proposals permits moves across disconnected nodal sectors.
                 for b in range(chains):
                     if self.rng.random() < .05:
+                        global_move[b] = True
                         proposal[b] = np.sort(self.rng.choice(self.trial.g.Ns,self.trial.nf,replace=False))
                     else:
                         empty = np.setdiff1d(np.arange(self.trial.g.Ns),proposal[b],assume_unique=True)
-                        proposal[b,self.rng.integers(self.trial.nf)] = self.rng.choice(empty)
+                        slot = self.rng.integers(self.trial.nf)
+                        src[b],dst[b] = proposal[b,slot],self.rng.choice(empty)
+                        proposal[b,slot] = dst[b]
                         proposal[b].sort()
-                lp = prepared.logpsi(proposal).real
-                take = np.log(self.rng.random(chains)) < 2*(lp-logp)
-                self.occ[take],logp[take] = proposal[take],lp[take]
+                if cache is None:
+                    lp = prepared.logpsi(proposal).real
+                    delta_logp = lp-logp
+                else:
+                    local = np.flatnonzero(~global_move)
+                    update = cache.propose(local,src[local],dst[local]) if len(local) else None
+                    delta_logp = np.empty(chains)
+                    if update is not None:
+                        with np.errstate(divide='ignore'):
+                            delta_logp[local] = np.log(abs(update.ratio))
+                    global_ids = np.flatnonzero(global_move)
+                    if len(global_ids):
+                        delta_logp[global_ids] = prepared.logpsi(proposal[global_ids]).real-cache.logs[global_ids].real
+                take = np.log(self.rng.random(chains)) < 2*delta_logp
+                if cache is None:
+                    self.occ[take],logp[take] = proposal[take],lp[take]
+                else:
+                    if update is not None:cache.accept(update,take[local])
+                    replaced = np.flatnonzero(global_move & take)
+                    if len(replaced):cache.replace(replaced,proposal[replaced])
+                    self.occ = cache.occ
                 accepted += int(take.sum()); attempted += chains
                 if progress: progress(attempted/chains,total,f'acceptance={accepted/attempted:.3f}, retained={len(saved)*chains}/{samples}')
             if sweep >= burn and (sweep-burn)%thin == 0:
                 saved.append(self.occ.copy())
-        if progress: progress(total,total,f'complete: retained={min(len(saved)*chains,samples)}/{samples}, acceptance={accepted/attempted:.3f}')
+        self.last_kernel_stats = dict(kernel=self.trial.amplitude_kernel,
+            ratios=0 if cache is None else cache.ratio_count,
+            full_fallbacks=0 if cache is None else cache.fallback_count,
+            root_rebuilds=0 if cache is None else cache.rebuild_count)
+        if progress: progress(total,total,f'complete: retained={min(len(saved)*chains,samples)}/{samples}, acceptance={accepted/attempted:.3f}, {self.last_kernel_stats}')
         return np.concatenate(saved)[:samples], accepted/attempted
 
 

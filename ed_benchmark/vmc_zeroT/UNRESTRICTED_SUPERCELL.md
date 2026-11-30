@@ -213,7 +213,29 @@ python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/unrestri
 backflow 按“自身+图邻居”的稀疏支撑精确计算 R F R^T 或 R Q；
 避免每次提案都构造全部 Jastrow features、稠密选择矩阵及相同的参数矩阵。
 零 backflow 时直接提取占据子矩阵。保留原稠密解析导数实现作为独立校验路径。
-这里仍计算完整目标 Pfaffian，不是已经实现了所有 Pfaffian/Woodbury 低秩更新。
+默认 `--amplitude-kernel cached`（sh 中 `AMPLITUDE_KERNEL=cached`）：
+每条采样链缓存当前配置矩阵及逆矩阵，单跳只重建移动粒子和受占据变化影响的
+backflow 邻居行。Slater 用 determinant lemma / Woodbury；Pfaffian 用反对称
+低秩 Pfaffian 比值和 Woodbury 逆矩阵更新。F 的长程矩阵元全部保留，
+不会把非零 backflow 当成单行变化，也不施加超胞平移约束。
+局域能量为每个根样本只求一次逆矩阵，所有 hopping 共用它；线搜索候选使用各自的新参数缓存。
+接受局域更新后每 32 次重建一次矩阵，每 8 次检查逆矩阵残差；
+病态根或更新失败时自动用完整目标振幅/矩阵重建，并在进度中报告 full fallbacks。
+原有 5% 全配置提案仍走完整振幅计算，采样提案和随机数调用顺序不变。
+`--amplitude-kernel full` 保留逐个目标完整重算的对照路径；
+两种内核可在同一 checkpoint 续跑时切换，缓存会根据当前参数和链占据重新构建。
+浮点误差接近接受阈值时可能使长链轨迹分开，二者的目标分布相同。
+
+本地单 BLAS 线程、4x4 (Ns=288,Nf=72)、非零复 backflow/Jastrow 短测：
+
+| 相同输入的任务 | full | cached |
+|---|---:|---:|
+| 16 个根构型的全部 hopping / 能量 | 5.51 s | 0.43 s |
+| 16 条链、32 保留样本、burn=2、thin=1、sweep-size=90 | 8.67 s | 2.47 s |
+
+能量最大绝对差约 4.6e-12，采样占据及接受率一致。
+这些是内核短测，不代表 1024/16384 样本完整训练/测量的总时间；实际耗时还包含梯度、
+线搜索、关联量和硬件差异。可运行 `benchmark_unrestricted_kernels.py` 在目标机器复测。
 相关采样线搜索会先检查 ESS；低于原接受阈值的候选直接回溯，
 不再先花时间计算一个必定被拒绝候选的局域能量。接受阈值和变分目标不变。
 

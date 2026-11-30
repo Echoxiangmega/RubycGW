@@ -213,11 +213,12 @@ def make_trial(g, nf, a):
     if a.get('geometry') == 'ring3':
         from supercell_ansatz import ring3_periodic_star_formfactor
         star = ring3_periodic_star_formfactor(g,a['L1'],a['L2'])
-    return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star)
+    return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
+                          amplitude_kernel=a.get('amplitude_kernel','cached'))
 
 
 def source_hashes(a):
-    names = ['unrestricted_ansatz.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
+    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
         names.append('unrestricted_observables.py')
     if a.get('geometry') == 'ring3':
@@ -554,6 +555,8 @@ def parser():
     p.add_argument('--seed-amplitude',type=float,default=.09)
     p.add_argument('--jitter',type=float,default=.01,help='Full-space complex initial perturbation; not a training constraint')
     p.add_argument('--backflow',choices=['none','bond'],default='bond')
+    p.add_argument('--amplitude-kernel',choices=['cached','full'],default='cached',
+                   help='cached: exact low-rank determinant/Pfaffian updates; full: recompute every target for verification')
     p.add_argument('--jastrow-shells',type=int,default=4)
     p.add_argument('--mode',choices=['mc','exact'],default='mc')
     p.add_argument('--ed',action='store_true',help='Solve ED and evaluate final states by exact fixed-N sum')
@@ -622,7 +625,7 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval'}
+    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel'}
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)

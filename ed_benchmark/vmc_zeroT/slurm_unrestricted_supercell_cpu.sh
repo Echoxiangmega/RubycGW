@@ -31,6 +31,8 @@ SCAN_MODE="${SCAN_MODE:-continuation}"
 # Moves per chain in one sweep; auto preserves the default Nf moves.
 SWEEP_SIZE="${SWEEP_SIZE:-auto}"
 PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"
+# Exact cached low-rank updates; full is the independent recomputation check.
+AMPLITUDE_KERNEL="${AMPLITUDE_KERNEL:-cached}"
 # Training schedule. Edit the defaults here when submitting without --export.
 SCHEDULE="${SCHEDULE:-three-stage}"
 ANCHOR_ITER="${ANCHOR_ITER:-230}"
@@ -78,6 +80,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py
   --ansatz pfaffian --optimizer bfgs --seeds "$SEED"
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --backflow "${BACKFLOW:-bond}" --bfgs-depth "${BFGS_DEPTH:-10}"
+  --amplitude-kernel "$AMPLITUDE_KERNEL"
   --eval-samples "${EVAL_SAMPLES:-8192}" --chains "${CHAINS:-16}"
   --burn "${BURN:-16}" --eval-burn "${EVAL_BURN:-128}" --thin "${THIN:-2}"
   --pair-samples "${PAIR_SAMPLES:-128}" --pair-origins "${PAIR_ORIGINS:-4}"

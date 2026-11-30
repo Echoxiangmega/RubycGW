@@ -16,25 +16,14 @@ from ruby_did_vmc import orbital_pair_matrix, form_factors
 
 def hop_estimators(trial, theta, occ, chunk=64):
     """Two directed c^dag_i c_j local estimators for every physical edge."""
-    g = trial.g
-    n = np.zeros((len(occ), g.Ns), bool)
-    n[np.arange(len(occ))[:, None], occ] = True
-    values = np.zeros((len(occ), len(g.edges), 2), complex)
-    rows, edges = np.nonzero(n[:, trial.edge_i] != n[:, trial.edge_j])
-    src = np.where(n[rows, trial.edge_i[edges]], trial.edge_i[edges], trial.edge_j[edges])
-    dst = np.where(n[rows, trial.edge_i[edges]], trial.edge_j[edges], trial.edge_i[edges])
-    prepared = trial.prepare(theta)
-    base = prepared.logpsi(occ)
-    for start in range(0, len(rows), chunk):
-        r, e, s, d = (v[start:start+chunk] for v in (rows, edges, src, dst))
-        target = occ[r].copy()
-        target[np.arange(len(r)), np.argmax(target == s[:, None], axis=1)] = d
-        target.sort(axis=1)
-        between = ((occ[r] > np.minimum(s,d)[:,None]) &
-                   (occ[r] < np.maximum(s,d)[:,None])).sum(axis=1)
-        ratio = (1-2*(between % 2))*np.exp(prepared.logpsi(target)-base[r])
-        values[r,e,(s != trial.edge_i[e]).astype(int)] = ratio
-    return n.astype(float), values
+    # Share the exact hopping kernel and bound inverse storage by root chunk.
+    density = np.empty((len(occ),trial.g.Ns))
+    values = np.empty((len(occ),len(trial.g.edges),2),complex)
+    def consume(start,n,hops):
+        density[start:start+len(n)] = n
+        values[start:start+len(n)] = hops
+    trial.local_energies(occ,theta,0.,chunk,hop_observer=consume)
+    return density,values
 
 
 def operator_coefficients(trial):
