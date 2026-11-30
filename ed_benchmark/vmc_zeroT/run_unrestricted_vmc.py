@@ -179,8 +179,29 @@ class PeakRSS:
 
 
 def geometry(a):
-    g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
+    if a.get('geometry', 'primitive') == 'ring3':
+        from geometry import make_ring3_supercell
+        g = make_ring3_supercell(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
+    else:
+        g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
     return g, particle_number(g,a['filling'],a.get('nf'))
+
+
+def make_trial(g, nf, a):
+    star = None
+    if a.get('geometry') == 'ring3':
+        from supercell_ansatz import ring3_periodic_star_formfactor
+        star = ring3_periodic_star_formfactor(g,a['L1'],a['L2'])
+    return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star)
+
+
+def source_hashes(a):
+    names = ['unrestricted_ansatz.py','run_unrestricted_vmc.py']
+    if a.get('measure_orders'):
+        names.append('unrestricted_observables.py')
+    if a.get('geometry') == 'ring3':
+        names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
+    return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
 
 
 def load_exact(g, nf, V, a):
@@ -200,7 +221,7 @@ def load_exact(g, nf, V, a):
 def worker(a):
     out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
     g,nf = geometry(a)
-    trial = FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'])
+    trial = make_trial(g,nf,a)
     resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
     if resuming and (out/'initial_params.npz').exists():
         with np.load(out/'initial_params.npz',allow_pickle=False) as z:
@@ -214,8 +235,7 @@ def worker(a):
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
     sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains']) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
-    source_hashes = {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
-                     for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')}
+    hashes = source_hashes(a)
     history,start_step,elapsed_before,cpu_before = [],0,0.,0.
     previous_baseline,previous_peak,legacy = None,0,False
     best_theta,best_score = theta.copy(),float('inf')
@@ -231,7 +251,7 @@ def worker(a):
         events = json.loads(event_path.read_text()) if event_path.exists() else []
         events.append(dict(resumed_from_step=start_step,legacy_parameters_only=legacy,
             sampler_rng_restored=not legacy and sampler is not None,
-            optimizer_history_restored=not legacy,settings=a,source_sha256=source_hashes))
+            optimizer_history_restored=not legacy,settings=a,source_sha256=hashes))
         write_json(event_path,events)
         detail = 'legacy parameters; fresh chains/RNG and optimizer history' if legacy else 'parameters, chains/RNG and optimizer history'
         progress = (f'final evaluation after {start_step} steps' if start_step==a['steps']
@@ -354,8 +374,16 @@ def worker(a):
             occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'])
             final = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
             initial,final_source = None,'independent_MC'
+        order_summary = {}
+        if a.get('measure_orders', False):
+            from unrestricted_observables import measure_orders
+            print('[observables] density, bonds, charge/current/pseudospin correlations and pairs',flush=True)
+            order_summary = measure_orders(trial,theta,final,out,chunk=a['chunk_size'],
+                chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
+                rng_seed=a['rng_seed']+200003)
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         L1=a['L1'],L2=a['L2'],Ns=g.Ns,Nf=nf,primitive_cells=g.num_cells,
+        geometry=a.get('geometry','primitive'),torus_matrix=g.M.tolist(),
         spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
         steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
@@ -380,7 +408,7 @@ def worker(a):
         max_cg_relative_residual=max((r.get('cg_relative_residual') or 0. for r in history),default=0.),
         sr_regularized_steps=sum((r.get('sr_regularization_retries') or 0)>0 for r in history),
         max_sr_relative_shift=max((r.get('sr_relative_shift') or 0. for r in history),default=0.),
-        source_sha256=source_hashes,
+        source_sha256=hashes,
         notes=['RSS is sampled every 10ms and includes NumPy/SciPy/runtime memory.',
                'Peak derivative output block excludes internal matrix-multiplication workspaces.',
                'BFGS depth is a restart period; no dense inverse Hessian is stored.',
@@ -395,6 +423,7 @@ def worker(a):
                        E_minus_ED_per_site=(final.energy-e0)/g.Ns,
                        fidelity_resolved_ground_subspace=float(np.sum(abs(gs.conj().T@final.psi)**2)),
                        ed_ground_manifold_may_be_truncated=bool(len(gs.T)==len(z['eigenvalues'])))
+    summary.update(order_summary)
     write_json(out/'summary.json',summary)
 
 
@@ -426,6 +455,11 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--L1',type=int,default=2,help='Number of six-site primitive cells along a1')
     p.add_argument('--L2',type=int,default=2,help='Number of six-site primitive cells along a2')
+    p.add_argument('--geometry',choices=['primitive','ring3'],default='primitive',
+                   help='primitive: Ns=6*L1*L2; ring3: historical torus Ns=18*L1*L2')
+    p.add_argument('--measure-orders',action='store_true',help='Final spatial maps and equal-time correlations')
+    p.add_argument('--pair-samples',type=int,default=128,help='Final-chain samples for separated s/d+id pair correlators; 0 disables')
+    p.add_argument('--pair-origins',type=int,default=4,help='Number of spatially distinct far-pair origins')
     p.add_argument('--filling',default='1/4'); p.add_argument('--nf',type=int)
     p.add_argument('--t',type=float,default=1.); p.add_argument('--t1',type=float,default=-.5)
     p.add_argument('--t2',type=float,default=.5)
@@ -488,6 +522,9 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib'}
+    defaults = dict(geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4)
+    saved = dict(defaults,**saved)
+    settings = dict(defaults,**settings)
     changed = [key for key,value in saved.items() if key not in mutable and settings.get(key)!=value]
     if changed:
         raise ValueError(f'Resume changes incompatible settings: {", ".join(changed)}; use a new output directory')
@@ -520,7 +557,7 @@ def make_plots(out, summaries):
     fig.tight_layout(); fig.savefig(out/'comparison.png',dpi=160); plt.close(fig)
 
 
-def main():
+def main(result_name='comparison'):
     a = resolve_arguments()
     if a['worker_config']:
         worker(json.loads(a['worker_config'].read_text())); return
@@ -531,8 +568,12 @@ def main():
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
         raise ValueError('burn and backtracks must be nonnegative')
+    if a['pair_samples'] < 0 or a['pair_origins'] < 1:
+        raise ValueError('Require pair-samples >= 0 and pair-origins >= 1')
     if a['samples'] % a['chains'] or a['eval_samples'] % a['chains']:
         raise ValueError('samples and eval-samples must be multiples of chains for block errors')
+    if a['measure_orders'] and a['pair_samples'] and a['mode']=='mc' and not a['ed'] and a['pair_samples'] < a['chains']:
+        raise ValueError('Nonzero pair-samples must be >= chains; use 0 to disable')
     if not 0 < a['min_ess_fraction'] <= 1 or a['sr_shift'] <= 0 or a['learning_rate'] <= 0 or a['max_step_norm'] <= 0:
         raise ValueError('Require positive learning rate/step bound/SR shift, and 0<min-ess-fraction<=1')
     if a['cg_tol'] <= 0 or a['max_jacobian_mib'] <= 0 or a['jitter'] < 0:
@@ -562,9 +603,8 @@ def main():
     write_json(out/'runtime.json',dict(python=sys.version,numpy=np.__version__,scipy=scipy.__version__,
         platform=platform.platform(),cpu_count=os.cpu_count(),
         thread_environment={k:os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')},
-        source_sha256={name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
-                       for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')}))
-    print(f'[geometry] L1*L2={g.num_cells} primitive cells, Ns={g.Ns}, Nf={nf}; '
+        source_sha256=source_hashes(a)))
+    print(f'[geometry] {a["geometry"]} {a["L1"]}x{a["L2"]}, primitive cells={g.num_cells}, Ns={g.Ns}, Nf={nf}; '
           f'no spatial constraint, BFGS depth={a["bfgs_depth"]}',flush=True)
     summaries = []
     for V in a['V_values']:
@@ -576,7 +616,7 @@ def main():
         for ansatz in (['slater','pfaffian'] if a['ansatz']=='both' else [a['ansatz']]):
             for seed in a['seeds']:
                 # Validate initializers before launching workers.
-                trial = FullSpaceTrial(g,nf,ansatz,a['backflow']=='bond',a['jastrow_shells'])
+                trial = make_trial(g,nf,dict(a,ansatz=ansatz))
                 trial.initialize(seed,a['seed_amplitude'],a['jitter'],a['rng_seed'])
                 for opt in (['bfgs','sr'] if a['optimizer']=='both' else [a['optimizer']]):
                     run = out/tag/ansatz/seed/opt; run.mkdir(parents=True,exist_ok=True)
@@ -600,9 +640,13 @@ def main():
                     if partners and partners[0]['initial_parameter_sha256'] != row['initial_parameter_sha256']:
                         raise AssertionError('Optimizer comparison did not start from identical parameters')
                     summaries.append(row)
-                    write_csv(out/'comparison.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
-    make_plots(out,summaries)
-    print(f'[done] {out}/comparison.csv',flush=True)
+                    write_csv(out/f'{result_name}.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
+    if result_name == 'comparison':
+        make_plots(out,summaries)
+    else:
+        from unrestricted_observables import plot_scan
+        plot_scan(out,summaries)
+    print(f'[done] {out}/{result_name}.csv',flush=True)
 
 
 if __name__ == '__main__':

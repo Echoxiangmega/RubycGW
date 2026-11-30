@@ -1,5 +1,10 @@
 # Hex18 ED vs Varma-style VMC benchmark
 
+New unrestricted **historical ring3 geometry** production runner:
+[UNRESTRICTED_SUPERCELL.md](UNRESTRICTED_SUPERCELL.md).
+It uses `Ns=18*L1*L2`, full-system Pfaffian K-BFGS, CO/LC/SDW/s/d+id and
+two random initializers, final spatial/correlation measurements and a CPU seed array.
+
 New full-real-space primitive-cell Slater/Pfaffian optimizer comparison:
 [UNRESTRICTED_VMC.md](UNRESTRICTED_VMC.md). In that entry point only,
 `L1*L2` counts six-site primitive cells (`2x2` = 24 sites); the older ring3

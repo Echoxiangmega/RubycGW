@@ -1,5 +1,8 @@
 # 全实空间 Ruby VMC：BFGS / SR 对照
 
+沿用旧 **Ns=18*L1*L2** 几何、取消超胞平移约束的生产扫描，使用
+[UNRESTRICTED_SUPERCELL.md](UNRESTRICTED_SUPERCELL.md)；包含最终关联量与两种随机初态。
+
 只比较 Pfaffian 的不同 BFGS depth，可直接用专用脚本：
 [PFAFFIAN_DEPTH_COMPARISON.md](PFAFFIAN_DEPTH_COMPARISON.md)。
 

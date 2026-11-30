@@ -71,12 +71,13 @@ def logpf_batch(matrix):
 
 
 class FullSpaceTrial:
-    def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4):
+    def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None):
         if ansatz not in ('slater', 'pfaffian'):
             raise ValueError(ansatz)
         if ansatz == 'pfaffian' and nf % 2:
             raise ValueError('This number-projected Pfaffian requires even Nf; use Slater for odd Nf')
         self.g, self.nf, self.ansatz = g, nf, ansatz
+        self.star = ruby_star_formfactor(g) if star is None else np.asarray(star, float)
         self.jlabels, _, self.jmats, _ = jastrow_channels(g, 'bond_aware', shells)
         self.blabels, bf, _ = bond_backflow_channels(g)
         self.bmats = bf if backflow else bf[:0]
@@ -117,10 +118,10 @@ class FullSpaceTrial:
         rng = np.random.default_rng(rng_seed)
         form = {'pf_s':'s', 'pf_dplus':'d+', 'pf_dminus':'d-',
                 'pf_f_ab':'f_ab', 'pf_f_nnn':'f_nnn'}.get(seed)
-        if form and self.ansatz != 'pfaffian':
+        if (form or seed == 'random_pair') and self.ansatz != 'pfaffian':
             raise ValueError('pf_* initializers require --ansatz pfaffian')
         if seed == 'sdw':
-            if np.any(np.diag(self.g.M) % 2):
+            if np.any(self.g.M % 2):
                 raise ValueError('The three-M SDW initializer requires even L1,L2')
             h = hopping_matrix(self.g, 0.)+local_fields(self.g, amplitude, amplitude, 'tetra', 1)
         elif seed in ('ps_co_even', 'ps_co_odd'):
@@ -130,18 +131,30 @@ class FullSpaceTrial:
             for c in range(self.g.num_cells):
                 h[np.arange(6*c,6*c+6),np.arange(6*c,6*c+6)] += amplitude*np.r_[pattern,sign*pattern]
         else:
-            source = 'normal' if seed == 'random' or form else seed
-            h = one_body_seed_hamiltonian(self.g, source, amplitude, ruby_star_formfactor(self.g))
+            source = 'normal' if seed in ('random', 'random_normal', 'random_pair') or form else seed
+            h = one_body_seed_hamiltonian(self.g, source, amplitude, self.star)
         _, u = np.linalg.eigh(h)
         q = u[:, :self.nf]
         noise = rng.normal(size=q.shape)+1j*rng.normal(size=q.shape)
-        q = np.linalg.qr(q+jitter*noise/np.sqrt(self.g.Ns))[0]
+        orbital_noise = np.hypot(amplitude, jitter) if seed in ('random_normal', 'random_pair') else jitter
+        q = np.linalg.qr(q+orbital_noise*noise/np.sqrt(self.g.Ns))[0]
         if self.ansatz == 'slater':
             return self.pack(q)
         j = np.zeros((self.nf,self.nf))
         for k in range(0,self.nf,2):
             j[k,k+1], j[k+1,k] = 1., -1.
         f = q@j@q.T
+        if seed == 'random_pair':
+            if amplitude <= 0:
+                raise ValueError('random_pair requires positive --seed-amplitude')
+            # Virtual-virtual pairing cannot be absorbed into a rotation of
+            # the occupied Slater orbitals. It survives even at jitter=0.
+            z = rng.normal(size=f.shape)+1j*rng.normal(size=f.shape)
+            projector = np.eye(self.g.Ns)-q@q.conj().T
+            source = projector@(z-z.T)@projector.T
+            if np.linalg.norm(source) < 1e-12:
+                raise ValueError('random_pair requires at least two unoccupied orbitals')
+            f += amplitude*source*np.sqrt(self.nf)/np.linalg.norm(source)
         if form:
             if not np.isclose(self.g.t['t1'], -self.g.t['t2']):
                 raise ValueError('The projected pf_* initializers assume t1=-t2')
@@ -151,7 +164,8 @@ class FullSpaceTrial:
                 raise ValueError(f'{seed} vanishes on this torus (oriented bonds alias); choose a larger torus')
             f += amplitude*source*np.sqrt(self.nf)/norm
         z = rng.normal(size=f.shape)+1j*rng.normal(size=f.shape)
-        f += jitter*(z-z.T)/np.sqrt(2*self.g.Ns)
+        if seed != 'random_normal':
+            f += jitter*(z-z.T)/np.sqrt(2*self.g.Ns)
         return self.pack(f)
 
     def _parts(self, occ, theta):

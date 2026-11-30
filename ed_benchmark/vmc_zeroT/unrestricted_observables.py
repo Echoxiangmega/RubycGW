@@ -1,0 +1,385 @@
+"""Final equal-time measurements without imposing spatial symmetry.
+
+All amplitudes include the current Jastrow and backflow parameters. Spatial
+maps retain every site/bond/triangle. Fourier transforms are diagnostics of
+the measured matrices, never constraints on the state.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from benchmark_observables import charge_momenta
+from unrestricted_ansatz import block_error
+from quarter_sdw_vmc import W, PAULI, SY
+from ruby_did_vmc import orbital_pair_matrix, form_factors
+
+
+def hop_estimators(trial, theta, occ, chunk=64):
+    """Two directed c^dag_i c_j local estimators for every physical edge."""
+    g = trial.g
+    n = np.zeros((len(occ), g.Ns), bool)
+    n[np.arange(len(occ))[:, None], occ] = True
+    values = np.zeros((len(occ), len(g.edges), 2), complex)
+    rows, edges = np.nonzero(n[:, trial.edge_i] != n[:, trial.edge_j])
+    src = np.where(n[rows, trial.edge_i[edges]], trial.edge_i[edges], trial.edge_j[edges])
+    dst = np.where(n[rows, trial.edge_i[edges]], trial.edge_j[edges], trial.edge_i[edges])
+    base = trial.logpsi(occ, theta)
+    for start in range(0, len(rows), chunk):
+        r, e, s, d = (v[start:start+chunk] for v in (rows, edges, src, dst))
+        target = occ[r].copy()
+        target[np.arange(len(r)), np.argmax(target == s[:, None], axis=1)] = d
+        target.sort(axis=1)
+        between = ((occ[r] > np.minimum(s,d)[:,None]) &
+                   (occ[r] < np.maximum(s,d)[:,None])).sum(axis=1)
+        ratio = (1-2*(between % 2))*np.exp(trial.logpsi(target,theta)-base[r])
+        values[r,e,(s != trial.edge_i[e]).astype(int)] = ratio
+    return n.astype(float), values
+
+
+def operator_coefficients(trial):
+    """J_triangle and aligned E-orbital sigma_a operators (no 1/2)."""
+    g = trial.g
+    from observables import current_terms
+    triangles = [lp for lp in g.cycles() if len(lp) == 3]
+    lookup = {(e.i,e.j):(k,0) for k,e in enumerate(g.edges)}
+    lookup.update({(e.j,e.i):(k,1) for k,e in enumerate(g.edges)})
+    jc = np.zeros((len(triangles),len(g.edges),2),complex)
+    for t,lp in enumerate(triangles):
+        for coef,ops in current_terms(g,lp):
+            k,d = lookup[(ops[0][1],ops[1][1])]
+            jc[t,k,d] += coef
+    pc = np.zeros((g.Ns,len(g.edges),2),complex)
+    pd = np.zeros((g.Ns,g.Ns),complex)
+    pterms = []
+    for cell in range(g.num_cells):
+        for sub in range(2):
+            rotate = np.eye(2) if sub == 0 else SY
+            for axis,p in enumerate(PAULI):
+                h = W@rotate@p@rotate@W.conj().T
+                row = 6*cell+3*sub+axis
+                terms = []
+                for i in range(3):
+                    for j in range(3):
+                        si,sj = 6*cell+3*sub+i,6*cell+3*sub+j
+                        terms.append((h[i,j],[('+',si),('-',sj)]))
+                        if i == j:
+                            pd[row,si] = h[i,j]
+                        else:
+                            k,d = lookup[(si,sj)]
+                            pc[row,k,d] = h[i,j]
+                pterms.append(terms)
+    return triangles,jc,pc,pd,pterms
+
+
+def transition(occ, ops):
+    """Apply an operator to kets, with signs from lower occupied sites.
+
+    Supports arbitrary Ns, including Ns>64; no packed-integer restriction.
+    """
+    state = np.asarray(occ, int).copy()
+    sign = np.ones(len(state))
+    valid = np.ones(len(state),bool)
+    for what,site in reversed(ops):
+        equal = state == site
+        filled = equal.any(axis=1)
+        valid &= ~filled if what == '+' else filled
+        sign *= 1-2*((state < site).sum(axis=1) % 2)
+        if what == '-':
+            state[equal] = -1
+            state.sort(axis=1)
+            state = state[:,1:]
+        else:
+            state = np.sort(np.column_stack([state,np.full(len(state),site)]),axis=1)
+    return state, sign, valid
+
+
+def pair_bonds(g,cell):
+    m = orbital_pair_matrix()
+    x,y = g.reps[cell]
+    out = []
+    for dx,dy in ((0,0),(0,1),(-1,0)):
+        c,_ = g.reduce((x+dx,y+dy))
+        out.append([(6*cell+i,6*c+3+j,m[i,j]) for i in range(3) for j in range(3)
+                    if abs(m[i,j]) > 1e-12])
+    return out
+
+
+def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
+    """Per-sample <P_(a,u)^dag P_(b,v)> using the historical pair convention.
+
+    P_(R,u)=sum_ij M_ij c_i c_j. Apply O to the sampled ket and
+    multiply by the conjugate amplitude ratio, rather than assuming O=O^dag.
+    """
+    a,b = pair_bonds(trial.g,cell_a),pair_bonds(trial.g,cell_b)
+    base = trial.logpsi(occ,theta)
+    out = np.zeros((len(occ),3,3),complex)
+    targets, rows, coeffs, us, vs = [],[],[],[],[]
+    def flush():
+        if not targets:
+            return
+        x,r,c,u,v = (np.concatenate(z) for z in (targets,rows,coeffs,us,vs))
+        for start in range(0,len(x),chunk):
+            s = slice(start,start+chunk)
+            ratio = np.exp(np.conj(trial.logpsi(x[s],theta)-base[r[s]]))
+            np.add.at(out,(r[s],u[s],v[s]),c[s]*ratio)
+        for z in (targets,rows,coeffs,us,vs):
+            z.clear()
+    for u,aa in enumerate(a):
+        for v,bb in enumerate(b):
+            for k,l,ca in aa:
+                for i,j,cb in bb:
+                    target,sign,valid = transition(occ,[('+',l),('+',k),('-',i),('-',j)])
+                    r = np.flatnonzero(valid)
+                    if len(r):
+                        targets.append(target[r]); rows.append(r)
+                        coeffs.append(np.conj(ca)*cb*sign[r])
+                        us.append(np.full(len(r),u)); vs.append(np.full(len(r),v))
+                    if sum(len(x) for x in rows) >= 8*chunk:
+                        flush()
+    flush()
+    return out
+
+
+def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
+                   pair_origins=4,rng_seed=2026):
+    from run_unrestricted_vmc import write_csv, write_json
+    from order_diagnostics import _peak
+    g,nf = trial.g,trial.nf
+    triangles,jc,pc,pd,pterms = operator_coefficients(trial)
+    nt,ns = len(triangles),g.Ns
+    density,nn = np.zeros(ns),np.zeros((ns,ns))
+    rho = np.zeros((len(g.edges),2),complex)
+    jm,jj = np.zeros(nt,complex),np.zeros((nt,nt),complex)
+    pm,pp = np.zeros(ns,complex),np.zeros((ns,ns),complex)
+    bm,b2 = 0j,0.
+    triangle_probs = np.zeros(4)
+    jsamples,psamples,bsamples = [],[],[]
+    w = ev.weights
+    # Zero-amplitude states make J_loc undefined. Their O|psi> contribution
+    # is explicitly restored by the exact operator-vector path below.
+    support = np.flatnonzero(w > 0)
+    for start in range(0,len(support),chunk):
+        ids = support[start:start+chunk]
+        n,hop = hop_estimators(trial,theta,ev.occ[ids],chunk)
+        ww = w[ids]
+        jl = np.einsum('bed,ted->bt',hop,jc,optimize=True)
+        pl = np.einsum('bed,ped->bp',hop,pc,optimize=True)+n@pd.T
+        bl = ((hop[:,:,0]+hop[:,:,1])*trial.star).sum(axis=1)/len(g.edges)
+        density += ww@n
+        nn += n.T@(ww[:,None]*n)
+        rho += np.einsum('b,bed->ed',ww,hop)
+        jm += ww@jl; jj += jl.conj().T@(ww[:,None]*jl)
+        pm += ww@pl; pp += pl.conj().T@(ww[:,None]*pl)
+        bm += ww@bl; b2 += float(ww@abs(bl)**2)
+        number = n.reshape(len(n),-1,3).sum(axis=2)
+        for k in range(4):
+            triangle_probs[k] += float(ww@(number == k).mean(axis=1))
+        jsamples.append(jl); psamples.append(pl); bsamples.append(bl)
+    if ev.psi is not None:
+        # Independent sparse action also covers exact wavefunction nodes.
+        from observables import op_sum, current_terms
+        states = np.array([sum(1 << (ns-1-int(i)) for i in o) for o in ev.occ],dtype=np.uint64)
+        jvec = np.column_stack([op_sum(ev.psi,states,ns,current_terms(g,lp)) for lp in triangles])
+        jm,jj = ev.psi.conj()@jvec,jvec.conj().T@jvec
+        pvec = np.column_stack([op_sum(ev.psi,states,ns,terms) for terms in pterms])
+        pm,pp = ev.psi.conj()@pvec,pvec.conj().T@pvec
+        terms = []
+        for f,e in zip(trial.star,g.edges):
+            terms.extend([(f/len(g.edges),[('+',e.i),('-',e.j)]),
+                          (f/len(g.edges),[('+',e.j),('-',e.i)])])
+        bv = op_sum(ev.psi,states,ns,terms)
+        bm,b2 = np.vdot(ev.psi,bv),float(np.vdot(bv,bv).real)
+    conn = nn-np.outer(density,density)
+    nbar = nf/ns
+    raw = nn-nbar*(density[:,None]+density[None,:])+nbar**2
+    qraw = charge_momenta(raw,g.reps,g.permitted_momenta())
+    qconn = charge_momenta(conn,g.reps,g.permitted_momenta())
+    qrows = [dict(q1=r['k'][0],q2=r['k'][1],CO=r['value'],CO_connected=c['value'])
+             for r,c in zip(qraw,qconn)]
+    peak = max(qrows,key=lambda x:x['CO'])
+    summary = dict(CO_qmax=peak['CO'],CO_q1=peak['q1'],CO_q2=peak['q2'],
+                   CO_qmax_connected=max(x['CO_connected'] for x in qrows),
+                   B_star_mean=float(bm.real),S_BOW_star=b2,
+                   S_BOW_star_connected=float(b2-abs(bm)**2),
+                   triangle_number_mean=float(np.arange(4)@triangle_probs),
+                   triangle_number_deviation_from_one=float((np.arange(4)-1)**2@triangle_probs),
+                   triangle_single_occupancy_probability=float(triangle_probs[1]),
+                   observable_samples=len(ev.occ),observable_source='exact' if ev.psi is not None else 'independent_MC')
+    # Historical CO_E/CO_N and intertriangle diagnostics.
+    E,N = np.zeros((6,4)),np.zeros((6,2))
+    for sub in range(2):
+        E[3*sub:3*sub+3,2*sub] = np.array([2,-1,-1])/np.sqrt(6)
+        E[3*sub:3*sub+3,2*sub+1] = np.array([0,-1,1])/np.sqrt(2)
+        N[3*sub:3*sub+3,sub] = 1/np.sqrt(3)
+    inter = np.arange(ns)[:,None]//3 != np.arange(ns)[None,:]//3
+    for label,basis in (('CO',np.eye(6)),('CO_E',E),('CO_N',N)):
+        p = _peak(raw,g.reps,g.permitted_momenta(),basis)
+        ip = _peak(raw*inter,g.reps,g.permitted_momenta(),basis)
+        u = p['mode']
+        val,ival = float(p['value']/nt),float(np.vdot(u,(raw*inter)@u).real/nt)
+        summary.update({f'S_{label}_over_Ntriangle':val,f'S_{label}_local':val-ival,
+                        f'S_{label}_intertriangle':ival,
+                        f'S_{label}_intertriangle_qmax':float(ip['value']/nt),
+                        f'{label}_intertriangle_q1':ip['q'][0],f'{label}_intertriangle_q2':ip['q'][1],
+                        f'{label}_q1_diagnostic':p['q'][0],f'{label}_q2_diagnostic':p['q'][1]})
+    ab = np.array([1. if lp[0]%6 < 3 else -1. for lp in triangles])
+    summary['S_LC_local'] = float(np.trace(jj).real)/nt**2
+    jloc = np.concatenate(jsamples)
+    for label,sign in (('same',np.ones(nt)),('opposite',ab)):
+        v = sign/nt
+        mean,second = complex(v@jm),float(np.vdot(v,jj@v).real)
+        summary.update({f'J_{label}_mean':mean.real,f'S_LC_{label}':second,
+                        f'S_LC_{label}_connected':second-abs(mean)**2,
+                        f'S_LC_{label}_intertriangle':second-float(np.trace(jj).real)/nt**2})
+        if ev.psi is None:
+            summary[f'J_{label}_mean_error'] = block_error(jloc@v,chains)
+            summary[f'S_LC_{label}_error'] = block_error(abs(jloc@v)**2,chains)
+    # Aligned pseudospin six-component structure factors at every allowed q.
+    pqrows = []
+    for q in g.permitted_momenta():
+        phase = np.exp(2j*np.pi*(np.asarray(g.reps)@q))
+        row = dict(q1=float(q[0]),q2=float(q[1]))
+        for label,sign in (('even',1),('odd',-1)):
+            for axis in range(3):
+                v = np.zeros(ns,complex)
+                v[axis::6] = phase/nt; v[axis+3::6] = sign*phase/nt
+                mean,second = complex(v@pm),float(np.vdot(v,pp@v).real)
+                row[f'S_ps_{label}_{"xyz"[axis]}'] = second
+                row[f'S_ps_{label}_{"xyz"[axis]}_connected'] = second-abs(mean)**2
+        pqrows.append(row)
+    for axis,name in enumerate('xyz'):
+        row = max(pqrows,key=lambda r:r[f'S_ps_even_{name}'])
+        summary[f'S_ps_even_{name}_qmax'] = row[f'S_ps_even_{name}']
+        summary[f'ps_even_{name}_q1'] = row['q1']; summary[f'ps_even_{name}_q2'] = row['q2']
+        summary[f'S_ps_odd_{name}_qmax'] = max(r[f'S_ps_odd_{name}'] for r in pqrows)
+    if not np.any(g.M % 2):
+        # Same three M textures used by the SDW auxiliary seed.
+        x,y = np.asarray(g.reps).T
+        for axis,pattern in enumerate(((-1.)**x,(-1.)**y,(-1.)**(x+y))):
+            v = np.zeros(ns)
+            v[axis::6] = pattern/nt; v[axis+3::6] = pattern/nt
+            summary[f'M_pseudospin_{"xyz"[axis]}'] = float((v@pm).real)
+            summary[f'S_M_pseudospin_{"xyz"[axis]}'] = float(np.vdot(v,pp@v).real)
+    # Symmetrize the two independent directed MC estimates only in output maps.
+    rho_edge = .5*(rho[:,0]+rho[:,1].conj())
+    write_csv(out/'site_density.csv',[dict(site=i,x=g.positions[i,0],y=g.positions[i,1],density=d)
+                                      for i,d in enumerate(density)])
+    write_csv(out/'bond_observables.csv',[dict(edge=k,i=e.i,j=e.j,kind=e.kind,
+        winding1=e.winding[0],winding2=e.winding[1],rho_real=rho_edge[k].real,
+        rho_imag=rho_edge[k].imag,bond=2*rho_edge[k].real,current=-2*g.t[e.kind]*rho_edge[k].imag)
+        for k,e in enumerate(g.edges)])
+    write_csv(out/'triangle_observables.csv',[dict(triangle=k,site0=lp[0],site1=lp[1],site2=lp[2],
+        current=jm[k].real,number=float(density[np.asarray(lp)].sum())) for k,lp in enumerate(triangles)])
+    write_csv(out/'pseudospin_map.csv',[dict(cell=c,sublattice=sub,
+        x=float(pm[6*c+3*sub].real),y=float(pm[6*c+3*sub+1].real),z=float(pm[6*c+3*sub+2].real))
+        for c in range(g.num_cells) for sub in range(2)])
+    write_csv(out/'charge_structure.csv',qrows); write_csv(out/'pseudospin_structure.csv',pqrows)
+    np.savez_compressed(out/'correlations.npz',density=density,nn=nn,charge_connected=conn,
+        charge_delta=raw,triangle_current_mean=jm,triangle_current_second=jj,
+        triangle_current_connected=jj-np.outer(jm.conj(),jm),
+        pseudospin_mean=pm,pseudospin_second=pp,pseudospin_connected=pp-np.outer(pm.conj(),pm),
+        rho_edge=rho_edge,positions=g.positions,torus_matrix=g.M,reps=g.reps,
+        triangle_number_probabilities=triangle_probs)
+    if pair_samples:
+        # Exact evaluations draw weighted samples; MC uses whole frames from
+        # the final independent chain, preserving chain/block layout.
+        rng = np.random.default_rng(rng_seed)
+        if ev.psi is not None:
+            count = pair_samples
+            ids = rng.choice(len(w),size=count,p=w)
+            pair_chains = 1
+        else:
+            count = min(pair_samples,len(ev.occ))
+            if count < chains:
+                raise ValueError('pair-samples must be 0 or >= chains')
+            count = count//chains*chains
+            frames = len(ev.occ)//chains
+            chosen = np.linspace(0,frames-1,count//chains,dtype=int)
+            ids = (chosen[:,None]*chains+np.arange(chains)).ravel()
+            pair_chains = chains
+        pair_rows,matrices,channel_samples = [],[],[]
+        origins = np.linspace(0,g.num_cells-1,min(pair_origins,g.num_cells),dtype=int)
+        shifts = np.array([g.B@np.array([i,j]) for i in range(-2,3) for j in range(-2,3)])
+        centers = g.positions.reshape(-1,6,2)[:,:3].mean(axis=1)
+        for ci in origins:
+            dist = np.linalg.norm(centers[None,:,:]-centers[ci]+shifts[:,None,:],axis=2).min(axis=0)
+            cj = int(np.argmax(dist))
+            samples = pair_matrix_samples(trial,theta,ev.occ[ids],int(ci),cj,chunk)
+            matrices.append(samples.mean(axis=0))
+            channels = []
+            for form,key in (('s','s'),('d+','dplus')):
+                f = form_factors(form)/np.sqrt(3)
+                values = np.einsum('i,bij,j->b',f.conj(),samples,f)
+                channels.append(values)
+                pair_rows.append(dict(origin=int(ci),partner=cj,distance=float(dist[cj]),channel=key,
+                    real=float(values.real.mean()),imag=float(values.imag.mean()),
+                    real_error=block_error(values.real,pair_chains),imag_error=block_error(values.imag,pair_chains),samples=count))
+            channel_samples.append(channels)
+        avg = np.mean(channel_samples,axis=0)
+        for values,key in zip(avg,('s','dplus')):
+            summary[f'pair_{key}_far_real'] = float(values.real.mean())
+            summary[f'pair_{key}_far_imag'] = float(values.imag.mean())
+            summary[f'pair_{key}_far_error'] = block_error(values.real,pair_chains)
+        summary.update(pair_samples=count,pair_origins=len(origins),pair_measurement='MC of P(a)^dag P(b); normalized 3-direction form factor')
+        write_csv(out/'pair_correlations.csv',pair_rows)
+        np.savez_compressed(out/'pair_correlations.npz',matrices=np.array(matrices),origins=origins,
+                            channel_samples=np.asarray(channel_samples),sample_indices=ids)
+    write_json(out/'observables.json',summary)
+    plot_maps(out,g,density,rho_edge,jm,pm,pair_rows if pair_samples else [])
+    return summary
+
+
+def plot_maps(out,g,density,rho,jm,pm,pair_rows):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+    fig,axes = plt.subplots(1,3,figsize=(16,5))
+    segments = [(g.positions[e.i],g.positions[e.j]+g.B@np.asarray(e.winding)) for e in g.edges]
+    currents = np.array([-2*g.t[e.kind]*rho[k].imag for k,e in enumerate(g.edges)])
+    scale = max(np.max(abs(currents)),1e-12)
+    for ax in axes[:2]:
+        ax.add_collection(LineCollection(segments,colors='.75',linewidths=.6))
+        ax.set_aspect('equal'); ax.autoscale(); ax.set(xlabel='x',ylabel='y')
+    dots = axes[0].scatter(*g.positions.T,c=density,s=22,cmap='viridis',zorder=3)
+    fig.colorbar(dots,ax=axes[0],label='<n_i>')
+    axes[0].set_title('Site density')
+    lines = LineCollection(segments,array=currents,cmap='coolwarm',
+                           linewidths=.5+2*abs(currents)/scale)
+    lines.set_clim(-scale,scale); axes[1].add_collection(lines)
+    for (a,b),val in zip(segments,currents):
+        if abs(val) > scale*.03:
+            center = (a+b)/2; delta = .25*(b-a)*np.sign(val)
+            axes[1].annotate('',xy=center+delta,xytext=center-delta,
+                arrowprops=dict(arrowstyle='->',color=plt.cm.coolwarm(.5+.5*val/scale),lw=.6+abs(val)/scale))
+    fig.colorbar(lines,ax=axes[1],label='i to j: -2t Im <c_i^dag c_j>')
+    axes[1].set_title('All physical bond currents')
+    if pair_rows:
+        for key,color in (('s','C0'),('dplus','C1')):
+            rows = [r for r in pair_rows if r['channel']==key]
+            axes[2].errorbar([r['origin'] for r in rows],[r['real'] for r in rows],
+                yerr=[r['real_error'] for r in rows],fmt='o',label=key,color=color)
+        axes[2].set(xlabel='Primitive-cell origin',ylabel='Re <P(a)^dag P(b)>',title='Separated pair correlations')
+        axes[2].legend()
+    else:
+        for axis,name in enumerate('xyz'):
+            axes[2].plot(pm.reshape(-1,3)[:,axis].real,label=name)
+        axes[2].set(xlabel='Triangle',ylabel='Aligned pseudospin',title='Pseudospin map'); axes[2].legend()
+    fig.tight_layout(); fig.savefig(out/'spatial_observables.png',dpi=170); plt.close(fig)
+
+
+def plot_scan(out,rows):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fig,axes = plt.subplots(1,3,figsize=(15,4))
+    for seed in dict.fromkeys(r['seed'] for r in rows):
+        rr = sorted([r for r in rows if r['seed']==seed],key=lambda r:r['V'])
+        x = [r['V'] for r in rr]
+        for ax,key in zip(axes,('E_per_site','S_CO_E_over_Ntriangle','S_LC_opposite')):
+            if all(key in r for r in rr):
+                ax.plot(x,[r[key] for r in rr],'o-',label=seed,ms=3)
+    for ax,title in zip(axes,('Energy / site','CO E / triangle','LC opposite')):
+        ax.set(xlabel='V',ylabel=title); ax.grid(alpha=.2)
+    axes[0].legend(fontsize=6,ncol=2)
+    fig.tight_layout(); fig.savefig(out/'branch_scan.png',dpi=170); plt.close(fig)
