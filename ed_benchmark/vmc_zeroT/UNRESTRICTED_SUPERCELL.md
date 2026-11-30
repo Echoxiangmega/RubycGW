@@ -29,6 +29,20 @@ F 有 Ns*(Ns-1) 个实参数，不绑定不同超胞的矩阵元素。
 Python 默认 K=min(L1,L2)，超算脚本明确设 K=10，可通过 BFGS_DEPTH 修改。
 没有新增 BFGS/SR 比较，结果表为 `branch_scan.csv`。
 
+## V 连续扫描与方向
+
+默认 `--scan-mode continuation --direction up`，扫描 V=0.5,0.7,...,3.5。
+可通过 `--V-min/--V-max/--V-step` 指定区间，也可使用 `--V-values` 给出任意列表；
+这两种指定方式互斥。step 始终为正；up 按从小到大排列，down 按从大到小排列。
+如果步长未恰好落在 V-max，最后仍包含 V-max。
+
+每个 seed 单独形成连续分支：第一个端点由该 seed 初始化，之后的 V 完整继承
+前一个 V 的最终 F/Q、Jastrow、backflow 参数，不重新加随机扰动。
+跨 V 时重置 K-BFGS 历史并重新预热采样链；同一 V 内中断续跑则恢复其完整历史、链和 RNG。
+`summary.json` 保存初/末参数 SHA256 及前一个 V 的路径，便于核对参数确实传递。
+`--scan-mode independent` 可保留各 V 独立初始化的运行方式。
+up 与 down 分别从各自区间端点的 seed 开始，互不借用另一个方向的结果。
+
 ## 初态
 
 全部 seed 只决定初值，优化时使用相同的全实空间自由度。
@@ -67,12 +81,15 @@ SD/ISD 的初始键型使用旧 18 格点 pattern 的平铺，避免把一个局
 ```bash
 OPENBLAS_NUM_THREADS=3 OMP_NUM_THREADS=3 python ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py \
   --L1 4 --L2 4 --filling 1/4 --t 1 --t1 -0.5 --t2 0.5 \
-  --V-values 1 1.5 2.5 4 --bfgs-depth 10 --steps 100 --samples 1024 \
+  --V-min 0.5 --V-max 3.5 --V-step 0.2 --direction up \
+  --bfgs-depth 10 --steps 100 --samples 1024 \
   --eval-samples 8192 --pair-samples 128 --pair-origins 4 --chunk-size 32 \
-  --output results/unrestricted_ring3_4x4
+  --output results/unrestricted_ring3_4x4/continuation/up
 ```
 
-默认依次跑表中 12 个 seed。每个 V 独立初始化，各 seed 和 V 不共享训练参数。
+默认依次跑表中 12 个 seed，各 seed 的连续扫描参数互相独立。
+down 扫描将 `--direction up` 改为 `--direction down`，并使用另一个 output 目录。
+不指定 output 时，程序根据 L1/L2、scan-mode、direction 自动选择不同目录。
 可用 `--seeds lc_same lc_opposite ps_co_even ps_co_odd pf_s pf_dplus random_normal random_pair`
 选择部分。快速流程检查可先使用 2x2、`--steps 2 --samples 32 --eval-samples 64
 --chains 4 --burn 1 --eval-burn 2 --pair-samples 16 --pair-origins 2`。
@@ -82,22 +99,33 @@ OPENBLAS_NUM_THREADS=3 OMP_NUM_THREADS=3 python ed_benchmark/vmc_zeroT/run_unres
 
 ```bash
 mkdir -p logs
-sbatch --export=ALL,L1=4,L2=4,V=1.5,STEPS=100,SAMPLES=1024,BFGS_DEPTH=10 \
+sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=up,STEPS=100,SAMPLES=1024,BFGS_DEPTH=10 \
+  ed_benchmark/vmc_zeroT/slurm_unrestricted_supercell_cpu.sh
+
+sbatch --export=ALL,L1=4,L2=4,V_MIN=0.5,V_MAX=3.5,V_STEP=0.2,DIRECTION=down,STEPS=100,SAMPLES=1024,BFGS_DEPTH=10 \
   ed_benchmark/vmc_zeroT/slurm_unrestricted_supercell_cpu.sh
 ```
 
-默认 array=0–11，每个任务跑一个 seed。结果放在
-`results/unrestricted_ring3_4x4/seed_<seed>/V_<V>/pfaffian/<seed>/bfgs/`。
+默认 array=0–11，每个任务跑一个 seed 的整条 V 扫描。结果放在
+`results/unrestricted_ring3_4x4/continuation/<direction>/seed_<seed>/V_<V>/pfaffian/<seed>/bfgs/`。
 单个 seed：使用 `sbatch --array=11 ...`。多 V 可提前
 `export V_VALUES='1 1.5 2.5 4'`，再 `sbatch --export=ALL,...`。
+使用 V_VALUES 时不要同时导出 V_MIN/V_MAX/V_STEP；单点检查仍可使用 `V=1.5`。
+默认不设置任何 V 参数时扫 0.5–3.5、步长 0.2，而非单个 V。
+`SCAN_MODE=independent` 切换为独立初始化，每个模式和方向使用不同输出目录。
 多组独立 RNG 请设置不同 RNG_SEED 和 OUT_ROOT，避免覆盖。
 
 相同提交命令会自动续跑已有输出。checkpoint 原子保存参数、Markov 链、RNG、
-BFGS 历史和计时；已完成任务跳过。增加 STEPS 可继续优化。
+BFGS 历史和计时；已完成任务跳过。某个 V 在 time-budget 内未达到目标步数，
+会保存该点并暂停整条扫描，不把未完成结果传到下一个 V；再次提交相同命令即可继续。
+已有下游 V checkpoint 后不允许直接增加 STEPS，以免使它们的初值来源失效；
+要整体增加预算，请另设 OUT_ROOT 重跑。旧版独立扫描仍按原模式恢复，
+不能在同一输出目录内切换为 continuation，也不能切换 up/down。
 Python 入口只给原目录即可恢复：
 
 ```bash
-python ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py --resume --output results/unrestricted_ring3_4x4
+python ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py --resume \
+  --output results/unrestricted_ring3_4x4/continuation/up
 ```
 
 数组任务结束后汇总：
@@ -105,6 +133,8 @@ python ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py --resume --output re
 ```bash
 python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/unrestricted_ring3_4x4
 ```
+
+汇总保留 scan_mode、direction、seed，图中 up/down 分开绘制，不会连成同一条曲线。
 
 ## 最终关联量
 

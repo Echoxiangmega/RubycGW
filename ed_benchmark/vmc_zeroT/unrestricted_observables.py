@@ -373,12 +373,14 @@ def plot_scan(out,rows):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     fig,axes = plt.subplots(1,3,figsize=(15,4))
-    for seed in dict.fromkeys(r['seed'] for r in rows):
-        rr = sorted([r for r in rows if r['seed']==seed],key=lambda r:r['V'])
+    groups = dict.fromkeys((r['seed'],r.get('direction','up'),r.get('scan_mode','independent')) for r in rows)
+    for seed,direction,mode in groups:
+        rr = sorted([r for r in rows if (r['seed'],r.get('direction','up'),r.get('scan_mode','independent')) == (seed,direction,mode)],key=lambda r:r['V'])
         x = [r['V'] for r in rr]
         for ax,key in zip(axes,('E_per_site','S_CO_E_over_Ntriangle','S_LC_opposite')):
             if all(key in r for r in rr):
-                ax.plot(x,[r[key] for r in rr],'o-',label=seed,ms=3)
+                ax.plot(x,[r[key] for r in rr],'o-' if direction=='up' else 's--',
+                        label=f'{seed}/{mode}/{direction}',ms=3)
     for ax,title in zip(axes,('Energy / site','CO E / triangle','LC opposite')):
         ax.set(xlabel='V',ylabel=title); ax.grid(alpha=.2)
     axes[0].legend(fontsize=6,ncol=2)

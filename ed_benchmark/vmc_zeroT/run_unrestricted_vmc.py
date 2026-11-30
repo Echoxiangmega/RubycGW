@@ -13,6 +13,7 @@ import csv
 import hashlib
 import json
 from math import comb
+from decimal import Decimal
 import os
 import platform
 from pathlib import Path
@@ -229,9 +230,18 @@ def worker(a):
         if theta.shape != (trial.nparam,):
             raise ValueError('Initial parameter shape does not match this run')
     else:
-        theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
+        if a.get('warm_start'):
+            with np.load(a['warm_start'],allow_pickle=False) as z:
+                theta = z['theta'].copy()
+            if theta.shape != (trial.nparam,) or not np.all(np.isfinite(theta)):
+                raise ValueError('Invalid continuation parameter vector')
+            print(f'[continuation] V={a["V"]:g} from V={a["warm_start_V"]:g}: {a["warm_start"]}',flush=True)
+        else:
+            theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
         np.savez(out/'initial_params.npz',theta=theta)
     init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
+    if a.get('warm_start_parameter_sha256') and init_hash != a['warm_start_parameter_sha256']:
+        raise ValueError('Continuation initial parameters differ from the preceding V final state')
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
     sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains']) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
@@ -382,6 +392,10 @@ def worker(a):
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
                 rng_seed=a['rng_seed']+200003)
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
+        scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
+        warm_start=a.get('warm_start'),warm_start_V=a.get('warm_start_V'),
+        warm_start_parameter_sha256=a.get('warm_start_parameter_sha256'),
+        final_parameter_sha256=hashlib.sha256(theta.tobytes()).hexdigest(),
         L1=a['L1'],L2=a['L2'],Ns=g.Ns,Nf=nf,primitive_cells=g.num_cells,
         geometry=a.get('geometry','primitive'),torus_matrix=g.M.tolist(),
         spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
@@ -463,7 +477,13 @@ def parser():
     p.add_argument('--filling',default='1/4'); p.add_argument('--nf',type=int)
     p.add_argument('--t',type=float,default=1.); p.add_argument('--t1',type=float,default=-.5)
     p.add_argument('--t2',type=float,default=.5)
-    p.add_argument('--V-values',type=float,nargs='+',default=[1.5])
+    p.add_argument('--V-values',type=float,nargs='+',default=None)
+    p.add_argument('--V-min',type=float); p.add_argument('--V-max',type=float)
+    p.add_argument('--V-step',type=float)
+    p.add_argument('--direction',choices=['up','down'],default='up')
+    p.add_argument('--scan-mode',choices=['independent','continuation'],default='independent',
+                   help='continuation: each branch starts from its previous V final state')
+    p.set_defaults(default_v_range=None)
     p.add_argument('--ansatz',choices=['slater','pfaffian','both'],default='both')
     p.add_argument('--optimizer',choices=['bfgs','sr','both'],default='both')
     p.add_argument('--seeds',nargs='+',default=['random'])
@@ -505,14 +525,21 @@ def resolve_arguments(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     p = parser()
     args = vars(p.parse_args(argv))
+    if args['output'] is None:
+        args['output'] = Path(f'results/unrestricted_ring3_{args["L1"]}x{args["L2"]}')/args['scan_mode']/args['direction']
     if args['resume'] and args['worker_config'] is None:
         settings_path = args['output'].resolve()/'settings.json'
         if not settings_path.exists():
             raise FileNotFoundError(f'Cannot resume: {settings_path} does not exist')
         saved = json.loads(settings_path.read_text())
+        # Runs created before directional scans were independent at every V.
+        saved.setdefault('scan_mode','independent')
+        saved.setdefault('direction','up')
         options = {flag:action.dest for action in p._actions for flag in action.option_strings}
         explicit = {options[token.split('=',1)[0]] for token in argv if token.split('=',1)[0] in options}
         args.update({key:value for key,value in saved.items() if key not in explicit})
+        if explicit & {'V_min','V_max','V_step'} and 'V_values' not in explicit:
+            args['V_values'] = None
         args['output'] = Path(args['output'])
         args['resume'] = True
     return args
@@ -521,13 +548,58 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib'}
-    defaults = dict(geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4)
+    mutable = {'output','steps','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range'}
+    defaults = dict(geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
+                    scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None)
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
     changed = [key for key,value in saved.items() if key not in mutable and settings.get(key)!=value]
     if changed:
         raise ValueError(f'Resume changes incompatible settings: {", ".join(changed)}; use a new output directory')
+
+
+def build_v_values(a):
+    """Inclusive Decimal grid, or explicit values, ordered for the scan."""
+    limits = [a.get(k) for k in ('V_min','V_max','V_step')]
+    if a.get('V_values') is not None:
+        if any(v is not None for v in limits):
+            raise ValueError('Use --V-values OR --V-min/--V-max/--V-step')
+        values = list(a['V_values'])
+    else:
+        if any(v is not None for v in limits):
+            if any(v is None for v in limits):
+                raise ValueError('Provide all of --V-min/--V-max/--V-step')
+        elif a.get('default_v_range'):
+            limits = a['default_v_range']
+        else:
+            return [1.5]
+        if not np.all(np.isfinite(limits)):
+            raise ValueError('V range must be finite')
+        lo,hi,step = map(lambda x:Decimal(str(x)),limits)
+        if step <= 0 or hi < lo:
+            raise ValueError('Require V-step > 0 and V-max >= V-min')
+        n = int((hi-lo)//step)
+        if n > 100000:
+            raise ValueError('V grid exceeds 100001 points')
+        values = [float(lo+i*step) for i in range(n+1)]
+        if Decimal(str(values[-1])) < hi:
+            values.append(float(hi))
+    if not values or not np.all(np.isfinite(values)):
+        raise ValueError('V values must be nonempty and finite')
+    values = sorted(set(values),reverse=a.get('direction','up')=='down')
+    tags = [f'{v:g}' for v in values]
+    if len(tags) != len(set(tags)):
+        raise ValueError('V values are too close for the result directory tags')
+    return values
+
+
+def continuation_source(previous):
+    path = Path(previous['run_dir'])/'final_params.npz'
+    with np.load(path,allow_pickle=False) as z:
+        digest = hashlib.sha256(z['theta'].tobytes()).hexdigest()
+    if previous.get('final_parameter_sha256',digest) != digest:
+        raise ValueError(f'Previous V parameters changed: {path}')
+    return dict(warm_start=str(path),warm_start_V=previous['V'],warm_start_parameter_sha256=digest)
 
 
 def make_plots(out, summaries):
@@ -561,6 +633,9 @@ def main(result_name='comparison'):
     a = resolve_arguments()
     if a['worker_config']:
         worker(json.loads(a['worker_config'].read_text())); return
+    a['V_values'] = build_v_values(a)
+    for key in ('V_min','V_max','V_step'):
+        a[key] = None
     g,nf = geometry(a)
     a['bfgs_depth'] = min(a['L1'],a['L2']) if a['bfgs_depth'] is None else a['bfgs_depth']
     for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs'):
@@ -588,6 +663,9 @@ def main(result_name='comparison'):
             raise FileExistsError(f'{out} already has settings; use a new output directory or --resume')
         saved_settings = json.loads((out/'settings.json').read_text())
         check_resume_settings(saved_settings,settings)
+        if (a['scan_mode']=='continuation' and saved_settings['steps'] != a['steps']
+                and any(any((out/f'V_{v:g}'.replace('.','p')).glob('**/checkpoint.npz')) for v in a['V_values'][1:])):
+            raise ValueError('Changing --steps on an existing continuation scan can invalidate downstream V states; use a new output directory')
         if saved_settings != settings:
             audit_path = out/'settings_history.json'
             audit = json.loads(audit_path.read_text()) if audit_path.exists() else []
@@ -606,7 +684,9 @@ def main(result_name='comparison'):
         source_sha256=source_hashes(a)))
     print(f'[geometry] {a["geometry"]} {a["L1"]}x{a["L2"]}, primitive cells={g.num_cells}, Ns={g.Ns}, Nf={nf}; '
           f'no spatial constraint, BFGS depth={a["bfgs_depth"]}',flush=True)
+    print(f'[scan] {a["scan_mode"]}, direction={a["direction"]}, V={a["V_values"]}',flush=True)
     summaries = []
+    previous = {}
     for V in a['V_values']:
         tag = f'V_{V:g}'.replace('.','p')
         reference = out/tag/'ed'
@@ -619,9 +699,11 @@ def main(result_name='comparison'):
                 trial = make_trial(g,nf,dict(a,ansatz=ansatz))
                 trial.initialize(seed,a['seed_amplitude'],a['jitter'],a['rng_seed'])
                 for opt in (['bfgs','sr'] if a['optimizer']=='both' else [a['optimizer']]):
+                    key = (ansatz,seed,opt)
+                    warm = continuation_source(previous[key]) if a['scan_mode']=='continuation' and key in previous else {}
                     run = out/tag/ansatz/seed/opt; run.mkdir(parents=True,exist_ok=True)
                     config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
-                                  reference=str(reference) if reference.exists() else None,resume=a['resume'])
+                                  reference=str(reference) if reference.exists() else None,resume=a['resume'],**warm)
                     completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)
                                  if (run/'summary.json').exists() else 0)
                     if not (a['resume'] and completed >= a['steps']):
@@ -637,10 +719,16 @@ def main(result_name='comparison'):
                                 raise RuntimeError(f'{ansatz}/{seed}/{opt} failed; see {run}/run.log')
                     row = json.loads((run/'summary.json').read_text()); row['run_dir'] = str(run)
                     partners = [r for r in summaries if r['V']==V and r['ansatz']==ansatz and r['seed']==seed]
-                    if partners and partners[0]['initial_parameter_sha256'] != row['initial_parameter_sha256']:
+                    if warm and row['initial_parameter_sha256'] != warm['warm_start_parameter_sha256']:
+                        raise ValueError('Saved continuation point does not match its preceding V; use a new output directory')
+                    if not warm and partners and partners[0]['initial_parameter_sha256'] != row['initial_parameter_sha256']:
                         raise AssertionError('Optimizer comparison did not start from identical parameters')
                     summaries.append(row)
                     write_csv(out/f'{result_name}.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
+                    previous[key] = row
+                    if a['scan_mode']=='continuation' and row['steps_completed'] < a['steps']:
+                        print(f'[paused] V={V:g}, {seed}/{opt}: incomplete training; resume this output before advancing V',flush=True)
+                        return
     if result_name == 'comparison':
         make_plots(out,summaries)
     else:

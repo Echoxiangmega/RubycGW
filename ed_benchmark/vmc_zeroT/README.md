@@ -4,6 +4,8 @@ New unrestricted **historical ring3 geometry** production runner:
 [UNRESTRICTED_SUPERCELL.md](UNRESTRICTED_SUPERCELL.md).
 It uses `Ns=18*L1*L2`, full-system Pfaffian K-BFGS, CO/LC/SDW/s/d+id and
 two random initializers, final spatial/correlation measurements and a CPU seed array.
+The production runner defaults to a continuation scan over V=0.5:0.2:3.5;
+`--direction up/down` or SLURM `DIRECTION=up/down` selects its direction.
 
 New full-real-space primitive-cell Slater/Pfaffian optimizer comparison:
 [UNRESTRICTED_VMC.md](UNRESTRICTED_VMC.md). In that entry point only,

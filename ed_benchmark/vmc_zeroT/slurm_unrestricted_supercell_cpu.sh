@@ -26,16 +26,33 @@ fi
 SEED="${SEED:-${SEEDS[$INDEX]}}"
 L1="${L1:-4}"
 L2="${L2:-4}"
+DIRECTION="${DIRECTION:-up}"
+SCAN_MODE="${SCAN_MODE:-continuation}"
+if [[ "$DIRECTION" != up && "$DIRECTION" != down ]]; then
+  echo "DIRECTION must be up or down" >&2; exit 2
+fi
+if [[ "$SCAN_MODE" != continuation && "$SCAN_MODE" != independent ]]; then
+  echo "SCAN_MODE must be continuation or independent" >&2; exit 2
+fi
 OUT_ROOT="${OUT_ROOT:-$REPO/results/unrestricted_ring3_${L1}x${L2}}"
-OUT="$OUT_ROOT/seed_$SEED"
+OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
 export MKL_NUM_THREADS="$OPENBLAS_NUM_THREADS"
-read -r -a V_LIST <<< "${V_VALUES:-${V:-1.5}}"
+if [[ -n "${V_VALUES:-}" || -n "${V:-}" ]]; then
+  if [[ -n "${V_MIN:-}${V_MAX:-}${V_STEP:-}" ]]; then
+    echo "Use V_VALUES (or V) OR V_MIN/V_MAX/V_STEP" >&2; exit 2
+  fi
+  read -r -a V_LIST <<< "${V_VALUES:-$V}"
+  V_ARGS=(--V-values "${V_LIST[@]}")
+else
+  V_ARGS=(--V-min "${V_MIN:-0.5}" --V-max "${V_MAX:-3.5}" --V-step "${V_STEP:-0.2}")
+fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_unrestricted_supercell.py
   --L1 "$L1" --L2 "$L2" --filling "${FILLING:-1/4}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
-  --V-values "${V_LIST[@]}" --ansatz pfaffian --optimizer bfgs --seeds "$SEED"
+  "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
+  --ansatz pfaffian --optimizer bfgs --seeds "$SEED"
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --backflow "${BACKFLOW:-bond}" --bfgs-depth "${BFGS_DEPTH:-10}"
   --steps "${STEPS:-100}" --samples "${SAMPLES:-1024}"

@@ -5,7 +5,6 @@ Optimize full-system Pfaffian/Jastrow/backflow with restarted K-BFGS.
 Seeds initialize branches; no supercell translation or phase constraint is
 enforced in optimization. Use --help for shared sampling/solver controls.
 """
-from pathlib import Path
 import run_unrestricted_vmc as runner
 
 SEEDS = ['normal','sd','isd','ps_co_even','ps_co_odd','lc_same','lc_opposite',
@@ -19,7 +18,8 @@ def main():
         p.description = __doc__
         p.set_defaults(geometry='ring3',ansatz='pfaffian',optimizer='bfgs',
                        seeds=SEEDS,measure_orders=True,steps=100,samples=1024,
-                       eval_samples=8192,output=Path('results/unrestricted_ring3_2x2'))
+                       scan_mode='continuation',default_v_range=[.5,3.5,.2],
+                       eval_samples=8192,output=None)
         for action in p._actions:
             if action.dest in ('L1','L2'):
                 action.help = 'Repeat count of the historical 18-site ring3 cell (Ns=18*L1*L2)'
