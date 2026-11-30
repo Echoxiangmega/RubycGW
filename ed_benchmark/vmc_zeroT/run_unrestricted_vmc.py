@@ -116,7 +116,7 @@ def save_checkpoint(out, theta, step, history, sampler, bfgs, initial_hash,
         best_theta=best_theta,best_score=best_score,elapsed_seconds=elapsed,
         cpu_seconds=np.nan if cpu_seconds is None else cpu_seconds,
         rss_baseline=baseline,rss_peak=peak,bfgs_steps=bfgs.steps,
-        optimizer_controls_version=1,bfgs_step_scale=bfgs.step_scale,
+        optimizer_controls_version=2,bfgs_step_scale=bfgs.step_scale,
         bfgs_reject_streak=bfgs.reject_streak,bfgs_validation_fraction=bfgs.validation_fraction,
         bfgs_s=np.array([s for s,y in bfgs.history]).reshape(-1,len(theta)),
         bfgs_y=np.array([y for s,y in bfgs.history]).reshape(-1,len(theta)))
@@ -160,7 +160,7 @@ def restore_checkpoint(out, trial, sampler, bfgs, initial_hash):
             bfgs.steps = int(z['bfgs_steps'])
             bfgs.history = [(s.copy(),y.copy()) for s,y in zip(z['bfgs_s'],z['bfgs_y'])]
             if ('optimizer_controls_version' in z and 'bfgs_validation_fraction' in z
-                    and int(z['optimizer_controls_version'])==1
+                    and int(z['optimizer_controls_version'])==2
                     and float(z['bfgs_validation_fraction'])==bfgs.validation_fraction):
                 bfgs.step_scale = float(z['bfgs_step_scale'])
                 bfgs.reject_streak = int(z['bfgs_reject_streak'])
@@ -233,7 +233,7 @@ def make_trial(g, nf, a):
 
 
 def source_hashes(a):
-    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_optimization.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
+    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
         names.append('unrestricted_observables.py')
     if a.get('geometry') == 'ring3':
@@ -354,12 +354,16 @@ def worker(a):
             t0 = time.perf_counter()
             grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
                 store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
-                progress=progress('gradient '+label))
+                progress=progress('gradient '+label),real_jacobian=a['optimizer']=='sr')
             gradient_seconds = time.perf_counter()-t0
             t0 = time.perf_counter()
             info = {}
             if a['optimizer']=='sr':
-                direction,info = sr_direction(jac,grad,a['sr_shift'],a['cg_tol'],a['cg_maxiter'])
+                residual_force = ev.residual if ev.psi is not None else np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
+                sample_force = 2*np.r_[residual_force.real,residual_force.imag]
+                direction,info = sr_direction(jac,grad,a['sr_shift'],a['cg_tol'],a['cg_maxiter'],
+                    solver=a.get('sr_solver','auto'),dual_max_rows=a.get('sr_dual_max_rows',2048),
+                    progress=progress('SR solve '+label),sample_force=sample_force)
                 del jac
                 if info['sr_regularization_retries']:
                     print(f'[SR damping] step={step+1}, shift={info["sr_shift_effective"]:g}, '
@@ -527,6 +531,8 @@ def worker(a):
         geometry=a.get('geometry','primitive'),torus_matrix=g.M.tolist(),
         spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
+        mc_force_estimator='complex_centered_covariance',sr_solver=a.get('sr_solver','auto'),
+        sr_dual_max_rows=a.get('sr_dual_max_rows',2048),
         wavefunction_radius=a.get('wavefunction_radius',.1),validation_fraction=a.get('validation_fraction',.25),
         validation_sigma=a.get('validation_sigma',0.),
         steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
@@ -648,6 +654,8 @@ def parser():
     p.add_argument('--validation-fraction',type=float,default=.25,help='Fraction of whole MC chains held out of BFGS gradients; 0 disables')
     p.add_argument('--validation-sigma',type=float,default=0.,help='Allowed held-out energy increase in paired standard errors; default requires nonincrease')
     p.add_argument('--sr-shift',type=float,default=.05)
+    p.add_argument('--sr-solver',choices=['auto','cg','woodbury'],default='auto',help='auto: sample-space Woodbury for small MC pools and large P; parameter CG otherwise')
+    p.add_argument('--sr-dual-max-rows',type=int,default=2048,help='Auto Woodbury limit on stacked real/imaginary sample rows (2 x samples)')
     p.add_argument('--cg-tol',type=float,default=1e-6); p.add_argument('--cg-maxiter',type=int,default=100)
     p.add_argument('--max-jacobian-mib',type=float,default=4096)
     p.add_argument('--time-budget',type=float,help='Training wall-time limit per run; checked between complete steps')
@@ -694,7 +702,7 @@ def resolve_arguments(argv=None):
 def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
-    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
+    mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
@@ -784,7 +792,7 @@ def main(result_name='comparison'):
         a[key] = None
     g,nf = geometry(a)
     a['bfgs_depth'] = min(a['L1'],a['L2']) if a['bfgs_depth'] is None else a['bfgs_depth']
-    for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs'):
+    for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs','sr_dual_max_rows'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     validate_schedule(a)

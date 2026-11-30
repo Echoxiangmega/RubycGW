@@ -1,0 +1,268 @@
+{
+  "date": "2026-11-30",
+  "baseline_commit": "83d6181db74be26387a13567c897f46191d4fdf0",
+  "settings": {
+    "geometry": "ring3",
+    "L1": 4,
+    "L2": 4,
+    "Ns": 288,
+    "Nf": 72,
+    "ansatz": "pfaffian",
+    "seed": "lc_same",
+    "V": 3.5,
+    "samples": 1024,
+    "chains": 16,
+    "burn": 16,
+    "thin": 2,
+    "sweep_size": 90,
+    "chunk_size": 32,
+    "depth": 15,
+    "learning_rate": 0.03,
+    "backflow": "bond",
+    "blas_threads": 3
+  },
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "cpu_model": "AMD EPYC 9V74 80-Core Processor",
+  "python": "3.12.14",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "records": [
+    {
+      "version": "before",
+      "optimizer": "bfgs",
+      "step": 1,
+      "seconds": {
+        "step_seconds": 91.07846272700044,
+        "sampling_local_seconds": 49.71665856000254,
+        "gradient_seconds": 5.800034633000905,
+        "direction_seconds": 0.00015787700249347836,
+        "line_search_seconds": 35.560888486001204
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": null,
+      "sr_shift_effective": null,
+      "relative_residual": null,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "4ce4da1c998869bf8f322148e72952f2f0a4431f6a05ecae70cf642e63fcff3f",
+        "unrestricted_fast_updates.py": "478e1bbe3b4fae1a456f8a262486c1241a1d3376f351006b79f81ef458e818cd",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "run_unrestricted_vmc.py": "656de072e17df05208bd16ba0912703aa451e51643198a6d78d2408bbefaf6fe",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "before",
+      "optimizer": "bfgs",
+      "step": 2,
+      "seconds": {
+        "step_seconds": 149.2161490690014,
+        "sampling_local_seconds": 106.40460619700025,
+        "gradient_seconds": 5.835592628001905,
+        "direction_seconds": 0.0004322679997130763,
+        "line_search_seconds": 36.97500544899958
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": null,
+      "sr_shift_effective": null,
+      "relative_residual": null,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "4ce4da1c998869bf8f322148e72952f2f0a4431f6a05ecae70cf642e63fcff3f",
+        "unrestricted_fast_updates.py": "478e1bbe3b4fae1a456f8a262486c1241a1d3376f351006b79f81ef458e818cd",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "run_unrestricted_vmc.py": "656de072e17df05208bd16ba0912703aa451e51643198a6d78d2408bbefaf6fe",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "before",
+      "optimizer": "sr",
+      "step": 1,
+      "seconds": {
+        "step_seconds": 170.1640346790009,
+        "sampling_local_seconds": 48.49158509100016,
+        "gradient_seconds": 9.35841100700054,
+        "direction_seconds": 88.4157301539999,
+        "line_search_seconds": 23.89788948900241
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 1120,
+      "sr_solver_used": "cg",
+      "sr_shift_effective": 50.0,
+      "relative_residual": 9.118683721393966e-07,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "4ce4da1c998869bf8f322148e72952f2f0a4431f6a05ecae70cf642e63fcff3f",
+        "unrestricted_fast_updates.py": "478e1bbe3b4fae1a456f8a262486c1241a1d3376f351006b79f81ef458e818cd",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "run_unrestricted_vmc.py": "656de072e17df05208bd16ba0912703aa451e51643198a6d78d2408bbefaf6fe",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "before",
+      "optimizer": "sr",
+      "step": 2,
+      "seconds": {
+        "step_seconds": 228.610676479002,
+        "sampling_local_seconds": 106.16829312299888,
+        "gradient_seconds": 9.998091873003432,
+        "direction_seconds": 86.53630079900176,
+        "line_search_seconds": 25.90740123899741
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 1100,
+      "sr_solver_used": "cg",
+      "sr_shift_effective": 50.0,
+      "relative_residual": 8.752555592985919e-07,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "4ce4da1c998869bf8f322148e72952f2f0a4431f6a05ecae70cf642e63fcff3f",
+        "unrestricted_fast_updates.py": "478e1bbe3b4fae1a456f8a262486c1241a1d3376f351006b79f81ef458e818cd",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "run_unrestricted_vmc.py": "656de072e17df05208bd16ba0912703aa451e51643198a6d78d2408bbefaf6fe",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "after",
+      "optimizer": "bfgs",
+      "step": 1,
+      "seconds": {
+        "step_seconds": 89.9341547490003,
+        "sampling_local_seconds": 47.82064717300091,
+        "gradient_seconds": 5.703382304000115,
+        "direction_seconds": 0.00010608799857436679,
+        "line_search_seconds": 36.40914764200352
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": null,
+      "sr_shift_effective": null,
+      "relative_residual": null,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "38c62b8205ef55d8dd05e4d3bf340099cfe35a655b13f15532fd769666ea8bec",
+        "unrestricted_fast_updates.py": "310e74490624b95ac7d9958267826c785afac077ec73e1b8677356e4cd14bbe8",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "unrestricted_sr.py": "a51d3fa209b48876f2d5559bcd85285aa121216a01bf2528d7294108638347b5",
+        "run_unrestricted_vmc.py": "9945b7384259da549c0c4fbb252fadf94773f75b4f114dcbbe622a8c5be0e9d2",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "after",
+      "optimizer": "bfgs",
+      "step": 2,
+      "seconds": {
+        "step_seconds": 142.32674234500155,
+        "sampling_local_seconds": 101.16903665799691,
+        "gradient_seconds": 5.92174249099844,
+        "direction_seconds": 0.000605807999818353,
+        "line_search_seconds": 35.23472889700133
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": null,
+      "sr_shift_effective": null,
+      "relative_residual": null,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "38c62b8205ef55d8dd05e4d3bf340099cfe35a655b13f15532fd769666ea8bec",
+        "unrestricted_fast_updates.py": "310e74490624b95ac7d9958267826c785afac077ec73e1b8677356e4cd14bbe8",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "unrestricted_sr.py": "a51d3fa209b48876f2d5559bcd85285aa121216a01bf2528d7294108638347b5",
+        "run_unrestricted_vmc.py": "9945b7384259da549c0c4fbb252fadf94773f75b4f114dcbbe622a8c5be0e9d2",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "after",
+      "optimizer": "sr",
+      "step": 1,
+      "seconds": {
+        "step_seconds": 86.26075283500177,
+        "sampling_local_seconds": 46.69210625800042,
+        "gradient_seconds": 12.417548843000986,
+        "direction_seconds": 3.3274343670018425,
+        "line_search_seconds": 23.823124610000377
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": "woodbury",
+      "sr_shift_effective": 0.05,
+      "relative_residual": 2.1581231619272005e-15,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "38c62b8205ef55d8dd05e4d3bf340099cfe35a655b13f15532fd769666ea8bec",
+        "unrestricted_fast_updates.py": "310e74490624b95ac7d9958267826c785afac077ec73e1b8677356e4cd14bbe8",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "unrestricted_sr.py": "a51d3fa209b48876f2d5559bcd85285aa121216a01bf2528d7294108638347b5",
+        "run_unrestricted_vmc.py": "9945b7384259da549c0c4fbb252fadf94773f75b4f114dcbbe622a8c5be0e9d2",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    },
+    {
+      "version": "after",
+      "optimizer": "sr",
+      "step": 2,
+      "seconds": {
+        "step_seconds": 147.2710987270002,
+        "sampling_local_seconds": 106.38128508599766,
+        "gradient_seconds": 12.068520035998517,
+        "direction_seconds": 3.044273522998992,
+        "line_search_seconds": 25.775226062
+      },
+      "accepted": true,
+      "line_search_trials": 1,
+      "cg_iterations": 0,
+      "sr_solver_used": "woodbury",
+      "sr_shift_effective": 0.05,
+      "relative_residual": 2.1477860579455728e-15,
+      "source_sha256": {
+        "unrestricted_ansatz.py": "38c62b8205ef55d8dd05e4d3bf340099cfe35a655b13f15532fd769666ea8bec",
+        "unrestricted_fast_updates.py": "310e74490624b95ac7d9958267826c785afac077ec73e1b8677356e4cd14bbe8",
+        "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+        "unrestricted_sr.py": "a51d3fa209b48876f2d5559bcd85285aa121216a01bf2528d7294108638347b5",
+        "run_unrestricted_vmc.py": "9945b7384259da549c0c4fbb252fadf94773f75b4f114dcbbe622a8c5be0e9d2",
+        "unrestricted_schedule.py": "be86d5529ffe166a3f07b3272c1851018d0cc0dc4c95b13ebb7e7f132f448239",
+        "unrestricted_observables.py": "2976b462d632a3dd51afa5e3b48e2a204463e604c24967111c814ffbfd64a9d5",
+        "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+        "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+      }
+    }
+  ],
+  "notes": [
+    "Sequential runs on the same host; timings are hardware-dependent.",
+    "Step 1 starts from zero backflow; step 2 follows an accepted update and includes nonzero backflow.",
+    "Same total retained sample budget. K-BFGS uses 768 fit + 256 validation; SR uses all 1024.",
+    "Step time excludes setup, final measurements and the following checkpoint write.",
+    "After version includes a complex-centered covariance force correction; trajectories and solver damping may differ.",
+    "Recorded hashes are from the benchmark. Subsequent changes to checkpoint version/summary metadata do not affect these kernels.",
+    "This is a two-step timing check, not evidence of physical convergence."
+  ]
+}

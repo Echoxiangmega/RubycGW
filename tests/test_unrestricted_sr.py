@@ -1,0 +1,80 @@
+"""Real SR and sample-space Woodbury must solve the same full metric."""
+import sys
+from pathlib import Path
+import numpy as np
+import pytest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT'))
+from unrestricted_ansatz import (FullSpaceTrial,primitive_geometry,ExactProblem,
+    energy_gradient,sr_direction,mc_evaluation)
+from unrestricted_sr import woodbury_direction
+
+
+@pytest.mark.parametrize('ansatz',['slater','pfaffian'])
+def test_real_stacked_derivatives_preserve_gradient_metric_and_memory(ansatz):
+    t = FullSpaceTrial(primitive_geometry(2,2),2,ansatz)
+    theta = t.initialize(jitter=.05)
+    ev = ExactProblem(t.g,2,1.5).evaluate(t,theta)
+    g,j,alloc = energy_gradient(t,theta,ev,17,store_jacobian=True)
+    gr,r,real_alloc = energy_gradient(t,theta,ev,17,store_jacobian=True,real_jacobian=True)
+    np.testing.assert_array_equal(gr,g)
+    np.testing.assert_allclose(r,np.concatenate([j.real,j.imag]),atol=1e-14)
+    assert r.nbytes==j.nbytes==alloc['jacobian_bytes']==real_alloc['jacobian_bytes']
+    rng = np.random.default_rng(116)
+    v = rng.normal(size=t.nparam)
+    np.testing.assert_allclose(r.T@(r@v),np.real(j.conj().T@(j@v)),atol=1e-12)
+
+
+@pytest.mark.parametrize('complex_input',[False,True])
+def test_woodbury_matches_dense_for_arbitrary_force_including_null_space(complex_input):
+    rng = np.random.default_rng(117)
+    j = rng.normal(size=(12,100))+1j*rng.normal(size=(12,100))
+    r = np.concatenate([j.real,j.imag])
+    g = rng.normal(size=100)
+    expected = np.linalg.solve(r.T@r+.13*np.eye(100),g)
+    x,info = sr_direction(j if complex_input else r,g,.13,1e-10,solver='woodbury')
+    np.testing.assert_allclose(x,expected,rtol=1e-10,atol=1e-10)
+    assert info['sr_solver_used']=='woodbury' and info['cg_relative_residual']<1e-10
+
+
+def test_woodbury_residual_guard_falls_back_without_loosening_tolerance(monkeypatch):
+    import unrestricted_sr
+    rng = np.random.default_rng(118)
+    r = rng.normal(size=(8,80));g = rng.normal(size=80)
+    def fail(*args,**kwargs):raise np.linalg.LinAlgError('forced cancellation guard')
+    monkeypatch.setattr(unrestricted_sr,'woodbury_direction',fail)
+    x,info = sr_direction(r,g,.2,1e-9,maxiter=200,solver='woodbury')
+    np.testing.assert_allclose((r.T@r+.2*np.eye(80))@x,g,rtol=1e-8,atol=1e-8)
+    assert info['sr_solver_used']=='cg' and info['sr_woodbury_fallback']
+    assert info['cg_relative_residual']<1e-9
+
+
+def test_auto_solver_respects_sample_space_limit():
+    rng = np.random.default_rng(119)
+    r = rng.normal(size=(8,80));g = rng.normal(size=80)
+    assert sr_direction(r,g,solver='auto')[1]['sr_solver_used']=='woodbury'
+    assert sr_direction(r,g,solver='auto',dual_max_rows=4)[1]['sr_solver_used']=='cg'
+
+
+@pytest.mark.parametrize('ansatz',['slater','pfaffian'])
+def test_complex_mc_force_is_globally_phase_invariant_and_in_centered_metric_range(ansatz):
+    rng = np.random.default_rng(120)
+    t = FullSpaceTrial(primitive_geometry(2,2),6,ansatz)
+    theta = t.initialize(jitter=.1)
+    occ = np.array([np.sort(rng.choice(24,6,False)) for _ in range(32)])
+    ev = mc_evaluation(t,theta,occ,1.5,8)
+    assert abs(np.mean(ev.local).imag)>1e-5  # Exercises finite-pool imaginary noise.
+    g,r,_ = energy_gradient(t,theta,ev,8,store_jacobian=True,real_jacobian=True)
+    m,v,eta = t.unpack(theta)
+    phase_direction = t.pack(1j*m,np.zeros_like(v),np.zeros_like(eta))
+    np.testing.assert_allclose(g@phase_direction,0.,atol=1e-10)
+    residual = np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
+    force = 2*np.r_[residual.real,residual.imag]
+    np.testing.assert_allclose(r.T@force,g,rtol=1e-11,atol=1e-11)
+    direction,info = sr_direction(r,g,shift=.1,solver='woodbury',sample_force=force)
+    assert info['sr_woodbury_sample_force']
+    np.testing.assert_allclose((r.T@r+.1*np.eye(t.nparam))@direction,g,rtol=1e-6,atol=1e-6)
+    # A supplied sample force must never discard an extra arbitrary/null RHS.
+    other = g+rng.normal(size=len(g))*.01
+    _,info = sr_direction(r,other,shift=.1,solver='woodbury',sample_force=force)
+    assert not info['sr_woodbury_sample_force']

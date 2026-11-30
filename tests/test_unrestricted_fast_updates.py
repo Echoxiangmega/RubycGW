@@ -117,3 +117,22 @@ def test_old_checkpoint_settings_default_to_cached_and_allow_kernel_switch(tmp_p
     assert actual['amplitude_kernel']=='cached'
     check_resume_settings(saved,dict(saved,amplitude_kernel='cached'))
     check_resume_settings(dict(saved,amplitude_kernel='full'),dict(saved,amplitude_kernel='cached'))
+
+
+@pytest.mark.parametrize('ansatz',['slater','pfaffian'])
+def test_ratio_only_skips_inverse_update_workspace_and_singular_root_isolated(ansatz):
+    rng,t,theta,occ = example(ansatz,True)
+    c = t.prepare(theta).root_cache(occ)
+    src = occ[:,0]
+    dst = np.array([rng.choice(np.setdiff1d(np.arange(24),x)) for x in occ])
+    u = c.propose(np.arange(len(occ)),src,dst,need_update=False)
+    assert u.inv_u is None
+    expected = np.exp(t.logpsi(u.target,theta)-t.logpsi(occ,theta))
+    np.testing.assert_allclose(u.ratio,expected,rtol=2e-9,atol=2e-9)
+    t = FullSpaceTrial(primitive_geometry(2,2),4,ansatz,False)
+    m = np.zeros(t.shape,complex)
+    if ansatz=='slater':m[:4] = np.eye(4)
+    else:m[0,1]=m[2,3]=1.;m[1,0]=m[3,2]=-1.
+    c = t.prepare(t.pack(m)).root_cache(np.array([[0,1,2,3],[0,1,2,8]]))
+    np.testing.assert_array_equal(c.safe,[True,False])
+    np.testing.assert_array_equal(c.inv[1],0.)

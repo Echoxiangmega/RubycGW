@@ -86,6 +86,71 @@ Python 对应 `--wavefunction-radius`、`--validation-fraction`、`--validation-
 第 4 次更新后另取 512 样本的独立最终测量为 -72.689 +/- 0.364。
 这是优化行为检查，不能用 4 步结果声称基态收敛。
 
+## SR 的两种 Woodbury 加速与一步计时
+
+`--optimizer sr` 与 K-BFGS 共用缓存 determinant/Pfaffian Woodbury 采样和 hopping 内核。
+采样接受后的矩阵更新按链批量执行，直接利用坐标选择列，避免构造稠密 E/U 及重复大矩阵乘法；
+仅计算能量振幅比时不分配接受提案才需要的逆矩阵更新工作区。
+
+SR 方程另有样本空间 Woodbury 求解（生产入口默认 `--sr-solver auto`）：
+
+    (R.T R + lambda I) delta = g
+    R = stack(real(J), imag(J))
+
+R 使用实数连续布局，与原复 Jacobian 的 Re(J^dag J) 完全相同、存储字节数相同，
+减少 CG 中的复数矩阵乘法。对于 g=R.T f，样本空间公式为
+
+    delta = R.T solve(R R.T + lambda I, f)
+
+auto 在 2*samples <= SR_DUAL_MAX_ROWS（默认 2048）且参数数大于 4 倍行数时使用此路径。
+样本空间 Cholesky 后仍检查原参数空间方程残差；不满足原 cg-tol 时自动回退 CG，
+保留原自适应阻尼机制，不通过放宽容差来提速。一般 RHS 也支持完整 Woodbury，
+不会默认扔掉零空间分量。`--sr-solver cg` 保留参数空间 CG 对照，
+`--sr-solver woodbury` 可强制样本空间求解；样本空间 Gram 的额外内存随 samples^2 增长。
+
+MC force 使用完整复协方差，减去复数局域能量的样本均值；
+此前只减去均值实部，会使复数态的整体相位方向产生有限采样伪力。
+现在有全局相位不变性、实/复 metric 等价性、一般 RHS 与原方程残差的独立测试。
+首次恢复此前 force 版本的 checkpoint 时，会重建不兼容的 BFGS 曲率历史，保留参数、链和 RNG。
+
+sh 可设置 `OPTIMIZER=sr`、`SR_SOLVER=auto/cg/woodbury`、`SR_DUAL_MAX_ROWS=2048`。
+生产 sh 为 SR 的大采样阶段传入 `MAX_JACOBIAN_MIB=32768`，BFGS 仍不存储完整 Jacobian。
+这些求解器选项允许在 checkpoint 续跑时修改。
+
+在自己的计算节点实测完整训练步，可运行：
+
+```bash
+python ed_benchmark/vmc_zeroT/benchmark_unrestricted_steps.py \
+  --L1 4 --L2 4 --samples 1024 --steps 2 --chains 16 \
+  --burn 16 --thin 2 --sweep-size 90 --chunk-size 32 --depth 15 --threads 3 \
+  --output results/unrestricted_step_timing
+```
+
+两种优化器串行运行，各自从相同初态开始；第 1 步为零初始 backflow，第 2 步检查训练后的非零 backflow。
+保持同一总保留样本预算，K-BFGS 默认 768 fit+256 validation，SR 使用全部 1024 个样本。
+timings.json 保存逐步时间分解、求解器、CG 迭代数及源文件 hash；
+时间不含初始化、最终测量及该步之后的 checkpoint 写盘。
+最终测量仅用小样本验证流程，不应当作物理结果；正式 EVAL_SAMPLES 设置不受此 benchmark 影响。
+
+2026-11-30 本地串行实测（AMD EPYC 9V74，3 个 BLAS 线程，上述默认参数）：
+
+| 版本 | 优化器 | 初始零 backflow 第一步 | 非零 backflow 第二步 |
+|---|---|---:|---:|
+| 83d6181 | K-BFGS | 91.1 s | 149.2 s |
+| 本次更新 | K-BFGS | 89.9 s | 142.3 s |
+| 83d6181 | SR 参数空间 CG | 170.2 s | 228.6 s |
+| 本次更新 | SR 样本空间 Woodbury | 86.3 s | 147.3 s |
+
+新 SR 第二步：采样约 80.2 s、当前能量约 26.1 s、梯度/Jacobian 约 12.1 s、
+线性求解约 3.0 s、候选能量/线搜索约 25.8 s。
+原 SR 第二步求解约 86.5 s；新解的原方程相对残差约 2.2e-15。
+K-BFGS 的总时间只小幅缩短；当前瓶颈仍是采样及两次局域能量，不能把求解器的
+约 3 秒说成完整训练步约 3 秒，也不能用零 backflow 的首步时间估算后续扫描。
+更大样本预算还需另行计时。这组数值没有减少 samples、sweep 或删除 backflow。
+更新同时修正了复数 MC force，且旧 CG 曾启用更强的自适应阻尼，因此不同版本轨迹不要求相同。
+完整计时分解和源文件 hash 见
+`reference_results/unrestricted_step_timing_4x4_1024/timing_comparison.json`。
+
 ## V 连续扫描与方向
 
 默认 `--scan-mode continuation --direction up`，扫描 V=0.5,0.7,...,3.5。

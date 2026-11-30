@@ -16,10 +16,12 @@ class HopUpdate:
     ratio: np.ndarray
     jdelta: np.ndarray
     safe: np.ndarray
-    e: np.ndarray
+    select: np.ndarray
+    valid: np.ndarray
     d: np.ndarray
-    u: np.ndarray
+    inv_u: np.ndarray | None
     small: np.ndarray
+    parity: np.ndarray
 
 
 class RootCache:
@@ -44,19 +46,21 @@ class RootCache:
         a = self.p.matrix_rows(self.occ[roots])
         self.a[roots] = a
         self.logs[roots] = self.p.matrix_logs(a)+self.p.jastrow(self.occ[roots])
-        for k,r in enumerate(roots):
-            self.safe[r] = False
-            self.inv[r].fill(0)
-            try:
-                inv = np.linalg.inv(a[k])
-                residual = np.max(abs(a[k]@inv-np.eye(a.shape[-1])))
-                condition = np.linalg.norm(a[k],np.inf)*np.linalg.norm(inv,np.inf)
-                if (np.isfinite(self.logs[r].real) and np.all(np.isfinite(inv))
-                        and residual < 1e-8 and condition < 1e10):
-                    self.inv[r] = inv
-                    self.safe[r] = True
-            except np.linalg.LinAlgError:
-                pass
+        self.safe[roots] = False;self.inv[roots] = 0.
+        def assign(ids,matrices,inverse):
+            if self.pf:inverse = .5*(inverse-inverse.swapaxes(1,2))
+            residual = np.max(abs(matrices@inverse-np.eye(a.shape[-1])),axis=(1,2))
+            condition = abs(matrices).sum(axis=2).max(axis=1)*abs(inverse).sum(axis=2).max(axis=1)
+            good = (np.isfinite(self.logs[ids].real) & np.all(np.isfinite(inverse),axis=(1,2))
+                    & (residual<1e-8) & (condition<1e10))
+            self.inv[ids[good]] = inverse[good];self.safe[ids[good]] = True
+        try:
+            assign(roots,a,np.linalg.inv(a))
+        except np.linalg.LinAlgError:
+            # One singular root must not disable the other chains in a batch.
+            for k,r in enumerate(roots):
+                try:assign(np.array([r]),a[k:k+1],np.linalg.inv(a[k:k+1]))
+                except np.linalg.LinAlgError:pass
         self.rebuild_count += len(roots)
 
     def _full_ratios(self,roots,target):
@@ -64,7 +68,7 @@ class RootCache:
         # physical hopping sign relative to the sorted ket/root.
         return np.exp(self.p.logpsi(target)-self.logs[roots])
 
-    def propose(self,roots,src,dst):
+    def propose(self,roots,src,dst,need_update=True):
         roots,src,dst = (np.asarray(x,int) for x in (roots,src,dst))
         occ = self.occ[roots]
         if not len(roots):raise ValueError('Empty hop proposal batch')
@@ -91,32 +95,38 @@ class RootCache:
             block = delta[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]].copy()
             b,i,j = np.nonzero(valid[:,:,None] & valid[:,None,:])
             delta[b,i,select[b,j]] = .25*(block[b,i,j]-block[b,j,i])
-        e = np.zeros((len(roots),occ.shape[1],rank),complex)
-        b,k = np.nonzero(valid)
-        e[b,select[b,k],k] = 1.
         inverse = self.inv[roots]
+        inv_u = None
         if rank == 1:
             column = inverse[np.arange(len(roots))[:,None],np.arange(occ.shape[1])[None,:],select[:,0,None]]
             base_ratio = 1+np.einsum('bi,bi->b',delta[:,0,:],column)
             if self.pf:
-                u = np.concatenate([e,delta.swapaxes(1,2)],axis=2)
                 small = np.zeros((len(roots),2,2),complex)
                 small[:,0,1] = -base_ratio;small[:,1,0] = base_ratio
             else:
-                u = e;small = base_ratio[:,None,None].copy()
+                small = base_ratio[:,None,None].copy()
             ratio = base_ratio.copy()
         elif self.pf:
-            u = np.concatenate([e,delta.swapaxes(1,2)],axis=2)
-            # Pf(A+U J U.T)/Pf(A) = Pf(-J+U.T A^-1 U)/Pf(-J).
-            jmat = np.block([[np.zeros((rank,rank)),np.eye(rank)],
-                            [-np.eye(rank),np.zeros((rank,rank))]])
-            small = -jmat+u.swapaxes(1,2)@inverse@u
+            # E consists of selected coordinate columns. Gather A^-1 E
+            # directly, and reuse D A^-1 instead of multiplying dense E/U.
+            dinv = delta@inverse
+            col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
+            cross = dinv[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]]*valid[:,None,:]+np.eye(rank)
+            selected_inv = inverse[np.arange(len(roots))[:,None,None],select[:,:,None],select[:,None,:]]
+            selected_inv = selected_inv*valid[:,:,None]*valid[:,None,:]
+            small = np.empty((len(roots),2*rank,2*rank),complex)
+            small[:,:rank,:rank] = selected_inv
+            small[:,rank:,:rank] = cross
+            small[:,:rank,rank:] = -cross.swapaxes(1,2)
+            small[:,rank:,rank:] = dinv@delta.swapaxes(1,2)
             small = .5*(small-small.swapaxes(1,2))
             denominator = (-1.)**(rank*(rank+1)//2)
             ratio = denominator*np.exp(self.logpf(small))
+            if need_update:inv_u = np.concatenate([col,-dinv.swapaxes(1,2)],axis=2)
         else:
-            u = e
-            small = np.eye(rank)+delta@inverse@e
+            col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
+            small = np.eye(rank)+delta@col
+            if need_update:inv_u = col
             sign,logabs = np.linalg.slogdet(small)
             ratio = sign*np.exp(logabs)
         jdelta = self.p.hop_jastrow_delta(occ,src,dst)
@@ -129,7 +139,8 @@ class RootCache:
         if len(bad):
             ratio[bad] = self._full_ratios(roots[bad],target[bad])
         self.fallback_count += len(bad);self.ratio_count += len(roots)
-        return HopUpdate(roots,target,ratio,jdelta,safe,e,delta,u,small)
+        parity = (((occ>np.minimum(src,dst)[:,None]) & (occ<np.maximum(src,dst)[:,None])).sum(axis=1)%2)
+        return HopUpdate(roots,target,ratio,jdelta,safe,select,valid,delta,inv_u,small,parity)
 
     def accept(self,update,take):
         """Woodbury inverse update only for accepted local proposals.
@@ -139,44 +150,57 @@ class RootCache:
         """
         ids = np.flatnonzero(take)
         if not len(ids):return
-        rebuild = []
-        for b in ids:
-            r = update.roots[b]
-            order = np.argsort(update.target[b])
-            self.occ[r] = update.target[b,order]
-            self.accepted[r] += 1
-            if not update.safe[b] or self.accepted[r] % 32 == 0:
-                rebuild.append(r);continue
+        roots = update.roots[ids]
+        order = np.argsort(update.target[ids],axis=1)
+        self.occ[roots] = np.take_along_axis(update.target[ids],order,axis=1)
+        self.accepted[roots] += 1
+        usable = update.safe[ids] & (self.accepted[roots]%32 != 0)
+        rebuild = list(roots[~usable])
+        ids,roots,order = ids[usable],roots[usable],order[usable]
+        if len(ids):
             try:
-                inverse = self.inv[r]
+                inverse = self.inv[roots]
+                select,d = update.select[ids],update.d[ids]
+                nf = inverse.shape[1]
+                b = np.arange(len(ids))
+                new_a = self.a[roots].copy()
+                br,slot = np.nonzero(update.valid[ids])
+                new_a[br,select[br,slot],:] += d[br,slot]
                 if self.pf:
-                    u = update.u[b]
-                    new_inv = inverse-inverse@u@np.linalg.solve(update.small[b],u.T@inverse)
-                    e,d = update.e[b],update.d[b]
-                    new_a = self.a[r]+e@d-d.T@e.T
-                    new_a = .5*(new_a-new_a.T)
-                    self.a[r] = new_a[order[:,None],order[None,:]]
-                    self.inv[r] = new_inv[order[:,None],order[None,:]]
-                    self.inv[r] = .5*(self.inv[r]-self.inv[r].T)
+                    if select.shape[1]==1:
+                        left = inverse[b,:,select[:,0]]
+                        right = (inverse@d[:,0,:,None])[:,:,0]
+                        base = update.small[ids,1,0]
+                        new_inv = inverse+(left[:,:,None]*right[:,None,:]-right[:,:,None]*left[:,None,:])/base[:,None,None]
+                    else:
+                        inv_u = update.inv_u[ids]
+                        new_inv = inverse+inv_u@np.linalg.solve(update.small[ids],inv_u.swapaxes(1,2))
+                    new_a[br,:,select[br,slot]] -= d[br,slot]
+                    new_a = .5*(new_a-new_a.swapaxes(1,2))
+                    self.a[roots] = new_a[b[:,None,None],order[:,:,None],order[:,None,:]]
+                    self.inv[roots] = new_inv[b[:,None,None],order[:,:,None],order[:,None,:]]
+                    self.inv[roots] = .5*(self.inv[roots]-self.inv[roots].swapaxes(1,2))
                 else:
-                    e,d = update.e[b],update.d[b]
-                    new_inv = inverse-inverse@e@np.linalg.solve(update.small[b],d@inverse)
-                    self.a[r] = (self.a[r]+e@d)[order]
-                    self.inv[r] = new_inv[:,order]
-                if not np.all(np.isfinite(self.inv[r])):
-                    raise np.linalg.LinAlgError('Nonfinite inverse')
-                if np.linalg.norm(self.a[r],np.inf)*np.linalg.norm(self.inv[r],np.inf) >= 1e10:
-                    raise np.linalg.LinAlgError('Ill-conditioned updated inverse')
-                if self.accepted[r] % 8 == 0:
-                    residual = np.max(abs(self.a[r]@self.inv[r]-np.eye(len(order))))
-                    if residual > 1e-8:
-                        raise np.linalg.LinAlgError('Inverse drift')
-                # Use the sorted matrix for an exact current log amplitude.
-                # No large Pfaffian is needed: include the permutation sign.
-                crossings = np.sum(order[:,None] > order[None,:],where=np.triu(np.ones((len(order),len(order)),bool),1))
-                self.logs[r] += np.log(complex(update.ratio[b]))+1j*np.pi*(crossings % 2)
+                    if select.shape[1]==1:
+                        column = inverse[b,:,select[:,0]]
+                        right = (d[:,0,None,:]@inverse)[:,0,:]
+                        new_inv = inverse-column[:,:,None]*right[:,None,:]/update.small[ids,0,0,None,None]
+                    else:
+                        new_inv = inverse-update.inv_u[ids]@np.linalg.solve(update.small[ids],d@inverse)
+                    self.a[roots] = np.take_along_axis(new_a,order[:,:,None],axis=1)
+                    self.inv[roots] = np.take_along_axis(new_inv,order[:,None,:],axis=2)
+                ai,ii = self.a[roots],self.inv[roots]
+                condition = abs(ai).sum(axis=2).max(axis=1)*abs(ii).sum(axis=2).max(axis=1)
+                good = np.all(np.isfinite(ii),axis=(1,2)) & (condition<1e10)
+                check = np.flatnonzero(self.accepted[roots]%8==0)
+                if len(check):
+                    residual = np.max(abs(ai[check]@ii[check]-np.eye(nf)),axis=(1,2))
+                    good[check] &= residual<=1e-8
+                valid_ids,valid_roots = ids[good],roots[good]
+                self.logs[valid_roots] += np.log(update.ratio[valid_ids].astype(complex))+1j*np.pi*update.parity[valid_ids]
+                rebuild.extend(roots[~good])
             except (np.linalg.LinAlgError,FloatingPointError,ValueError):
-                rebuild.append(r)
+                rebuild.extend(roots)
         self.rebuild(np.asarray(rebuild,int))
 
     def replace(self,roots,occ):

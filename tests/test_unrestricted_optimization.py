@@ -103,7 +103,8 @@ def test_control_settings_can_change_without_changing_physical_resume_settings()
     with pytest.raises(ValueError):check_resume_settings(saved,dict(saved,nf=8))
 
 
-def test_old_v2_checkpoint_migrates_curvature_but_keeps_parameters_and_rng(tmp_path):
+@pytest.mark.parametrize('old_controls',[None,1])
+def test_old_v2_checkpoint_migrates_curvature_but_keeps_parameters_and_rng(tmp_path,old_controls):
     import json
     from run_unrestricted_vmc import parser,worker
     a = vars(parser().parse_args([]))
@@ -114,11 +115,14 @@ def test_old_v2_checkpoint_migrates_curvature_but_keeps_parameters_and_rng(tmp_p
     with np.load(tmp_path/'checkpoint.npz') as z:
         data = {k:z[k].copy() for k in z.files if k not in (
             'optimizer_controls_version','bfgs_step_scale','bfgs_reject_streak','bfgs_validation_fraction')}
+    if old_controls is not None:
+        data.update(optimizer_controls_version=old_controls,bfgs_step_scale=.5,
+                    bfgs_reject_streak=1,bfgs_validation_fraction=.25)
     np.savez_compressed(tmp_path/'checkpoint.npz',**data)
     worker(dict(a,steps=3,resume=True))
     event = json.loads((tmp_path/'resume_events.json').read_text())[-1]
     assert event['optimizer_controls_migrated']
     assert event['sampler_rng_restored'] and not event['optimizer_history_restored']
     with np.load(tmp_path/'checkpoint.npz') as z:
-        assert int(z['step'])==3 and int(z['optimizer_controls_version'])==1
+        assert int(z['step'])==3 and int(z['optimizer_controls_version'])==2
         assert float(z['bfgs_validation_fraction'])==.25

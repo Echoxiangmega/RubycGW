@@ -291,7 +291,7 @@ class FullSpaceTrial:
             for a in range(0,len(rows),chunk):
                 rr = slice(a,a+chunk)
                 if cache is not None:
-                    ratio = cache.propose(rows[rr],src[rr],dst[rr]).ratio
+                    ratio = cache.propose(rows[rr],src[rr],dst[rr],need_update=False).ratio
                 else:
                     target = x[rows[rr]].copy()
                     target[np.arange(len(target)),np.argmax(target==src[rr,None],axis=1)] = dst[rr]
@@ -551,7 +551,7 @@ class ExactProblem:
                           ess=float(1/np.sum(abs(psi)**4)))
 
 
-def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobian_mib=4096, progress=None):
+def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobian_mib=4096, progress=None,real_jacobian=False):
     """BFGS streams O(chunk*P); SR explicitly stores O(samples*P).
 
     Stored SR columns are normalized amplitude derivatives (exact mode) or
@@ -561,37 +561,48 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
     nbytes = int(np.prod(shape))*16
     if store_jacobian and nbytes > max_jacobian_mib*2**20:
         raise MemoryError(f'SR Jacobian needs {nbytes/2**20:.1f} MiB; increase --max-jacobian-mib or reduce samples')
-    jac = np.empty(shape,complex) if store_jacobian else None
+    jac = (np.empty((2*shape[0],shape[1]),float) if real_jacobian else np.empty(shape,complex)) if store_jacobian else None
     grad = np.zeros(trial.nparam)
     mean = np.zeros(trial.nparam,complex)
     peak_block = 0
+    # Center the complex MC local energy, including its finite-pool imaginary
+    # mean. Otherwise an arbitrary global wavefunction phase acquires a force.
+    local_mean = ev.weights@ev.local if ev.psi is None else ev.energy
     if progress: progress(0,len(ev.occ),'analytic derivatives')
     for a in range(0,len(ev.occ),chunk):
-        sl = slice(a,a+chunk)
+        sl = slice(a,min(a+chunk,len(ev.occ)))
         if ev.psi is not None:
             d = trial.amplitude_derivatives(ev.occ[sl],theta,ev.psi[sl],ev.logscale)
             grad += 2*np.real(d.conj().T@ev.residual[sl])
             mean += ev.psi[sl].conj()@d
         else:
             o = trial.logderivatives(ev.occ[sl],theta)
-            grad += 2*np.real(o.conj().T@(ev.weights[sl]*(ev.local[sl]-ev.energy)))
+            grad += 2*np.real(o.conj().T@(ev.weights[sl]*(ev.local[sl]-local_mean)))
             mean += ev.weights[sl]@o
             d = np.sqrt(ev.weights[sl,None])*o
         peak_block = max(peak_block,d.nbytes)
         if jac is not None:
-            jac[sl] = d
+            if real_jacobian:
+                jac[sl] = d.real
+                jac[a+shape[0]:min(a+chunk,shape[0])+shape[0]] = d.imag
+            else:jac[sl] = d
         if progress: progress(min(a+chunk,len(ev.occ)),len(ev.occ),'analytic derivatives')
     if jac is not None:
         # Center in blocks: avoid a second full samples-by-parameters array.
         for a in range(0,len(ev.occ),chunk):
-            sl = slice(a,a+chunk)
+            sl = slice(a,min(a+chunk,len(ev.occ)))
             factor = ev.psi[sl] if ev.psi is not None else np.sqrt(ev.weights[sl])
-            jac[sl] -= factor[:,None]*mean
+            correction = factor[:,None]*mean
+            if real_jacobian:
+                jac[sl] -= correction.real
+                jac[a+shape[0]:min(a+chunk,shape[0])+shape[0]] -= correction.imag
+            else:jac[sl] -= correction
     return grad,jac,{'jacobian_bytes':0 if jac is None else jac.nbytes,
                      'derivative_block_bytes':peak_block,'gradient_bytes':grad.nbytes}
 
 
-def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True):
+def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
+                 solver='cg',dual_max_rows=2048,progress=None,sample_force=None):
     """Solve SR with checked residuals and, on failure, stronger damping.
 
     A fixed absolute shift can disappear numerically when rare near-node
@@ -601,12 +612,26 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True)
     """
     if not np.all(np.isfinite(jac)) or not np.all(np.isfinite(gradient)):
         raise FloatingPointError('Nonfinite SR derivatives/force; checkpoint is preserved')
+    if solver not in ('cg','auto','woodbury'):raise ValueError(solver)
     p = len(gradient)
+    real_design = not np.iscomplexobj(jac)
+    rows = len(jac) if real_design else 2*len(jac)
+    use_dual = solver=='woodbury' or (solver=='auto' and rows<=dual_max_rows and 4*rows<p)
+    fallback_reason = None
+    if use_dual:
+        from unrestricted_sr import woodbury_direction
+        design = jac if real_design else np.concatenate([jac.real,jac.imag])
+        try:
+            return woodbury_direction(design,gradient,shift,tol,progress,sample_force=sample_force)
+        except (np.linalg.LinAlgError,FloatingPointError) as error:
+            fallback_reason = str(error)
+            if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
     count = [0]
     def callback(_):
         count[0] += 1
-    metric_diagonal = (np.einsum('ij,ij->j',jac.real,jac.real)+
-                       np.einsum('ij,ij->j',jac.imag,jac.imag))
+        if progress:progress(count[0],float('inf'),f'SR CG iterations={count[0]}')
+    metric_diagonal = np.einsum('ij,ij->j',jac,jac) if real_design else (
+        np.einsum('ij,ij->j',jac.real,jac.real)+np.einsum('ij,ij->j',jac.imag,jac.imag))
     if not np.all(np.isfinite(metric_diagonal)):
         raise FloatingPointError('SR metric diagonal overflow; checkpoint is preserved')
     target = tol*(1+1e-3)+1e-12
@@ -620,7 +645,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True)
         diagonal = metric_diagonal+regularizer
         # Re(D^H z)=Re(D^T z*) avoids copying/conjugating the full Jacobian.
         def mv(v):
-            return np.real(jac.T@np.conj(jac@v))+regularizer*v
+            return (jac.T@(jac@v) if real_design else np.real(jac.T@np.conj(jac@v)))+regularizer*v
         op = LinearOperator((p,p),matvec=mv,dtype=float)
         pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
         # Reuse the original solve only when its regularization is unchanged.
@@ -636,7 +661,9 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True)
             fixed_residual = residual
         # SciPy can report maxiter despite convergence on the final iteration.
         if info >= 0 and np.isfinite(residual) and residual <= target:
+            if progress:progress(1,1,f'SR CG complete: iterations={count[0]}, residual={residual:.3g}')
             return direction,dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
+                sr_solver_used='cg',sr_woodbury_fallback=fallback_reason,
                 cg_first_info=first_info,cg_retried=attempt>0,cg_relative_residual=residual,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
                 sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,
