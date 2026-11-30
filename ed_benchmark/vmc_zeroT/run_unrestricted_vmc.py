@@ -16,11 +16,19 @@ from math import comb
 import os
 import platform
 from pathlib import Path
-import resource
 import subprocess
 import sys
 import threading
 import time
+
+try:
+    import resource as _resource
+except ImportError:  # Windows
+    _resource = None
+try:
+    import psutil as _psutil
+except ImportError:  # Optional on Linux; needed for Windows RSS accounting.
+    _psutil = None
 
 import numpy as np
 from scipy.sparse import load_npz, save_npz
@@ -59,14 +67,31 @@ def write_csv(path, rows):
 
 
 def rss_bytes():
+    if sys.platform == 'win32':
+        if _psutil is None:
+            raise RuntimeError('Windows memory accounting needs psutil: python -m pip install psutil')
+        return int(_psutil.Process().memory_info().rss)
     try:
         return int(Path('/proc/self/statm').read_text().split()[1])*os.sysconf('SC_PAGE_SIZE')
-    except (OSError,IndexError,ValueError):
-        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)*1024
+    except (OSError,IndexError,ValueError,AttributeError):
+        if _psutil is not None:
+            return int(_psutil.Process().memory_info().rss)
+        if _resource is not None:
+            return int(_resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss)*(1 if sys.platform=='darwin' else 1024)
+        raise RuntimeError('Memory accounting needs psutil: python -m pip install psutil')
+
+
+def peak_rss_bytes():
+    if _resource is not None:
+        return int(_resource.getrusage(_resource.RUSAGE_SELF).ru_maxrss)*(1 if sys.platform=='darwin' else 1024)
+    if _psutil is not None:
+        value = getattr(_psutil.Process().memory_info(),'peak_wset',None)
+        return None if value is None else int(value)
+    return None
 
 
 class PeakRSS:
-    """Sample Linux process RSS separately for training and final evaluation."""
+    """Sample process RSS separately for training and final evaluation."""
     def __enter__(self):
         self.baseline = self.peak = rss_bytes()
         self.stop = threading.Event()
@@ -195,7 +220,8 @@ def worker(a):
                   f"t={row['elapsed_seconds']:.2f}s",flush=True)
     training_seconds = time.perf_counter()-opt_start
     training_cpu_seconds = time.process_time()-cpu_start
-    training_highwater = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024
+    highwater_bytes = peak_rss_bytes()
+    training_highwater = None if highwater_bytes is None else highwater_bytes/2**20
     # Evaluate the last iterate, not the noisy minimum among training scores.
     # The best-training checkpoint is saved separately, without claiming its
     # energy is an unbiased estimate or silently selecting via ED.

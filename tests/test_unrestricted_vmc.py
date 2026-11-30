@@ -141,3 +141,18 @@ def test_metropolis_recovers_exact_energy():
     eloc = trial.local_energies(occ,theta,1.,chunk=64)
     assert 0 < acceptance < 1
     assert abs(eloc.real.mean()-ev.energy) < .08
+
+
+def test_windows_memory_accounting_without_resource(monkeypatch):
+    from types import SimpleNamespace
+    import run_unrestricted_vmc as runner
+    monkeypatch.setattr(runner,'_resource',None)
+    monkeypatch.setattr(runner.sys,'platform','win32')
+    memory = SimpleNamespace(rss=123456,peak_wset=234567)
+    process = SimpleNamespace(memory_info=lambda:memory)
+    monkeypatch.setattr(runner,'_psutil',SimpleNamespace(Process=lambda:process))
+    assert runner.rss_bytes() == 123456
+    assert runner.peak_rss_bytes() == 234567
+    monkeypatch.setattr(runner,'_psutil',None)
+    with pytest.raises(RuntimeError,match='pip install psutil'):
+        runner.rss_bytes()

@@ -4,6 +4,19 @@
 动量分块、C3、CO/LC/SDW 图案或配对的 s/d/f 对称性。保留有限系统的物理 PBC。
 这是 NumPy/SciPy CPU 实现，不依赖 JAX、NetKet。
 
+本地 Python 3.10+ 环境可用 `python -m pip install numpy "scipy>=1.14" matplotlib psutil`
+安装依赖。Windows 使用 psutil 统计 RSS，不依赖 Unix 的 resource 模块。
+在仓库根目录的 PowerShell 可运行以下完整小尺寸 benchmark；命令保持单行以免和 Bash 的续行符混淆：
+
+```powershell
+$env:OPENBLAS_NUM_THREADS="1"
+$env:OMP_NUM_THREADS="1"
+$env:MKL_NUM_THREADS="1"
+python ed_benchmark/vmc_zeroT/run_unrestricted_vmc.py --L1 2 --L2 2 --filling 1/4 --V-values 1.5 --ansatz both --optimizer both --ed --steps 60 --samples 1024 --chunk-size 128 --output results/unrestricted_2x2_laptop
+```
+
+也可以先用 `--steps 5 --samples 256` 和一个新 output 目录做快速检查。
+
 已运行的 24-site ED 对照、时间/内存表、曲线和参数存档：
 [reference_results/unrestricted_2x2/README.md](reference_results/unrestricted_2x2/README.md)。
 
