@@ -159,6 +159,27 @@ def test_metropolis_recovers_exact_energy():
     assert abs(eloc.real.mean()-ev.energy) < .08
 
 
+def test_custom_sweep_size_preserves_default_and_target_distribution():
+    g = primitive_geometry(2,2)
+    trial = FullSpaceTrial(g,2,'pfaffian',backflow=False)
+    theta = trial.initialize(jitter=.05)
+    default = Metropolis(trial,theta,rng_seed=11,chains=16)
+    explicit = Metropolis(trial,theta,rng_seed=11,chains=16,sweep_size=2)
+    a,aa = default.draw(theta,64,burn=4,thin=2)
+    b,bb = explicit.draw(theta,64,burn=4,thin=2)
+    np.testing.assert_array_equal(a,b)
+    assert aa == bb and default.sweep_size == 2
+    short = Metropolis(trial,theta,rng_seed=11,chains=16,sweep_size=1)
+    occ,acceptance = short.draw(theta,4096,burn=64,thin=2)
+    exact = ExactProblem(g,2,1.).evaluate(trial,theta)
+    energy = trial.local_energies(occ,theta,1.,chunk=64).real.mean()
+    assert abs(energy-exact.energy) < .1 and 0 < acceptance < 1
+    assert occ.shape == (4096,2)
+    for size in (0,-1,1.5):
+        with pytest.raises(ValueError,match='sweep_size'):
+            Metropolis(trial,theta,sweep_size=size)
+
+
 def test_windows_memory_accounting_without_resource(monkeypatch):
     from types import SimpleNamespace
     import run_unrestricted_vmc as runner

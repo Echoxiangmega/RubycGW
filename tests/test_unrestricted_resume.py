@@ -74,6 +74,9 @@ def test_resume_inherits_saved_settings_and_checks_changes(tmp_path):
     check_resume_settings(saved,current)
     with pytest.raises(ValueError,match='incompatible settings'):
         check_resume_settings(saved,dict(current,t1=-1.))
+    check_resume_settings(saved,dict(current,sweep_size=None))
+    with pytest.raises(ValueError,match='sweep_size'):
+        check_resume_settings(saved,dict(current,sweep_size=16))
 
 
 def test_solver_exception_preserves_last_step_and_rng(tmp_path,monkeypatch):

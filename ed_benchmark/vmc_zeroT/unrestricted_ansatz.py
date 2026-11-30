@@ -284,8 +284,11 @@ class FullSpaceTrial:
 
 
 class Metropolis:
-    def __init__(self, trial, theta, rng_seed=2026, chains=16):
+    def __init__(self, trial, theta, rng_seed=2026, chains=16, sweep_size=None):
         self.trial, self.rng = trial, np.random.default_rng(rng_seed)
+        self.sweep_size = trial.nf if sweep_size is None else int(sweep_size)
+        if self.sweep_size < 1 or (sweep_size is not None and self.sweep_size != sweep_size):
+            raise ValueError('sweep_size must be a positive integer, or None for Nf')
         self.occ = np.array([np.sort(self.rng.choice(trial.g.Ns,trial.nf,replace=False)) for _ in range(chains)])
         for _ in range(100):
             bad = ~np.isfinite(trial.logpsi(self.occ,theta).real)
@@ -301,7 +304,7 @@ class Metropolis:
         logp = self.trial.logpsi(self.occ,theta).real
         saved, accepted, attempted = [], 0, 0
         for sweep in range(burn+frames*thin):
-            for _ in range(self.trial.nf):
+            for _ in range(self.sweep_size):
                 proposal = self.occ.copy()
                 # A symmetric mixture of single hops and uniform whole-state
                 # proposals permits moves across disconnected nodal sectors.

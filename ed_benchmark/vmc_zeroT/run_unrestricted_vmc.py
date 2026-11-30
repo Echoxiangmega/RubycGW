@@ -245,7 +245,7 @@ def worker(a):
     if a.get('warm_start_parameter_sha256') and init_hash != a['warm_start_parameter_sha256']:
         raise ValueError('Continuation initial parameters differ from the preceding V final state')
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
-    sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains']) if exact is None else None
+    sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains'],a.get('sweep_size')) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
     hashes = source_hashes(a)
     history,start_step,elapsed_before,cpu_before = [],0,0.,0.
@@ -391,7 +391,7 @@ def worker(a):
                 density=np.bincount(final.occ.ravel(),weights=np.repeat(final.weights,nf),minlength=g.Ns))
             final_source = 'exact_fixed_N_sum'
         else:
-            final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'])
+            final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'],a.get('sweep_size'))
             occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'])
             final = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
             initial,final_source = None,'independent_MC'
@@ -404,6 +404,7 @@ def worker(a):
                 rng_seed=a['rng_seed']+200003)
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
+        sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
         phase_learning_rates=a.get('phase_learning_rates',[a['learning_rate']]),
         scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
@@ -516,6 +517,7 @@ def parser():
     p.add_argument('--chains',type=int,default=16)
     p.add_argument('--burn',type=int,default=16); p.add_argument('--eval-burn',type=int,default=128)
     p.add_argument('--thin',type=int,default=2)
+    p.add_argument('--sweep-size',type=int,help='Proposed moves per chain per sweep; default Nf. Applies to training and final MC')
     p.add_argument('--chunk-size',type=int,default=64)
     p.add_argument('--learning-rate',type=float,default=.05)
     p.add_argument('--bfgs-learning-rate',type=float)
@@ -572,7 +574,7 @@ def check_resume_settings(saved, settings):
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','max_jacobian_mib','default_v_range'}
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
-                    scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None)
+                    scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
     changed = [key for key,value in saved.items() if key not in mutable and settings.get(key)!=value]
@@ -664,6 +666,8 @@ def main(result_name='comparison'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     validate_schedule(a)
+    if a['sweep_size'] is not None and a['sweep_size'] < 1:
+        raise ValueError('--sweep-size must be positive')
     if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
         raise ValueError('burn and backtracks must be nonnegative')
     if a['pair_samples'] < 0 or a['pair_origins'] < 1:

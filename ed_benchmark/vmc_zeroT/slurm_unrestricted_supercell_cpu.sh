@@ -28,6 +28,8 @@ L1="${L1:-4}"
 L2="${L2:-4}"
 DIRECTION="${DIRECTION:-up}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
+# Moves per chain in one sweep; auto preserves the default Nf moves.
+SWEEP_SIZE="${SWEEP_SIZE:-auto}"
 # Training schedule. Edit the defaults here when submitting without --export.
 SCHEDULE="${SCHEDULE:-three-stage}"
 ANCHOR_ITER="${ANCHOR_ITER:-230}"
@@ -93,5 +95,6 @@ else
     --learning-rate "${LEARNING_RATE:-0.05}")
 fi
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != "0" ]]; then CMD+=(--resume); fi
+if [[ "$SWEEP_SIZE" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
 srun "${CMD[@]}"

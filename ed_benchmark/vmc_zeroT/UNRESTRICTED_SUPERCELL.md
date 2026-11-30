@@ -92,6 +92,19 @@ Python 参数为 `--anchor-iter/--cont-iter`（也接受 `--anchor-steps/--cont-
 旧检查点默认仍按 constant 恢复，不能在同一输出目录内切换训练日程。
 三阶段下 STEPS/SAMPLES 不决定训练预算，应改 ANCHOR_ITER/CONT_ITER 和三个 TRAIN_SAMPLES 参数。
 
+## 采样 sweep 设置
+
+采样 sweep 控制可直接在 sh 中修改 `SWEEP_SIZE="${SWEEP_SIZE:-auto}"`：
+auto 表示每条链每个 sweep 尝试 Nf 次更新；例如改成
+`SWEEP_SIZE="${SWEEP_SIZE:-16}"` 即每条链每个 sweep 尝试 16 次更新。
+Python 对应 `--sweep-size 16`，同时作用于训练和最终独立测量。
+`THIN` 是相邻保留样本之间的 sweep 数；`BURN` 和 `EVAL_BURN` 也以 sweep 为单位。
+因此每条链相邻保留样本之间尝试约 THIN*SWEEP_SIZE 次更新，
+每次训练采样的尝试总数为 chains*SWEEP_SIZE*(BURN+ceil(samples/chains)*THIN)。
+修改 sweep_size 不改变每阶段的保留样本数，但会改变计算量和样本相关性。
+为保持完整续跑的 RNG/Markov 轨迹，不能在同一输出目录的 --resume 中更改 sweep_size；
+旧检查点未指定该参数时仍按 Nf 恢复。
+
 ## 初态
 
 全部 seed 只决定初值，优化时使用相同的全实空间自由度。

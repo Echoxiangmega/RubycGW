@@ -129,7 +129,7 @@ def test_slurm_direction_range_and_output_isolation(tmp_path,explicit):
     env = {k:v for k,v in os.environ.items() if k not in
            ('V','V_VALUES','V_MIN','V_MAX','V_STEP','SEED','OUT_ROOT','CONDA_BASE','SLURM_ARRAY_TASK_ID')}
     env.update(PATH=str(tmp_path)+os.pathsep+env['PATH'],REPO=str(ROOT),
-               OUT_ROOT=str(tmp_path/'results'),DIRECTION='down')
+               OUT_ROOT=str(tmp_path/'results'),DIRECTION='down',SWEEP_SIZE='16')
     if explicit:
         env['V_VALUES']='1 1.5 2.5 4'
     else:
@@ -138,6 +138,7 @@ def test_slurm_direction_range_and_output_isolation(tmp_path,explicit):
     result = subprocess.run(['bash',str(script)],env=env,check=True,capture_output=True,text=True)
     cmd = json.loads(result.stdout)
     assert cmd[cmd.index('--direction')+1]=='down'
+    assert cmd[cmd.index('--sweep-size')+1]=='16'
     assert cmd[cmd.index('--scan-mode')+1]=='continuation'
     assert cmd[cmd.index('--schedule')+1]=='three-stage'
     assert cmd[cmd.index('--anchor-iter')+1]=='230'

@@ -80,12 +80,13 @@ def test_cli_anchor_and_continuation_budgets(tmp_path,direction,mode):
         '--cont-iter','3','--cont-switch1','1','--cont-switch2','2',
         '--train-samples-early','8','--train-samples-late','12','--train-samples-refine','16',
         '--eval-samples','16','--chains','4','--burn','1','--eval-burn','1',
-        '--thin','1','--pair-samples','0','--backflow','none','--chunk-size','16']
+        '--thin','1','--sweep-size','1','--pair-samples','0','--backflow','none','--chunk-size','16']
     env = dict(os.environ,OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1')
     subprocess.run(cmd,cwd=ROOT,env=env,check=True,capture_output=True,text=True)
     rows = list(csv.DictReader((out/'branch_scan.csv').open()))
     budgets = [4,3] if mode=='continuation' else [4,4]
     assert [int(r['steps_completed']) for r in rows]==budgets
+    assert all(int(r['sweep_size'])==1 for r in rows)
     assert [r['point_role'] for r in rows]==(['anchor','continuation'] if mode=='continuation' else ['anchor','anchor'])
     assert [float(r['V']) for r in rows]==([.5,.7] if direction=='up' else [.7,.5])
     sample_plans = ([8,12,12,16],[8,12,16] if mode=='continuation' else [8,12,12,16])
