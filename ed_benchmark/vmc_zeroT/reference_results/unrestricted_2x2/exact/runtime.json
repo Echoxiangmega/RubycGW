@@ -1,0 +1,16 @@
+{
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+  "cpu_count": 9,
+  "thread_environment": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": null,
+    "MKL_NUM_THREADS": null
+  },
+  "source_sha256": {
+    "unrestricted_ansatz.py": "0723c135f3a8eafb4b48b8080a12188f4fc91346b3eab15493bd71bb3852fafb",
+    "run_unrestricted_vmc.py": "1c6ef6baa934b462f03c5c0aafd791e65092be228266570a18b80f80c782fa96"
+  }
+}

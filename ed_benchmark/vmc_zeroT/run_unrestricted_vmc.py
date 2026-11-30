@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""Compare finite-depth BFGS and SR for full-space Ruby Slater/Pfaffian VMC.
+
+Example (24 sites, 6 fermions, exact ED evaluation after MC optimization):
+  OPENBLAS_NUM_THREADS=1 python ed_benchmark/vmc_zeroT/run_unrestricted_vmc.py \
+    --L1 2 --L2 2 --V-values 1.5 --ansatz both --optimizer both --ed \
+    --steps 40 --samples 512 --output results/unrestricted_2x2
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+from math import comb
+import os
+import platform
+from pathlib import Path
+import resource
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+from scipy.sparse import load_npz, save_npz
+from scipy.sparse.linalg import eigsh
+
+from unrestricted_ansatz import (FullSpaceTrial, primitive_geometry, particle_number,
+    ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS)
+
+
+def write_json(path, data):
+    def clean(x):
+        if isinstance(x, dict):
+            return {k:clean(v) for k,v in x.items()}
+        if isinstance(x, (list,tuple)):
+            return [clean(v) for v in x]
+        if isinstance(x, np.ndarray):
+            return clean(x.tolist())
+        if isinstance(x, (np.integer,np.bool_)):
+            return x.item()
+        if isinstance(x, (float,np.floating)):
+            return float(x) if np.isfinite(x) else None
+        return x
+    path = Path(path)
+    tmp = path.with_suffix(path.suffix+'.tmp')
+    tmp.write_text(json.dumps(clean(data),indent=2,allow_nan=False)+'\n')
+    tmp.replace(path)
+
+
+def write_csv(path, rows):
+    if not rows:
+        return
+    keys = list(dict.fromkeys(k for r in rows for k in r))
+    with Path(path).open('w',newline='') as f:
+        w = csv.DictWriter(f,fieldnames=keys,lineterminator='\n')
+        w.writeheader(); w.writerows(rows)
+
+
+def rss_bytes():
+    try:
+        return int(Path('/proc/self/statm').read_text().split()[1])*os.sysconf('SC_PAGE_SIZE')
+    except (OSError,IndexError,ValueError):
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)*1024
+
+
+class PeakRSS:
+    """Sample Linux process RSS separately for training and final evaluation."""
+    def __enter__(self):
+        self.baseline = self.peak = rss_bytes()
+        self.stop = threading.Event()
+        def monitor():
+            while not self.stop.wait(.01):
+                self.peak = max(self.peak,rss_bytes())
+        self.thread = threading.Thread(target=monitor,daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *args):
+        self.peak = max(self.peak,rss_bytes())
+        self.stop.set(); self.thread.join()
+
+
+def geometry(a):
+    g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
+    return g, particle_number(g,a['filling'],a.get('nf'))
+
+
+def load_exact(g, nf, V, a):
+    reference = a.get('reference')
+    if reference:
+        from core import FixedHamiltonian
+        # Avoid allocating hopping triplets again in every worker.
+        z = np.load(Path(reference)/'reference.npz')
+        h = object.__new__(FixedHamiltonian)
+        h.g,h.nf,h.V = g,nf,V
+        h.states = z['states']
+        h.operator = load_npz(Path(reference)/'hamiltonian.npz')
+        return ExactProblem(g,nf,V,a['max_exact_states'],hamiltonian=h)
+    return ExactProblem(g,nf,V,a['max_exact_states'])
+
+
+def worker(a):
+    out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
+    g,nf = geometry(a)
+    trial = FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'])
+    theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
+    init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
+    np.savez(out/'initial_params.npz',theta=theta)
+    exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
+    sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains']) if exact is None else None
+    bfgs = FiniteDepthBFGS(a['bfgs_depth'])
+    history = []
+    opt_start = time.perf_counter()
+    best_theta,best_score = theta.copy(),float('inf')
+    cpu_start = time.process_time()
+    with PeakRSS() as memory:
+        for step in range(a['steps']):
+            start = time.perf_counter()
+            if a['time_budget'] is not None and step and start-opt_start >= a['time_budget']:
+                break
+            t0 = time.perf_counter()
+            if exact is not None:
+                ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
+            else:
+                occ,acceptance = sampler.draw(theta,a['samples'],a['burn'],a['thin'])
+                ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
+            eval_seconds = time.perf_counter()-t0
+            if ev.energy < best_score:
+                best_score,best_theta = ev.energy,theta.copy()
+            t0 = time.perf_counter()
+            grad,jac,alloc = energy_gradient(trial,theta,ev,a['chunk_size'],
+                store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'])
+            gradient_seconds = time.perf_counter()-t0
+            t0 = time.perf_counter()
+            info = {}
+            if a['optimizer']=='sr':
+                direction,info = sr_direction(jac,grad,a['sr_shift'],a['cg_tol'],a['cg_maxiter'])
+                del jac
+            else:
+                direction = bfgs.direction(grad)
+            solve_seconds = time.perf_counter()-t0
+            if not np.all(np.isfinite(direction)) or np.dot(grad,direction) <= 0:
+                direction = grad.copy()
+                bfgs.history.clear()
+                info['direction_fallback'] = True
+            lr = a.get(a['optimizer']+'_learning_rate') or a['learning_rate']
+            delta = -lr*direction
+            norm = np.linalg.norm(delta)
+            if norm > a['max_step_norm']:
+                delta *= a['max_step_norm']/norm
+            t0 = time.perf_counter()
+            accepted,new_ev = False,None
+            trials = 0
+            for backtrack in range(a['max_backtracks']+1):
+                trials += 1
+                proposal = theta+delta
+                try:
+                    candidate = (exact.evaluate(trial,proposal,a['chunk_size']) if exact is not None
+                        else mc_evaluation(trial,proposal,ev.occ,a['V'],a['chunk_size'],reference=ev))
+                    ess_ok = exact is not None or candidate.ess >= a['min_ess_fraction']*len(ev.occ)
+                    if ess_ok and candidate.energy <= ev.energy+1e-4*float(grad@delta):
+                        accepted,new_ev = True,candidate
+                        break
+                except (FloatingPointError,np.linalg.LinAlgError):
+                    pass
+                delta *= .5
+            if accepted:
+                if a['optimizer']=='bfgs':
+                    # Same exact sum or reweighted MC pool at both ends of
+                    # the secant. Finite-history storage does not retain O_sa.
+                    next_grad,_,_ = energy_gradient(trial,proposal,new_ev,a['chunk_size'])
+                    info.update(bfgs.update(delta,next_grad-grad))
+                theta = proposal
+                if new_ev.energy < best_score:
+                    best_score,best_theta = new_ev.energy,theta.copy()
+            else:
+                bfgs.history.clear()
+                info['bfgs_reset'] = True
+            line_seconds = time.perf_counter()-t0
+            row = dict(step=step,E=ev.energy,E_per_site=ev.energy/g.Ns,
+                mc_E_error=ev.error,variance=ev.variance,gradient_norm=float(np.linalg.norm(grad)),
+                accepted=accepted,E_correlated_after=None if new_ev is None else new_ev.energy,
+                line_search_trials=trials,step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
+                acceptance=acceptance,sampling_local_seconds=eval_seconds,gradient_seconds=gradient_seconds,
+                direction_seconds=solve_seconds,line_search_seconds=line_seconds,
+                step_seconds=time.perf_counter()-start,elapsed_seconds=time.perf_counter()-opt_start,
+                rss_bytes=rss_bytes(),**alloc,**info)
+            history.append(row)
+            write_csv(out/'history.csv',history)
+            np.savez(out/'checkpoint.npz',theta=theta,step=step+1)
+            print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
+                  f"E={ev.energy:.9f} +/- {ev.error:.3g}, accept={accepted}, "
+                  f"t={row['elapsed_seconds']:.2f}s",flush=True)
+    training_seconds = time.perf_counter()-opt_start
+    training_cpu_seconds = time.process_time()-cpu_start
+    training_highwater = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024
+    # Evaluate the last iterate, not the noisy minimum among training scores.
+    # The best-training checkpoint is saved separately, without claiming its
+    # energy is an unbiased estimate or silently selecting via ED.
+    np.savez(out/'final_params.npz',theta=theta)
+    np.savez(out/'best_training_params.npz',theta=best_theta)
+    t0 = time.perf_counter()
+    with PeakRSS() as eval_memory:
+        if a['ed'] or exact is not None:
+            if exact is None:
+                exact = load_exact(g,nf,a['V'],a)
+            final = exact.evaluate(trial,theta,a['chunk_size'])
+            initial = exact.evaluate(trial,np.load(out/'initial_params.npz')['theta'],a['chunk_size'])
+            np.savez_compressed(out/'final_state.npz',psi=final.psi,states=exact.H.states)
+            np.savez_compressed(out/'site_density.npz',
+                density=np.bincount(final.occ.ravel(),weights=np.repeat(final.weights,nf),minlength=g.Ns))
+            final_source = 'exact_fixed_N_sum'
+        else:
+            final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'])
+            occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'])
+            final = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'])
+            initial,final_source = None,'independent_MC'
+    summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
+        L1=a['L1'],L2=a['L2'],Ns=g.Ns,Nf=nf,primitive_cells=g.num_cells,
+        spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
+        bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
+        steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
+        training_baseline_rss_mib=memory.baseline/2**20,training_peak_rss_mib=memory.peak/2**20,
+        training_peak_rss_increase_mib=(memory.peak-memory.baseline)/2**20,
+        process_highwater_after_training_mib=training_highwater,
+        final_evaluation_peak_rss_mib=eval_memory.peak/2**20,
+        final_evaluation_seconds=time.perf_counter()-t0,
+        E=final.energy,E_per_site=final.energy/g.Ns,variance=final.variance,
+        E_error=final.error,final_evaluation=final_source,
+        E_initial=None if initial is None else initial.energy,
+        peak_jacobian_mib=max((r['jacobian_bytes'] for r in history),default=0)/2**20,
+        peak_derivative_output_block_mib=max((r['derivative_block_bytes'] for r in history),default=0)/2**20,
+        peak_bfgs_history_mib=max((r.get('bfgs_history_bytes',0) for r in history),default=0)/2**20,
+        sampling_local_seconds=sum(r['sampling_local_seconds'] for r in history),
+        gradient_seconds=sum(r['gradient_seconds'] for r in history),
+        direction_seconds=sum(r['direction_seconds'] for r in history),
+        line_search_seconds=sum(r['line_search_seconds'] for r in history),
+        accepted_steps=sum(r['accepted'] for r in history),
+        cg_retried_steps=sum(r.get('cg_retried',False) for r in history),
+        max_cg_relative_residual=max((r.get('cg_relative_residual',0.) for r in history),default=0.),
+        source_sha256={name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
+                       for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')},
+        notes=['RSS is sampled every 10ms and includes NumPy/SciPy/runtime memory.',
+               'Peak derivative output block excludes internal matrix-multiplication workspaces.',
+               'BFGS depth is a restart period; no dense inverse Hessian is stored.',
+               'Exact evaluation and ED memory are excluded from MC training RSS.',
+               'best_training_params may be biased by MC selection; reported energy is the last iterate.'])
+    if a.get('reference'):
+        z = np.load(Path(a['reference'])/'reference.npz')
+        e0 = float(z['eigenvalues'][0])
+        gs = z['eigenvectors'][:,abs(z['eigenvalues']-e0)<1e-8]
+        summary.update(E_ED=e0,E_minus_ED=final.energy-e0,
+                       E_minus_ED_per_site=(final.energy-e0)/g.Ns,
+                       fidelity_resolved_ground_subspace=float(np.sum(abs(gs.conj().T@final.psi)**2)),
+                       ed_ground_manifold_may_be_truncated=bool(len(gs.T)==len(z['eigenvalues'])))
+    write_json(out/'summary.json',summary)
+
+
+def prepare_reference(a, V, path):
+    from core import FixedHamiltonian
+    g,nf = geometry(a)
+    dimension = comb(g.Ns,nf)
+    if dimension > a['max_exact_states']:
+        raise ValueError(f'ED dimension {dimension} exceeds --max-exact-states')
+    path.mkdir(parents=True,exist_ok=True)
+    start = time.perf_counter()
+    h = FixedHamiltonian(g,nf,V,method='sparse')
+    build = time.perf_counter()-start
+    rng = np.random.default_rng(a['rng_seed'])
+    k = min(a['ed_eigenpairs'],dimension-2)
+    values,vectors = eigsh(h.operator,k=k,which='SA',tol=1e-10,v0=rng.normal(size=dimension))
+    order = np.argsort(values); values,vectors = values[order],vectors[:,order]
+    residual = np.linalg.norm(h.operator@vectors-vectors*values,axis=0)
+    np.savez_compressed(path/'reference.npz',states=h.states,eigenvalues=values,eigenvectors=vectors)
+    save_npz(path/'hamiltonian.npz',h.operator)
+    write_json(path/'summary.json',dict(E_ED=float(values[0]),dimension=dimension,
+        Ns=g.Ns,Nf=nf,V=V,build_seconds=build,total_seconds=time.perf_counter()-start,
+        eigenvalues=values,eigenpair_residuals=residual))
+    print(f'[ED] Ns={g.Ns}, Nf={nf}, dim={dimension}, E0={values[0]:.10f}, '
+          f't={time.perf_counter()-start:.2f}s',flush=True)
+
+
+def parser():
+    p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--L1',type=int,default=2,help='Number of six-site primitive cells along a1')
+    p.add_argument('--L2',type=int,default=2,help='Number of six-site primitive cells along a2')
+    p.add_argument('--filling',default='1/4'); p.add_argument('--nf',type=int)
+    p.add_argument('--t',type=float,default=1.); p.add_argument('--t1',type=float,default=-.5)
+    p.add_argument('--t2',type=float,default=.5)
+    p.add_argument('--V-values',type=float,nargs='+',default=[1.5])
+    p.add_argument('--ansatz',choices=['slater','pfaffian','both'],default='both')
+    p.add_argument('--optimizer',choices=['bfgs','sr','both'],default='both')
+    p.add_argument('--seeds',nargs='+',default=['random'])
+    p.add_argument('--seed-amplitude',type=float,default=.09)
+    p.add_argument('--jitter',type=float,default=.01,help='Full-space complex initial perturbation; not a training constraint')
+    p.add_argument('--backflow',choices=['none','bond'],default='bond')
+    p.add_argument('--jastrow-shells',type=int,default=4)
+    p.add_argument('--mode',choices=['mc','exact'],default='mc')
+    p.add_argument('--ed',action='store_true',help='Solve ED and evaluate final states by exact fixed-N sum')
+    p.add_argument('--max-exact-states',type=int,default=200000)
+    p.add_argument('--ed-eigenpairs',type=int,default=4)
+    p.add_argument('--steps',type=int,default=40)
+    p.add_argument('--samples',type=int,default=512,help='Training samples, not final measurement samples')
+    p.add_argument('--eval-samples',type=int,default=4096)
+    p.add_argument('--chains',type=int,default=16)
+    p.add_argument('--burn',type=int,default=16); p.add_argument('--eval-burn',type=int,default=128)
+    p.add_argument('--thin',type=int,default=2)
+    p.add_argument('--chunk-size',type=int,default=64)
+    p.add_argument('--learning-rate',type=float,default=.05)
+    p.add_argument('--bfgs-learning-rate',type=float)
+    p.add_argument('--sr-learning-rate',type=float)
+    p.add_argument('--bfgs-depth',type=int,help='Restart period; default min(L1,L2), paper gives no numerical K')
+    p.add_argument('--max-step-norm',type=float,default=.5)
+    p.add_argument('--max-backtracks',type=int,default=6)
+    p.add_argument('--min-ess-fraction',type=float,default=.3)
+    p.add_argument('--sr-shift',type=float,default=.05)
+    p.add_argument('--cg-tol',type=float,default=1e-6); p.add_argument('--cg-maxiter',type=int,default=100)
+    p.add_argument('--max-jacobian-mib',type=float,default=4096)
+    p.add_argument('--time-budget',type=float,help='Training wall-time limit per run; checked between complete steps')
+    p.add_argument('--rng-seed',type=int,default=2026)
+    p.add_argument('--output',type=Path,default=Path('results/unrestricted_2x2'))
+    p.add_argument('--resume',action='store_true',help='Reuse completed runs with identical settings; partial runs restart')
+    p.add_argument('--worker-config',type=Path,help=argparse.SUPPRESS)
+    return p
+
+
+def make_plots(out, summaries):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fig,axes = plt.subplots(1,3,figsize=(14,4))
+    for row in summaries:
+        path = Path(row['run_dir'])
+        with (path/'history.csv').open() as f:
+            trace = list(csv.DictReader(f))
+        label = f"{row['ansatz']}/{row['optimizer']}/{row['seed']}/V={row['V']:g}"
+        x = [float(r['elapsed_seconds']) for r in trace]
+        y = [(float(r['E'])-row.get('E_ED',0))/row['Ns'] for r in trace]
+        axes[0].plot(x,y,label=label)
+        axes[0].scatter([row['training_seconds']],
+            [(row['E']-row.get('E_ED',0))/row['Ns']],marker='x')
+    labels = [f"{r['ansatz']}\n{r['optimizer']}\n{r['seed']}\nV={r['V']:g}" for r in summaries]
+    axes[0].set(xlabel='Training time (s)',ylabel='(E - ED) / site' if all('E_ED' in r for r in summaries) else 'E / site')
+    axes[0].legend(fontsize=6)
+    axes[1].bar(range(len(summaries)),[r['training_peak_rss_mib'] for r in summaries])
+    axes[1].set(ylabel='Sampled training peak RSS (MiB)',xticks=range(len(labels)),xticklabels=labels)
+    axes[2].bar(range(len(summaries)),[r['variance']/r['Ns'] for r in summaries])
+    axes[2].set(ylabel='Final variance / site',xticks=range(len(labels)),xticklabels=labels)
+    for ax in axes:
+        ax.grid(alpha=.2,axis='y')
+    fig.tight_layout(); fig.savefig(out/'comparison.png',dpi=160); plt.close(fig)
+
+
+def main():
+    a = vars(parser().parse_args())
+    if a['worker_config']:
+        worker(json.loads(a['worker_config'].read_text())); return
+    g,nf = geometry(a)
+    a['bfgs_depth'] = min(a['L1'],a['L2']) if a['bfgs_depth'] is None else a['bfgs_depth']
+    for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs'):
+        if a[key] < 1:
+            raise ValueError(f'--{key.replace("_","-")} must be positive')
+    if min(a['burn'],a['eval_burn'],a['max_backtracks']) < 0:
+        raise ValueError('burn and backtracks must be nonnegative')
+    if a['samples'] % a['chains'] or a['eval_samples'] % a['chains']:
+        raise ValueError('samples and eval-samples must be multiples of chains for block errors')
+    if not 0 < a['min_ess_fraction'] <= 1 or a['sr_shift'] <= 0 or a['learning_rate'] <= 0 or a['max_step_norm'] <= 0:
+        raise ValueError('Require positive learning rate/step bound/SR shift, and 0<min-ess-fraction<=1')
+    if a['cg_tol'] <= 0 or a['max_jacobian_mib'] <= 0 or a['jitter'] < 0:
+        raise ValueError('Require positive CG tolerance/memory cap and nonnegative jitter')
+    for key in ('bfgs_learning_rate','sr_learning_rate','time_budget'):
+        if a[key] is not None and a[key] <= 0:
+            raise ValueError(f'--{key.replace("_","-")} must be positive')
+    out = a['output'].resolve(); out.mkdir(parents=True,exist_ok=True)
+    settings = {k:(str(v) if isinstance(v,Path) else v) for k,v in a.items() if k not in ('resume','worker_config')}
+    if (out/'settings.json').exists():
+        if not a['resume']:
+            raise FileExistsError(f'{out} already has settings; use a new output directory or --resume')
+        if json.loads((out/'settings.json').read_text()) != settings:
+            raise ValueError('Resume settings differ; use a new output directory')
+    write_json(out/'settings.json',settings)
+    import scipy
+    write_json(out/'runtime.json',dict(python=sys.version,numpy=np.__version__,scipy=scipy.__version__,
+        platform=platform.platform(),cpu_count=os.cpu_count(),
+        thread_environment={k:os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')},
+        source_sha256={name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
+                       for name in ('unrestricted_ansatz.py','run_unrestricted_vmc.py')}))
+    print(f'[geometry] L1*L2={g.num_cells} primitive cells, Ns={g.Ns}, Nf={nf}; '
+          f'no spatial constraint, BFGS depth={a["bfgs_depth"]}',flush=True)
+    summaries = []
+    for V in a['V_values']:
+        tag = f'V_{V:g}'.replace('.','p')
+        reference = out/tag/'ed'
+        if a['ed'] or a['mode']=='exact':
+            if not (reference/'summary.json').exists():
+                prepare_reference(a,V,reference)
+        for ansatz in (['slater','pfaffian'] if a['ansatz']=='both' else [a['ansatz']]):
+            for seed in a['seeds']:
+                # Validate initializers before launching workers.
+                trial = FullSpaceTrial(g,nf,ansatz,a['backflow']=='bond',a['jastrow_shells'])
+                trial.initialize(seed,a['seed_amplitude'],a['jitter'],a['rng_seed'])
+                for opt in (['bfgs','sr'] if a['optimizer']=='both' else [a['optimizer']]):
+                    run = out/tag/ansatz/seed/opt; run.mkdir(parents=True,exist_ok=True)
+                    config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
+                                  reference=str(reference) if reference.exists() else None)
+                    write_json(run/'config.json',config)
+                    if not (a['resume'] and (run/'summary.json').exists()):
+                        # Fresh process for each run: allocator high-water marks
+                        # and BFGS/SR memory measurements cannot contaminate one another.
+                        with (run/'run.log').open('w') as log:
+                            proc = subprocess.Popen([sys.executable,__file__,'--worker-config',str(run/'config.json')],
+                                stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+                            for line in proc.stdout:
+                                print(line,end='',flush=True); log.write(line); log.flush()
+                            if proc.wait():
+                                raise RuntimeError(f'{ansatz}/{seed}/{opt} failed; see {run}/run.log')
+                    row = json.loads((run/'summary.json').read_text()); row['run_dir'] = str(run)
+                    partners = [r for r in summaries if r['V']==V and r['ansatz']==ansatz and r['seed']==seed]
+                    if partners and partners[0]['initial_parameter_sha256'] != row['initial_parameter_sha256']:
+                        raise AssertionError('Optimizer comparison did not start from identical parameters')
+                    summaries.append(row)
+                    write_csv(out/'comparison.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
+    make_plots(out,summaries)
+    print(f'[done] {out}/comparison.csv',flush=True)
+
+
+if __name__ == '__main__':
+    main()
