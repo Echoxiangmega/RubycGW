@@ -1,5 +1,10 @@
 # Hex18 ED vs Varma-style VMC benchmark
 
+New full-real-space primitive-cell Slater/Pfaffian optimizer comparison:
+[UNRESTRICTED_VMC.md](UNRESTRICTED_VMC.md). In that entry point only,
+`L1*L2` counts six-site primitive cells (`2x2` = 24 sites); the older ring3
+drivers retain their original geometry convention.
+
 This directory benchmarks the existing 18-site \`ring3\` PBC Ruby cluster against a Varma-style complex Slater and Slater × density-Jastrow variational wavefunction.
 
 ## Model

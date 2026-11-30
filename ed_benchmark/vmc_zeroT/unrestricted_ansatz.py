@@ -1,0 +1,481 @@
+"""Full-real-space spinless Slater/Pfaffian VMC, with analytic derivatives.
+
+No Bloch blocks, fixed orbital occupations per k, or spatial projection are
+imposed. L1,L2 count SIX-site primitive cells, unlike the older ring3 drivers.
+Only NumPy/SciPy and the existing native Ruby geometry are required.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+from math import comb
+from pathlib import Path
+import sys
+import numpy as np
+from scipy.sparse.linalg import LinearOperator, cg
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path[:0] = [str(REPO/'ed_benchmark/native_ed'), str(REPO/'research')]
+from geometry import RubyPBC, SPECS  # noqa: E402
+from core import FixedHamiltonian  # noqa: E402
+from vmc_ansatz import jastrow_channels, bond_backflow_channels, one_body_seed_hamiltonian  # noqa: E402
+from benchmark_observables import ruby_star_formfactor  # noqa: E402
+from ruby_did_vmc import pairing_source, hopping_matrix  # noqa: E402
+from quarter_sdw_vmc import local_fields  # noqa: E402
+
+
+def primitive_geometry(l1, l2, t=1., t1=-.5, t2=.5):
+    if l1 < 2 or l2 < 2:
+        raise ValueError('Require L1,L2 >= 2: smaller tori alias distinct graph bonds')
+    name = f'primitive_{l1}x{l2}'
+    SPECS[name] = ([[l1, 0], [0, l2]], [(x,y) for x in range(l1) for y in range(l2)])
+    return RubyPBC(name, t=t, t1=t1, t2=t2)
+
+
+def particle_number(g, filling='1/4', nf=None):
+    n = Fraction(str(filling))*g.Ns if nf is None else Fraction(nf)
+    if n.denominator != 1 or not 0 < int(n) < g.Ns:
+        raise ValueError(f'Ns={g.Ns}, filling={filling}: require an integer 0<Nf<Ns (got {n})')
+    return int(n)
+
+
+def logpf_batch(matrix):
+    """Pivoted skew elimination, including exact zeros; never use sqrt(det)."""
+    a = np.array(matrix, complex, copy=True)
+    batch, n, _ = a.shape
+    if n % 2:
+        raise ValueError('Pfaffian requires even dimension')
+    out = np.zeros(batch, complex)
+    alive = np.ones(batch, bool)
+    rows = np.arange(batch)
+    for k in range(0, n, 2):
+        p = k+1+np.argmax(np.abs(a[:, k, k+1:]), axis=1)
+        swap = p != k+1
+        tmp = a[:, k+1, :].copy()
+        a[:, k+1, :] = a[rows, p, :]
+        a[rows, p, :] = tmp
+        tmp = a[:, :, k+1].copy()
+        a[:, :, k+1] = a[rows, :, p]
+        a[rows, :, p] = tmp
+        pivot = a[:, k, k+1]
+        good = np.abs(pivot) > np.finfo(float).tiny
+        alive &= good
+        safe = np.where(good, pivot, 1.+0j)
+        out += np.log(safe)+1j*np.pi*swap
+        if k+2 < n:
+            u, v = a[:, k, k+2:].copy(), a[:, k+1, k+2:].copy()
+            a[:, k+2:, k+2:] += (v[:,:,None]*u[:,None,:]-u[:,:,None]*v[:,None,:])/safe[:,None,None]
+    out[~alive] = -np.inf+0j
+    return out
+
+
+class FullSpaceTrial:
+    def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4):
+        if ansatz not in ('slater', 'pfaffian'):
+            raise ValueError(ansatz)
+        if ansatz == 'pfaffian' and nf % 2:
+            raise ValueError('This number-projected Pfaffian requires even Nf; use Slater for odd Nf')
+        self.g, self.nf, self.ansatz = g, nf, ansatz
+        self.jlabels, _, self.jmats, _ = jastrow_channels(g, 'bond_aware', shells)
+        self.blabels, bf, _ = bond_backflow_channels(g)
+        self.bmats = bf if backflow else bf[:0]
+        self.blabels = self.blabels if backflow else []
+        self.upper = np.triu_indices(g.Ns, 1)
+        self.shape = (g.Ns, nf) if ansatz == 'slater' else (g.Ns, g.Ns)
+        self.norb = g.Ns*nf if ansatz == 'slater' else len(self.upper[0])
+        self.nj, self.nb = len(self.jmats), len(self.bmats)
+        self.nparam = 2*self.norb+self.nj+2*self.nb
+        self.eye = np.eye(g.Ns)
+        self.edge_i = np.array([e.i for e in g.edges])
+        self.edge_j = np.array([e.j for e in g.edges])
+        self.edge_t = np.array([g.t[e.kind] for e in g.edges])
+
+    def pack(self, matrix, v=None, eta=None):
+        z = matrix.ravel() if self.ansatz == 'slater' else matrix[self.upper]
+        v = np.zeros(self.nj) if v is None else np.asarray(v)
+        eta = np.zeros(self.nb, complex) if eta is None else np.asarray(eta)
+        return np.r_[z.real, z.imag, v, eta.real, eta.imag].astype(float)
+
+    def unpack(self, theta):
+        if len(theta) != self.nparam:
+            raise ValueError('Wrong real parameter vector length')
+        m = self.norb
+        z = theta[:m]+1j*theta[m:2*m]
+        if self.ansatz == 'slater':
+            matrix = z.reshape(self.shape)
+        else:
+            matrix = np.zeros(self.shape, complex)
+            matrix[self.upper] = z
+            matrix[(self.upper[1], self.upper[0])] = -z
+        v = theta[2*m:2*m+self.nj]
+        off = 2*m+self.nj
+        eta = theta[off:off+self.nb]+1j*theta[off+self.nb:]
+        return matrix, v, eta
+
+    def initialize(self, seed='random', amplitude=.09, jitter=.01, rng_seed=2026):
+        rng = np.random.default_rng(rng_seed)
+        form = {'pf_s':'s', 'pf_dplus':'d+', 'pf_dminus':'d-',
+                'pf_f_ab':'f_ab', 'pf_f_nnn':'f_nnn'}.get(seed)
+        if form and self.ansatz != 'pfaffian':
+            raise ValueError('pf_* initializers require --ansatz pfaffian')
+        if seed == 'sdw':
+            if np.any(np.diag(self.g.M) % 2):
+                raise ValueError('The three-M SDW initializer requires even L1,L2')
+            h = hopping_matrix(self.g, 0.)+local_fields(self.g, amplitude, amplitude, 'tetra', 1)
+        elif seed in ('ps_co_even', 'ps_co_odd'):
+            h = hopping_matrix(self.g, 0.)
+            pattern = np.array([1., -.5, -.5])
+            sign = 1 if seed == 'ps_co_even' else -1
+            for c in range(self.g.num_cells):
+                h[np.arange(6*c,6*c+6),np.arange(6*c,6*c+6)] += amplitude*np.r_[pattern,sign*pattern]
+        else:
+            source = 'normal' if seed == 'random' or form else seed
+            h = one_body_seed_hamiltonian(self.g, source, amplitude, ruby_star_formfactor(self.g))
+        _, u = np.linalg.eigh(h)
+        q = u[:, :self.nf]
+        noise = rng.normal(size=q.shape)+1j*rng.normal(size=q.shape)
+        q = np.linalg.qr(q+jitter*noise/np.sqrt(self.g.Ns))[0]
+        if self.ansatz == 'slater':
+            return self.pack(q)
+        j = np.zeros((self.nf,self.nf))
+        for k in range(0,self.nf,2):
+            j[k,k+1], j[k+1,k] = 1., -1.
+        f = q@j@q.T
+        if form:
+            if not np.isclose(self.g.t['t1'], -self.g.t['t2']):
+                raise ValueError('The projected pf_* initializers assume t1=-t2')
+            source = pairing_source(self.g, 1., form)
+            norm = np.linalg.norm(source)
+            if norm < 1e-10:
+                raise ValueError(f'{seed} vanishes on this torus (oriented bonds alias); choose a larger torus')
+            f += amplitude*source*np.sqrt(self.nf)/norm
+        z = rng.normal(size=f.shape)+1j*rng.normal(size=f.shape)
+        f += jitter*(z-z.T)/np.sqrt(2*self.g.Ns)
+        return self.pack(f)
+
+    def _parts(self, occ, theta):
+        occ = np.asarray(occ, int).reshape(-1, self.nf)
+        matrix, v, eta = self.unpack(theta)
+        dn = np.full((len(occ),self.g.Ns), -self.nf/self.g.Ns)
+        dn[np.arange(len(occ))[:,None],occ] += 1.
+        features = .5*np.einsum('bi,kij,bj->bk',dn,self.jmats,dn,optimize=True)
+        r = self.eye[occ].astype(complex)
+        if self.nb:
+            r += np.einsum('k,kbij,bj->bij',eta,self.bmats[:,occ,:],dn,optimize=True)
+        right = matrix if self.ansatz == 'slater' else matrix@r.swapaxes(1,2)
+        a = r@right
+        if self.ansatz == 'slater':
+            sign, ab = np.linalg.slogdet(a)
+            logs = ab+1j*np.angle(sign)
+        else:
+            logs = logpf_batch(a)
+        return logs+features@v, a, r, dn, features, matrix
+
+    def logpsi(self, occ, theta):
+        return self._parts(occ, theta)[0]
+
+    def _chain_derivative(self, c, r, dn, matrix, features, base_factor):
+        if self.ansatz == 'slater':
+            z = (r.swapaxes(1,2)@c).reshape(len(r),-1)
+        else:
+            z = (r.swapaxes(1,2)@c@r)[:,self.upper[0],self.upper[1]]
+        eta = np.empty((len(r),self.nb),complex)
+        for k, b in enumerate(self.bmats):
+            # dT_occ/deta = B_occ diag(n-nu).
+            dr = b[self._current_occ]*dn[:,None,:]
+            da = dr@matrix
+            if self.ansatz == 'pfaffian':
+                da = da@r.swapaxes(1,2)
+            eta[:,k] = np.einsum('bij,bij->b',c,da)
+        return np.concatenate([z,1j*z,features*base_factor[:,None],eta,1j*eta],axis=1)
+
+    def logderivatives(self, occ, theta):
+        self._current_occ = np.asarray(occ,int).reshape(-1,self.nf)
+        logs,a,r,dn,features,matrix = self._parts(occ,theta)
+        c = np.linalg.inv(a).swapaxes(1,2)
+        return self._chain_derivative(c,r,dn,matrix,features,np.ones(len(r)))
+
+    def amplitude_derivatives(self, occ, theta, psi, logscale):
+        """Derivative of unnormalized amplitudes times a fixed global scale.
+
+        Cofactors handle exact nodes, where psi*grad(log psi) is undefined.
+        This matters for exact-enumeration gradients of embedded Slater states.
+        """
+        occ = np.asarray(occ,int).reshape(-1,self.nf)
+        self._current_occ = occ
+        logs,a,r,dn,features,matrix = self._parts(occ,theta)
+        good = np.isfinite(logs.real) & (np.abs(psi)>1e-280)
+        c = np.zeros_like(a)
+        try:
+            c[good] = psi[good,None,None]*np.linalg.inv(a[good]).swapaxes(1,2)
+            failed = np.flatnonzero(~good)
+        except np.linalg.LinAlgError:
+            failed = range(len(a))
+        for b in failed:
+            try:
+                if not good[b]:
+                    raise np.linalg.LinAlgError()
+                c[b] = psi[b]*np.linalg.inv(a[b]).T
+            except np.linalg.LinAlgError:
+                c[b] = self._cofactors(a[b])*np.exp(float(features[b]@self.unpack(theta)[1])+logscale)
+        return self._chain_derivative(c,r,dn,matrix,features,psi)
+
+    def _cofactors(self, a):
+        n = len(a)
+        c = np.zeros_like(a)
+        if self.ansatz == 'slater':
+            for i in range(n):
+                for j in range(n):
+                    c[i,j] = (-1)**(i+j)*np.linalg.det(np.delete(np.delete(a,i,0),j,1))
+        else:
+            for i in range(n):
+                for j in range(i+1,n):
+                    ids = [k for k in range(n) if k not in (i,j)]
+                    val = np.exp(logpf_batch(a[np.ix_(ids,ids)][None])[0])
+                    c[i,j] = (-1)**(i+j+1)*val
+                    c[j,i] = -c[i,j]
+        return c
+
+    def local_energies(self, occ, theta, V, chunk=64):
+        """Batched exact hop amplitudes, including the change of backflow.
+
+        No Slater-only rank-one approximation is used when occupations change.
+        """
+        occ = np.asarray(occ,int)
+        out = np.empty(len(occ),complex)
+        for start in range(0,len(occ),chunk):
+            x = occ[start:start+chunk]
+            n = np.zeros((len(x),self.g.Ns),bool)
+            n[np.arange(len(x))[:,None],x] = True
+            tri = n.reshape(len(x),-1,3).sum(axis=2)
+            energy = (V*(tri*(tri-1)//2).sum(axis=1)).astype(complex)
+            rows,edges = np.nonzero(n[:,self.edge_i] != n[:,self.edge_j])
+            src = np.where(n[rows,self.edge_i[edges]],self.edge_i[edges],self.edge_j[edges])
+            dst = np.where(n[rows,self.edge_i[edges]],self.edge_j[edges],self.edge_i[edges])
+            target = x[rows].copy()
+            target[np.arange(len(target)),np.argmax(target==src[:,None],axis=1)] = dst
+            target.sort(axis=1)
+            between = ((x[rows]>np.minimum(src,dst)[:,None]) &
+                       (x[rows]<np.maximum(src,dst)[:,None])).sum(axis=1)
+            base = self.logpsi(x,theta)
+            for a in range(0,len(target),chunk):
+                rr = slice(a,a+chunk)
+                ratio = np.exp(self.logpsi(target[rr],theta)-base[rows[rr]])
+                np.add.at(energy,rows[rr],self.edge_t[edges[rr]]*(1-2*(between[rr]%2))*ratio)
+            out[start:start+chunk] = energy
+        if not np.all(np.isfinite(out)):
+            raise FloatingPointError('Nonfinite local energy; check nodes/conditioning or reduce step size')
+        return out
+
+
+class Metropolis:
+    def __init__(self, trial, theta, rng_seed=2026, chains=16):
+        self.trial, self.rng = trial, np.random.default_rng(rng_seed)
+        self.occ = np.array([np.sort(self.rng.choice(trial.g.Ns,trial.nf,replace=False)) for _ in range(chains)])
+        for _ in range(100):
+            bad = ~np.isfinite(trial.logpsi(self.occ,theta).real)
+            if not np.any(bad):
+                break
+            self.occ[bad] = [np.sort(self.rng.choice(trial.g.Ns,trial.nf,replace=False)) for _ in range(bad.sum())]
+        else:
+            raise ValueError('Could not find nonzero initial Markov states')
+
+    def draw(self, theta, samples, burn=32, thin=2):
+        chains = len(self.occ)
+        frames = (samples+chains-1)//chains
+        logp = self.trial.logpsi(self.occ,theta).real
+        saved, accepted, attempted = [], 0, 0
+        for sweep in range(burn+frames*thin):
+            for _ in range(self.trial.nf):
+                proposal = self.occ.copy()
+                # A symmetric mixture of single hops and uniform whole-state
+                # proposals permits moves across disconnected nodal sectors.
+                for b in range(chains):
+                    if self.rng.random() < .05:
+                        proposal[b] = np.sort(self.rng.choice(self.trial.g.Ns,self.trial.nf,replace=False))
+                    else:
+                        empty = np.setdiff1d(np.arange(self.trial.g.Ns),proposal[b],assume_unique=True)
+                        proposal[b,self.rng.integers(self.trial.nf)] = self.rng.choice(empty)
+                        proposal[b].sort()
+                lp = self.trial.logpsi(proposal,theta).real
+                take = np.log(self.rng.random(chains)) < 2*(lp-logp)
+                self.occ[take],logp[take] = proposal[take],lp[take]
+                accepted += int(take.sum()); attempted += chains
+            if sweep >= burn and (sweep-burn)%thin == 0:
+                saved.append(self.occ.copy())
+        return np.concatenate(saved)[:samples], accepted/attempted
+
+
+@dataclass
+class Evaluation:
+    occ: np.ndarray
+    logs: np.ndarray
+    weights: np.ndarray
+    energy: float
+    local: np.ndarray
+    variance: float
+    error: float = 0.
+    psi: np.ndarray | None = None
+    residual: np.ndarray | None = None
+    logscale: float = 0.
+    ess: float = 0.
+
+
+def block_error(values, chains=1):
+    # Independent chains and contiguous time blocks; do not treat correlated
+    # configurations as independent samples. Keep enough frames per block.
+    a = np.asarray(values).real
+    frames = len(a)//chains
+    a = a[:frames*chains].reshape(frames,chains)
+    blocks = min(16,max(1,frames//16))
+    means = np.concatenate([part.mean(axis=0) for part in np.array_split(a,blocks,axis=0)])
+    return float(means.std(ddof=1)/np.sqrt(len(means))) if len(means)>1 else float('nan')
+
+
+def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1):
+    logs = np.concatenate([trial.logpsi(occ[a:a+chunk],theta) for a in range(0,len(occ),chunk)])
+    if reference is None:
+        weights = np.full(len(occ),1/len(occ))
+    else:
+        ratio = 2*(logs.real-reference.logs.real)
+        weights = np.exp(ratio-np.max(ratio))
+        weights /= weights.sum()
+    local = trial.local_energies(occ,theta,V,chunk)
+    energy = float(np.dot(weights,local).real)
+    var = float(np.dot(weights,abs(local-energy)**2))
+    return Evaluation(occ,logs,weights,energy,local,var,
+                      block_error(local,chains) if reference is None else float('nan'),
+                      ess=float(1/np.dot(weights,weights)))
+
+
+class ExactProblem:
+    def __init__(self, g, nf, V, max_states=200000, hamiltonian=None):
+        if comb(g.Ns,nf) > max_states:
+            raise ValueError(f'Exact dimension {comb(g.Ns,nf)} exceeds --max-exact-states={max_states}')
+        self.H = FixedHamiltonian(g,nf,V,method='sparse') if hamiltonian is None else hamiltonian
+        bits = ((self.H.states[:,None] >> np.arange(g.Ns-1,-1,-1,dtype=np.uint64))&1).astype(bool)
+        self.occ = np.nonzero(bits)[1].reshape(-1,nf)
+
+    def evaluate(self, trial, theta, chunk=64):
+        logs = np.concatenate([trial.logpsi(self.occ[a:a+chunk],theta) for a in range(0,len(self.occ),chunk)])
+        shift = float(np.max(logs.real))
+        psi = np.exp(logs-shift)
+        norm = np.linalg.norm(psi)
+        if not np.isfinite(norm) or norm == 0:
+            raise FloatingPointError('Zero/nonfinite exact wavefunction')
+        psi /= norm
+        hp = self.H.operator@psi
+        energy = float(np.vdot(psi,hp).real)
+        residual = hp-energy*psi
+        local = np.zeros(len(psi),complex)
+        np.divide(hp,psi,out=local,where=abs(psi)>0)
+        return Evaluation(self.occ,logs,abs(psi)**2,energy,local,float(np.vdot(residual,residual).real),
+                          psi=psi,residual=residual,logscale=-shift-np.log(norm),
+                          ess=float(1/np.sum(abs(psi)**4)))
+
+
+def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobian_mib=4096):
+    """BFGS streams O(chunk*P); SR explicitly stores O(samples*P).
+
+    Stored SR columns are normalized amplitude derivatives (exact mode) or
+    sqrt(weight) times centered log derivatives (MC mode). Both give Re D^H D.
+    """
+    shape = (len(ev.occ),trial.nparam)
+    nbytes = int(np.prod(shape))*16
+    if store_jacobian and nbytes > max_jacobian_mib*2**20:
+        raise MemoryError(f'SR Jacobian needs {nbytes/2**20:.1f} MiB; increase --max-jacobian-mib or reduce samples')
+    jac = np.empty(shape,complex) if store_jacobian else None
+    grad = np.zeros(trial.nparam)
+    mean = np.zeros(trial.nparam,complex)
+    peak_block = 0
+    for a in range(0,len(ev.occ),chunk):
+        sl = slice(a,a+chunk)
+        if ev.psi is not None:
+            d = trial.amplitude_derivatives(ev.occ[sl],theta,ev.psi[sl],ev.logscale)
+            grad += 2*np.real(d.conj().T@ev.residual[sl])
+            mean += ev.psi[sl].conj()@d
+        else:
+            o = trial.logderivatives(ev.occ[sl],theta)
+            grad += 2*np.real(o.conj().T@(ev.weights[sl]*(ev.local[sl]-ev.energy)))
+            mean += ev.weights[sl]@o
+            d = np.sqrt(ev.weights[sl,None])*o
+        peak_block = max(peak_block,d.nbytes)
+        if jac is not None:
+            jac[sl] = d
+    if jac is not None:
+        # Center in blocks: avoid a second full samples-by-parameters array.
+        for a in range(0,len(ev.occ),chunk):
+            sl = slice(a,a+chunk)
+            factor = ev.psi[sl] if ev.psi is not None else np.sqrt(ev.weights[sl])
+            jac[sl] -= factor[:,None]*mean
+    return grad,jac,{'jacobian_bytes':0 if jac is None else jac.nbytes,
+                     'derivative_block_bytes':peak_block,'gradient_bytes':grad.nbytes}
+
+
+def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100):
+    p = len(gradient)
+    count = [0]
+    def callback(_):
+        count[0] += 1
+    # Re(D^H z)=Re(D^T z*) avoids conjugating/copying the entire Jacobian.
+    def mv(v):
+        return np.real(jac.T@np.conj(jac@v))+shift*v
+    op = LinearOperator((p,p),matvec=mv,dtype=float)
+    diagonal = np.einsum('ij,ij->j',jac.real,jac.real)+np.einsum('ij,ij->j',jac.imag,jac.imag)+shift
+    pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
+    direction,info = cg(op,gradient,M=pre,rtol=tol,atol=0.,maxiter=maxiter,callback=callback)
+    first_info = int(info)
+    if info > 0:
+        direction,info = cg(op,gradient,M=pre,x0=direction,rtol=tol,atol=0.,
+                            maxiter=3*maxiter,callback=callback)
+    residual = float(np.linalg.norm(mv(direction)-gradient)/max(1e-30,np.linalg.norm(gradient)))
+    # SciPy may return maxiter when convergence happens on the very last
+    # iteration. Independently check the actual residual before classifying.
+    if info < 0 or not np.isfinite(residual) or residual > tol*(1+1e-3)+1e-12:
+        raise RuntimeError(f'SR CG failed: info={info}, relative residual={residual:g}; '
+                           'increase --cg-maxiter or --sr-shift')
+    return direction,{'cg_iterations':count[0],'cg_info':0,'cg_solver_info':int(info),'cg_first_info':first_info,
+                      'cg_retried':first_info>0,'cg_relative_residual':residual}
+
+
+class FiniteDepthBFGS:
+    """Identity-initialized BFGS, restarted every depth accepted steps.
+
+    Two-loop recursion stores vectors, never a P-by-P matrix. This is a
+    finite-cycle restart, matching the paper, rather than a sliding window.
+    Secants are computed on the SAME sample pool to limit MC difference noise.
+    """
+    def __init__(self, depth):
+        if depth < 1:
+            raise ValueError('BFGS depth must be >=1')
+        self.depth,self.history,self.steps = int(depth),[],0
+
+    @property
+    def nbytes(self):
+        return sum(s.nbytes+y.nbytes for s,y in self.history)
+
+    def direction(self, gradient):
+        q = gradient.copy()
+        alpha = []
+        for s,y in reversed(self.history):
+            rho = 1/np.dot(s,y)
+            a = rho*np.dot(s,q)
+            q -= a*y
+            alpha.append(a)
+        for (s,y),a in zip(self.history,reversed(alpha)):
+            q += s*(a-np.dot(y,q)/np.dot(s,y))
+        return q
+
+    def update(self, s, y):
+        curvature = float(np.dot(s,y))
+        valid = curvature > max(1e-14,1e-8*np.linalg.norm(s)*np.linalg.norm(y))
+        if valid:
+            self.history.append((s.copy(),y.copy()))
+        self.steps += 1
+        peak_bytes = self.nbytes
+        reset = self.steps % self.depth == 0
+        if reset:
+            self.history.clear()
+        return {'bfgs_curvature':curvature,'bfgs_secant_accepted':bool(valid),
+                'bfgs_reset':reset,'bfgs_history_bytes':peak_bytes}
