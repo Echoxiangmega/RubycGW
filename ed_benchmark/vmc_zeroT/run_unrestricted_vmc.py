@@ -251,7 +251,7 @@ def source_hashes(a):
     if a.get('geometry') == 'ring3':
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
     if a.get('geometry') == 'periodic72':
-        names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py'])
+        names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
     return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
 
 
@@ -304,6 +304,9 @@ def worker(a):
         else:
             print(f'[init] preparing seed {a["seed"]}',flush=True)
             theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
+            if hasattr(trial,'seed_diagnostics'):
+                write_json(out/'seed_diagnostics.json',trial.seed_diagnostics)
+                print(f'[seed shell] {trial.seed_diagnostics}',flush=True)
         np.savez(out/'initial_params.npz',theta=theta)
     init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
     if a.get('warm_start_parameter_sha256') and init_hash != a['warm_start_parameter_sha256']:
@@ -893,6 +896,13 @@ def main(result_name='comparison'):
     print(f'[geometry] {a["geometry"]} {a["L1"]}x{a["L2"]}, primitive cells={g.num_cells}, Ns={g.Ns}, Nf={nf}; '
           f'{spatial}, optimizer={a["optimizer"]}, BFGS depth={a["bfgs_depth"]}',flush=True)
     print(f'[scan] {a["scan_mode"]}, direction={a["direction"]}, V={a["V_values"]}',flush=True)
+    if a['geometry']=='periodic72':
+        from filling_diagnostics import noninteracting_filling_diagnostics
+        filling = noninteracting_filling_diagnostics(g,nf)
+        write_json(out/'filling_diagnostics.json',filling)
+        print(f'[filling] fixed N={nf}, n={filling["filling_exact"]}; bare PBC gap={filling["noninteracting_shell_gap"]:.6g}, '
+              f'open_shell={filling["open_shell"]}, below={filling["levels_below_shell"]}, '
+              f'occupied/shell={filling["occupied_in_shell"]}/{filling["shell_degeneracy"]}',flush=True)
     summaries = []
     previous = {}
     for V in a['V_values']:

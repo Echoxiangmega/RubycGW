@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=ruby_periodic72_sr
-#SBATCH --array=0-19
+#SBATCH --array=0-31
 #SBATCH --cpus-per-task=3
 #SBATCH --mem=48G
 #SBATCH --time=72:00:00
@@ -11,7 +11,7 @@
 
 set -euo pipefail
 # Submit from repository root after mkdir -p logs. Ns=72*L1*L2.
-# Default: 12 presets + 8 EXTRA random seeds => --array=0-19.
+# Default: 12 presets + 20 EXTRA random seeds => --array=0-31.
 # For N random seeds, submit --array=0-$((11+N)).
 # New L1=L2=2 is the SAME 288-site torus as historical ring3 L1=L2=4.
 REPO="${REPO:-$PWD}"
@@ -20,7 +20,7 @@ if [[ -n "${CONDA_BASE:-}" ]]; then
   source "$CONDA_BASE/etc/profile.d/conda.sh"
   conda activate "${CONDA_ENV:-rubycgw}"
 fi
-RANDOM_SEEDS="${RANDOM_SEEDS:-8}"
+RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
 RANDOM_KIND="${RANDOM_KIND:-mixed}"
 RANDOM_AMPLITUDE="${RANDOM_AMPLITUDE:-0.5}"
 PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus random_normal random_pair}"
@@ -35,6 +35,11 @@ fi
 SEED="${SEEDS[$INDEX]}"
 L1="${L1:-2}"
 L2="${L2:-2}"
+if [[ -n "${NF:-}" ]]; then
+  FILLING_ARGS=(--nf "$NF")
+else
+  FILLING_ARGS=(--filling "${FILLING:-1/4}")
+fi
 DIRECTION="${DIRECTION:-up}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
 # Moves per chain in one sweep; auto preserves the default Nf moves.
@@ -91,7 +96,7 @@ else
   V_ARGS=(--V-min "${V_MIN:-0.5}" --V-max "${V_MAX:-3.5}" --V-step "${V_STEP:-0.2}")
 fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py
-  --L1 "$L1" --L2 "$L2" --filling "${FILLING:-1/4}"
+  --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
   "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
   --ansatz pfaffian --optimizer "$OPTIMIZER"

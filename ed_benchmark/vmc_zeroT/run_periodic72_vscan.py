@@ -25,7 +25,7 @@ def production_parser():
             action.choices = ['pfaffian']
         elif action.dest == 'geometry':
             action.choices = ['periodic72']
-    p.add_argument('--random-seeds',type=int,default=0,help='Number of EXTRA reproducible random branches')
+    p.add_argument('--random-seeds',type=int,default=20,help='Number of EXTRA reproducible random branches; 0 keeps only presets')
     p.add_argument('--random-kind',choices=['mixed','normal','pair'],default='mixed',
         help='mixed alternates random Slater starts and starts with additional virtual pairing')
     p.add_argument('--random-amplitude',type=float,default=.5,

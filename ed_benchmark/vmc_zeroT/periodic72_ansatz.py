@@ -154,8 +154,28 @@ class Periodic72Trial(FullSpaceTrial):
                 other = blocks[opposite][0]
                 levels.extend((float(e[a]+other[a]),k,opposite,a,a) for a in range(72))
         levels.sort(key=lambda entry:(entry[0],entry[1],entry[3]))
+        count = self.nf//2
+        selected = levels[:count]
+        cutoff = levels[count-1][0]
+        tolerance = 1e-9*max(1.,abs(cutoff))
+        lower = [entry for entry in levels if entry[0]<cutoff-tolerance]
+        shell = [entry for entry in levels if abs(entry[0]-cutoff)<=tolerance]
+        remaining = count-len(lower)
+        random_shell = seed in ('random','random_normal','random_pair') and 0<remaining<len(shell)
+        if random_shell:
+            chosen = rng.choice(len(shell),size=remaining,replace=False)
+            selected = lower+[shell[int(index)] for index in chosen]
+        occupations = {k:0 for k in blocks}
+        for _,k,kminus,a,b in selected:
+            occupations[k] += 1; occupations[kminus] += 1
+        self.seed_diagnostics = dict(
+            initialization_only=True,pair_shell_randomized=bool(random_shell),
+            pair_shell_available=len(shell),pair_shell_selected=remaining,
+            pair_shell_energy_tolerance=tolerance,
+            kgrid=self.kgrid.tolist(),initial_occupations_per_k=[occupations[tuple(k)] for k in self.kgrid],
+            note='Initial determinant occupations only; unrestricted periodic F has no occupation mask during optimization.')
         f = np.zeros(self.shape,complex); occupied = []
-        for _,k,kminus,a,b in levels[:self.nf//2]:
+        for _,k,kminus,a,b in selected:
             qa,qb = blocks[k][1][:,a],blocks[kminus][1][:,b]
             f += np.outer(qa,qb)-np.outer(qb,qa)
             occupied.extend([qa,qb])

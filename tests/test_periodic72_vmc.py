@@ -13,6 +13,7 @@ from run_unrestricted_vmc import geometry,make_trial
 from unrestricted_ansatz import FullSpaceTrial,Metropolis,mc_evaluation,energy_gradient,sr_direction
 from periodic72_ansatz import PRESET_SEEDS,seed_candidates,branch_rng_seed
 from pseudospin_co_observables import charge_pseudospin_vertices,measure_charge_pseudospin
+from filling_diagnostics import noninteracting_filling_diagnostics
 
 
 def trial_for(l1=2,l2=1,nf=6):
@@ -118,6 +119,37 @@ def test_normal_seed_is_an_actual_translation_compatible_determinant():
     occ = np.array([np.sort(rng.choice(t.g.Ns,t.nf,replace=False)) for _ in range(4)])
     local = t.local_energies(occ,theta,0.,chunk=8)
     np.testing.assert_allclose(local,expected,atol=2e-9)
+
+
+@pytest.mark.parametrize('l,nf,below,degenerate,occupied',[(1,18,14,6,4),(2,72,62,18,10)])
+def test_quarter_filling_open_shell_diagnostics(l,nf,below,degenerate,occupied):
+    t = trial_for(l,l,nf=nf)
+    result = noninteracting_filling_diagnostics(t.g,nf)
+    assert result['open_shell'] and result['filling_exact']=='1/4'
+    assert result['levels_below_shell']==below
+    assert result['shell_degeneracy']==degenerate and result['occupied_in_shell']==occupied
+    assert result['noninteracting_shell_gap']<1e-12
+    assert result['shell_energy']==pytest.approx(-1.402801416288796)
+    if l==1:
+        from ruby_did_vmc import hopping_matrix
+        spectrum = np.linalg.eigvalsh(hopping_matrix(t.g,0.))
+        assert np.sum(spectrum<result['shell_energy']-1e-8)==below
+        assert np.sum(abs(spectrum-result['shell_energy'])<1e-8)==degenerate
+
+
+def test_random_starts_sample_different_degenerate_shell_populations():
+    t = trial_for(2,2,nf=72)
+    populations = []
+    for rng_seed in range(10):
+        # Isolate shell randomization from orbital perturbations.
+        theta = t.initialize('random_normal',amplitude=0.,jitter=0.,rng_seed=rng_seed)
+        diag = t.seed_diagnostics
+        assert diag['pair_shell_randomized']
+        populations.append(tuple(diag['initial_occupations_per_k']))
+        assert sum(populations[-1])==72
+        f = t.unpack(theta)[0]
+        assert np.linalg.matrix_rank(f,tol=1e-9)==72
+    assert len(set(populations))>1
 
 
 def test_density_pseudospin_frame_and_exact_classical_structure(tmp_path):

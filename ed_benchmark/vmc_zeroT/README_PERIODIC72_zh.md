@@ -49,7 +49,7 @@ OPENBLAS_NUM_THREADS=3 OMP_NUM_THREADS=3 \
 python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py \
   --L1 2 --L2 2 --filling 1/4 --t 1 --t1 -0.5 --t2 0.5 \
   --V-min 0.5 --V-max 3.5 --V-step 0.2 --direction down \
-  --scan-mode continuation --random-seeds 8 \
+  --scan-mode continuation --random-seeds 20 \
   --output results/periodic72_2x2/continuation/down
 ```
 
@@ -66,15 +66,16 @@ continuation 对每条 seed 分别接续上一 V；independent 每个 V 从相�
 也可以通过 `--seeds` 手动选子集；额外可显式选 `pf_dminus pf_f_ab pf_f_nnn`。
 当前 `pf_*` 源仍采用已有 `t1=-t2` 的构造。
 
-`--random-seeds N` 在所选预设之外新增 N 条独立分支，名称为 `random_0000` 等。
+默认 `--random-seeds 20`；`--random-seeds 0` 仅运行预设。`--random-seeds N` 在所选预设之外新增 N 条独立分支，名称为 `random_0000` 等。
 默认 `--random-kind mixed`：偶数编号为随机轨道旋转后的 normal determinant，奇数编号还加入非零 virtual-virtual pairing。
 `--random-kind pair` 让每个额外 random seed 都有额外 pairing，`normal` 则都从 determinant 起步。
 `--random-amplitude 0.5` 控制额外 random 分支的扰动强度，独立于物理预设的 `--seed-amplitude 0.09`。
+random 初态会在配对能量简并的部分填充壳层中随机选取相容的配对模式，而非所有 random 都沿用同一组初始动量块占据数。
 基准 RNG 由 `--rng-seed 2026` 指定；额外各分支的 RNG 由基准和名称稳定派生。
 整体扫描和拆成 array job 会得到相同分支初态，不依赖 Python hash 或提交顺序。
 
 ```bash
-python ed_benchmark/vmc_zeroT/run_periodic72_vscan.py --random-seeds 8 --list-seeds
+python ed_benchmark/vmc_zeroT/run_periodic72_vscan.py --random-seeds 20 --list-seeds
 # --seed-index 12 只运行列表第 12 个（从 0 计数）的分支。
 ```
 
@@ -87,7 +88,7 @@ mkdir -p logs
 sbatch ed_benchmark/vmc_zeroT/slurm_periodic72_cpu.sh
 ```
 
-脚本默认 12 个预设加 8 个 random，共 20 个 array task，`#SBATCH --array=0-19`。
+脚本默认 12 个预设加 20 个 random，共 32 个 array task，`#SBATCH --array=0-31`。
 改成 N 个额外 random 后，默认全部预设时 array 范围为 `0-(11+N)`。
 例如 32 个额外 random：
 
@@ -101,9 +102,10 @@ sbatch --array=0-43 --export=ALL,RANDOM_SEEDS=32,DIRECTION=down \
 | 参数 | 默认值 | 含义 |
 |---|---|---|
 | L1 / L2 | 2 / 2 | 72-site 超胞重复数 |
+| FILLING / NF | 1/4 / 未设置 | 分数填充或显式整数粒子数；NF 设置后优先 |
 | V_MIN / V_MAX / V_STEP | 0.5 / 3.5 / 0.2 | V 范围 |
 | DIRECTION / SCAN_MODE | up / continuation | 方向与接续方式 |
-| RANDOM_SEEDS / RANDOM_KIND | 8 / mixed | 额外 random 数量与类型 |
+| RANDOM_SEEDS / RANDOM_KIND | 20 / mixed | 额外 random 数量与类型 |
 | RANDOM_AMPLITUDE / RNG_SEED | 0.5 / 2026 | 扰动强度与随机基准 |
 | OPTIMIZER / SR_SOLVER | sr / auto | 优化器、Woodbury/CG 自动选择 |
 | SR_DUAL_MAX_ROWS | 4096 | auto 允许的样本空间矩阵行数 |
@@ -174,3 +176,24 @@ Fourier 算符以 `sqrt(Ncell)` 归一，报告的强度再除以 `Ntriangle`；
 ```bash
 python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/periodic72_2x2
 ```
+
+## van Hove 附近的填充和 open shell
+
+固定总粒子数 Nf，使用 `--filling 1/4` 或 `--nf`，不会通过调平均场化学势改变实际 Nf。
+非整数 Nf 会报错；当前未阻塞 Pfaffian 要求 Nf 为偶数。
+因此 288 sites 下邻近 quarter filling 可用 Nf=70、72、74，分别对应 35/144、1/4、37/144。
+这三个是不同物理填充，不能把能量直接当成同一密度下的竞争分支。
+
+程序启动时输出并保存 `filling_diagnostics.json`：实际非相互作用有限 torus 的最高占据/最低空能级、壳层间隙、简并数及部分填充数。
+例如 t=1,t1=-0.5,t2=0.5，288 sites、Nf=72，van Hove 能量约 -1.4028014163：
+该能量以下 62 个态，简并壳层 18 个态，要占据其中 10 个，是 open shell。
+72 sites、Nf=18 则是以下 14 个态、壳层 6 个态、占据其中 4 个。
+这些是实际有限系统的自由能谱诊断，不是相互作用中的化学势或 Lifshitz 点。
+
+预设 normal 仍是确定性初态；random 则会随机选取部分填充的简并配对壳层并记录 `seed_diagnostics.json`。
+这些占据数只用于初始化，之后优化完整 F。允许的零总动量配对约束仍存在，random 不能代替跨尺寸检查。
+已有分支续算会保留原初态和参数，不会因本次壳层随机化更新而重新初始化。
+不要为了凑闭壳层偷偷改变目标 filling，也不要把同一壳层分数占据当作一个纯 Slater 行列式。
+默认 20 个额外 random 是起点，没有固定的充分次数。可比较 20→40 的新增独立分支是否持续找到更低且误差可分辨的能量，
+并在代表性 V 点加做 72-site 超胞 3x3（648 sites）及邻近粒子数检查。
+当前实现仅 PBC，尚未接入 twist averaging；不能只换 seed 就声称做过扭曲边界平均。
