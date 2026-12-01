@@ -623,7 +623,8 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
 
 
 def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
-                 solver='cg',dual_max_rows=2048,progress=None,sample_force=None):
+                 solver='cg',dual_max_rows=2048,progress=None,sample_force=None,
+                 preconditioner='auto',precondition_rank=64):
     """Solve SR with checked residuals and, on failure, stronger damping.
 
     A fixed absolute shift can disappear numerically when rare near-node
@@ -634,6 +635,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     if not np.all(np.isfinite(jac)) or not np.all(np.isfinite(gradient)):
         raise FloatingPointError('Nonfinite SR derivatives/force; checkpoint is preserved')
     if solver not in ('cg','auto','woodbury'):raise ValueError(solver)
+    if preconditioner not in ('auto','diagonal','sample-lowrank') or precondition_rank < 1:
+        raise ValueError('Invalid SR preconditioner/rank')
     p = len(gradient)
     real_design = not np.iscomplexobj(jac)
     rows = len(jac) if real_design else 2*len(jac)
@@ -647,6 +650,19 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         except (np.linalg.LinAlgError,FloatingPointError) as error:
             fallback_reason = str(error)
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
+    sample_fallback = None
+    if (preconditioner != 'diagonal' and sample_force is not None and rows < p
+            and (rows >= 4096 or preconditioner == 'sample-lowrank')):
+        from unrestricted_sr import sample_cg_direction
+        design = jac if real_design else np.concatenate([jac.real,jac.imag])
+        try:
+            direction,info = sample_cg_direction(design,gradient,sample_force,shift,tol,
+                maxiter,precondition_rank,progress)
+            info['sr_woodbury_fallback'] = fallback_reason
+            return direction,info
+        except (ValueError,np.linalg.LinAlgError,FloatingPointError) as error:
+            sample_fallback = str(error)
+            if progress:progress(0,1,'Sample CG accuracy guard: falling back to parameter CG')
     count = [0]
     def callback(_):
         count[0] += 1
@@ -684,7 +700,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         if info >= 0 and np.isfinite(residual) and residual <= target:
             if progress:progress(1,1,f'SR CG complete: iterations={count[0]}, residual={residual:.3g}')
             return direction,dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
-                sr_solver_used='cg',sr_woodbury_fallback=fallback_reason,
+                sr_solver_used='cg',sr_cg_space='parameter',sr_preconditioner='diagonal',
+                sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason,
                 cg_first_info=first_info,cg_retried=attempt>0,cg_relative_residual=residual,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
                 sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,

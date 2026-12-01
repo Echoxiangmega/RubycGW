@@ -4,6 +4,92 @@ import numpy as np
 from scipy.linalg import cho_factor,cho_solve
 
 
+def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
+                        maxiter=100, rank=64, progress=None):
+    """Exact ridge SR through sample CG with a column-block preconditioner.
+
+    Solve (R R.T + shift I)y=f, x=R.T y, only when R.T f=g.
+    The largest-norm columns are kept exactly in the preconditioner; the
+    remaining columns contribute their row diagonal. This captures stiff
+    collective Jastrow/backflow directions without increasing the SR shift.
+    Low rank approximates ONLY the preconditioner, never the SR matrix/force.
+    Acceptance always checks the original parameter-space residual.
+    """
+    if np.iscomplexobj(design) or shift <= 0 or rank < 1:
+        raise ValueError('Sample CG requires real derivatives, positive shift and rank')
+    force = np.asarray(sample_force)
+    scale = max(1e-30,float(np.linalg.norm(gradient)))
+    if force.shape != (len(design),) or not np.all(np.isfinite(force)):
+        raise ValueError('Invalid sample force')
+    mismatch = float(np.linalg.norm(design.T@force-gradient)/scale)
+    if mismatch > max(1e-12,tol*.01):
+        raise ValueError('Sample force does not reproduce the full SR gradient')
+    start = time.perf_counter()
+    norms = np.einsum('ij,ij->j',design,design)
+    k = min(rank,design.shape[1],design.shape[0])
+    columns = np.argsort(norms,kind='stable')[-k:]
+    selected = design[:,columns].copy()
+    row_diagonal = np.einsum('ij,ij->i',design,design)
+    row_diagonal -= np.einsum('ij,ij->i',selected,selected)
+    inverse_root = 1/np.sqrt(np.maximum(row_diagonal,0.)+shift)
+    selected *= inverse_root[:,None]
+    u,s,_ = np.linalg.svd(selected,full_matrices=False)
+    del selected
+    factors = s*s/(1+s*s)
+    def precondition(v):
+        w = inverse_root*v
+        return inverse_root*(w-u@(factors*(u.T@w)))
+    setup_seconds = time.perf_counter()-start
+    # Accumulate x alongside sample-space CG. Forming R.T@y only at the end
+    # can lose precision when y has a large component in the null space of R.T.
+    direction = np.zeros_like(gradient)
+    y = np.zeros_like(force)
+    residual_sample = force.copy()
+    z = precondition(residual_sample)
+    search = z.copy()
+    rz = float(residual_sample@z)
+    first_info,first_residual = None,None
+    target = tol*(1+1e-3)+1e-12
+    residual = float('inf')
+    for iteration in range(1,4*maxiter+1):
+        projected = design.T@search
+        product = design@projected+shift*search
+        denominator = float(search@product)
+        if not np.isfinite(denominator) or denominator <= 0 or not np.isfinite(rz) or rz <= 0:
+            raise np.linalg.LinAlgError('Sample CG breakdown; use guarded parameter CG')
+        alpha = rz/denominator
+        direction += alpha*projected
+        y += alpha*search
+        residual_sample -= alpha*product
+        if progress:progress(iteration,float('inf'),f'sample SR CG iterations={iteration}')
+        check = iteration%8==0 or iteration in (1,maxiter,4*maxiter)
+        if check:
+            residual = float(np.linalg.norm(design.T@(design@direction)+shift*direction-gradient)/scale)
+            if first_info is None:first_info,first_residual = iteration,residual
+        if check and np.isfinite(residual) and residual <= target:
+            if progress:progress(1,1,f'sample SR complete: iterations={iteration}, residual={residual:.3g}')
+            return direction,dict(sr_solver_used='cg',sr_cg_space='sample',
+                sr_preconditioner='column_low_rank',sr_precondition_rank=k,
+                sr_precondition_seconds=setup_seconds,sr_sample_force_mismatch=mismatch,
+                cg_iterations=iteration,cg_info=0,cg_solver_info=0,
+                cg_first_info=0 if iteration<=maxiter else first_info,cg_retried=iteration>maxiter,cg_relative_residual=residual,
+                cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=residual,
+                sr_regularization_retries=0,sr_shift_effective=shift,sr_relative_shift=0.,
+                sr_shift_requested=shift,sr_woodbury_fallback=None)
+        if iteration == maxiter:
+            first_info,first_residual = maxiter,residual
+            # Reliable restart at the requested shift before extending budget.
+            residual_sample = force-(design@direction+shift*y)
+            z = precondition(residual_sample)
+            search = z.copy();rz = float(residual_sample@z)
+            continue
+        z = precondition(residual_sample)
+        next_rz = float(residual_sample@z)
+        search = z+(next_rz/rz)*search
+        rz = next_rz
+    raise np.linalg.LinAlgError(f'Sample SR parameter residual {residual:g} exceeds {tol:g}')
+
+
 def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force=None):
     """Solve (R.T R + shift I)x=g for arbitrary real g, including null parts.
 

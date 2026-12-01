@@ -44,6 +44,32 @@ def test_default_budgets_switches_and_samples():
         with pytest.raises(ValueError):validate_schedule(dict(a,**change))
 
 
+def test_stage_shifts_inherit_global_and_select_anchor_or_continuation():
+    a = dict(SCHEDULE_DEFAULTS,schedule='three-stage',sr_shift=.07,
+        steps=100,samples=512,learning_rate=.05,chains=16,
+        anchor_shift=.1,anchor_shift_refine=.02,cont_shift_mid=.03)
+    validate_schedule(a)
+    anchor,cont = point_schedule(a,True),point_schedule(a,False)
+    assert anchor['phase_sr_shifts']==[.1,.07,.02]
+    assert cont['phase_sr_shifts']==[.07,.03,.07]
+    assert [training_phase(anchor,k)['sr_shift'] for k in (0,80,180)]==[.1,.07,.02]
+    for change in (dict(anchor_shift=0),dict(cont_shift_refine=float('nan'))):
+        with pytest.raises(ValueError,match='SR shifts'):validate_schedule(dict(a,**change))
+
+
+def test_sr_stage_shifts_reach_solver_and_compact_log(tmp_path,capsys):
+    a = dict(config(tmp_path),optimizer='sr',log_level='compact',
+        anchor_shift=.1,anchor_shift_mid=.05,anchor_shift_refine=.02)
+    a.update(point_schedule(a,True))
+    worker(a)
+    rows = list(csv.DictReader((tmp_path/'history.csv').open()))
+    assert [float(r['sr_shift_requested']) for r in rows]==[.1,.1,.05,.05,.02,.02]
+    log = capsys.readouterr().out
+    energy_lines = [line for line in log.splitlines() if line.startswith('[pfaffian/sr/')]
+    assert len(energy_lines)==6 and all('E=' in line and '+/-' in line for line in energy_lines)
+    assert '[line-search]' not in log and '[SR solve' not in log and '[step]' not in log
+
+
 @pytest.mark.parametrize('after',[2,3])
 def test_resume_matches_at_boundary_and_inside_stage(tmp_path,monkeypatch,after):
     full,split = tmp_path/'full',tmp_path/'split'

@@ -115,7 +115,8 @@ sbatch --array=0-43 --export=ALL,RANDOM_SEEDS=32,DIRECTION=down \
 | PAIR_SAMPLES / PAIR_ORIGINS | 128 / 4 | 配对测量单独预算 |
 | BACKFLOW / AMPLITUDE_KERNEL | bond / cached | backflow 与缓存低秩更新 |
 | KERNEL_BACKEND | auto | 有 Numba 时编译加速；numpy 为参考实现，numba 强制编译版 |
-| PROGRESS_INTERVAL | 30 | 采样、能量、梯度、SR 进度条间隔（秒） |
+| LOG_LEVEL / PROGRESS_INTERVAL | compact / 30 | 默认每步一行；verbose 时启用内部进度条及 line-search 细节 |
+| SR_PRECONDITIONER / SR_PRECONDITION_RANK | auto / 64 | 大样本池的样本空间预条件 CG；diagonal 可恢复旧参数空间 CG |
 
 `PRESET_SEEDS` 可改预设列表，列表长度变化后也应修改 array 范围。
 脚本自动按 task index 选 seed，输出到 `OUT_ROOT/SCAN_MODE/DIRECTION/seed_NAME`。
@@ -133,16 +134,40 @@ sbatch --array=0-43 --export=ALL,RANDOM_SEEDS=32,DIRECTION=down \
 | 总步数 | ANCHOR_ITER=230 | CONT_ITER=160 |
 | 阶段边界 | ANCHOR_SWITCH1=80、ANCHOR_SWITCH2=180 | CONT_SWITCH1=50、CONT_SWITCH2=120 |
 | 三阶段步长 | ANCHOR_LR=0.03、ANCHOR_LR_MID=0.015、ANCHOR_LR_REFINE=0.005 | CONT_LR=0.015、CONT_LR_MID=0.0075、CONT_LR_REFINE=0.003 |
+| 三阶段 SR shift | ANCHOR_SHIFT=0.10、ANCHOR_SHIFT_MID=0.05、ANCHOR_SHIFT_REFINE=0.05 | CONT_SHIFT=0.10、CONT_SHIFT_MID=0.05、CONT_SHIFT_REFINE=0.05 |
 
 例如 anchor 为 1–80、81–180、181–230 步三阶段；后续 V 为 1–50、51–120、121–160。
 independent 模式每个 V 都使用 anchor 设置。默认预算是起点，需结合能量、接受率、误差和序参量判断收敛。
 `SCHEDULE=constant` 则改用 `STEPS/SAMPLES/LEARNING_RATE`。
 
-SR 对压缩后的 Jacobian 求解；auto 在样本空间明显更小且未超过行数阈值时使用 Woodbury/minSR Cholesky，否则用参数空间 CG。
-两者都检查原 SR 方程的相对残差，Woodbury 数值失败时回退到检查残差的 CG。
+Python 参数分别为 `--anchor-shift/--anchor-shift-mid/--anchor-shift-refine` 和
+`--cont-shift/--cont-shift-mid/--cont-shift-refine`；未指定的阶段继承 `--sr-shift`，
+因此旧 Python 命令的阻尼不变。sh 中设置 `SR_SHIFT` 会覆盖所有未单独指定的阶段默认值。
+`history.csv` 同时记录本步请求的 `sr_shift_requested`、实际的 `sr_shift_effective`
+与额外相对正则项 `sr_relative_shift`；可以在续算时修改阶段 shift，既有历史不改写。
+改变阶段步数边界或学习率仍遵循原有续算兼容性检查。
+
+SR 对压缩后的 Jacobian 求解；auto 对较小样本池使用 Woodbury/minSR Cholesky。
+大样本池在实虚部堆叠行数小于参数数目、且样本力能重建完整梯度时，使用样本空间 CG。
+预条件器保留大范数导数列形成的低秩块及剩余行对角，处理强耦合的 Jastrow/backflow 方向。
+低秩只用于预条件，不截断 SR 矩阵、不丢弃梯度分量、不降低精度或样本数。
+最终仍检查原参数空间 `(S+shift I)x=g` 的残差；不合格时回退至旧 CG 与显式报告的额外阻尼。
+`SR_PRECONDITIONER=diagonal` 使用旧路径，便于在同一状态上对照。
 `SR_SOLVER=woodbury` 可强制使用；不建议对非常大的样本 Gram 矩阵盲目强制。
 采样、能量及 hopping 测量复用已有精确低秩缓存；最终能量和 hopping 序参量合并成一次通过。
 参数减少不代表全程耗时等比例下降，因为仍采样完整物理系统。
+
+默认 `LOG_LEVEL=compact`：每步一行百分比、能量及误差、每 site 能量、接受状态、实际 shift 与耗时；
+保留阶段切换与 damping 变化提示，完整数值诊断继续写入 `history.csv`。
+日志的 `E` 是本步新采样、用于更新的能量（更新前）；更新后同池重加权的估计保存为
+`E_correlated_after`，它不等于更新后独立测量的能量。最终评估仍使用独立采样。
+`LOG_LEVEL=verbose`（或 `--log-level verbose`）恢复采样、梯度、CG 和 line-search 详细输出。
+
+288 sites、8192 个训练样本的同状态对照中，旧 CG 用时 226.6 秒，并将 shift 从 0.05
+提高到 5、增加 0.01 相对对角项；新方法用时 117.8 秒，保持请求的 0.05、无额外 damping，
+原方程残差 9.99e-7，通过同样的 1e-6 要求。SR 部分约快 1.92 倍；整步分项合计约减少 14.5%。
+这不是对所有后续状态的保证，也不是能量收敛测试。
+硬件、分项计时和复测命令见[8192 样本精修基准](reference_results/sr_refine_288_8192/README.md)。
 
 ## 输出和面内 pseudospin CO
 

@@ -45,6 +45,7 @@ SCAN_MODE="${SCAN_MODE:-continuation}"
 # Moves per chain in one sweep; auto preserves the default Nf moves.
 SWEEP_SIZE="${SWEEP_SIZE:-auto}"
 PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"
+LOG_LEVEL="${LOG_LEVEL:-compact}"
 # Exact cached low-rank updates; full is the independent recomputation check.
 AMPLITUDE_KERNEL="${AMPLITUDE_KERNEL:-cached}"
 KERNEL_BACKEND="${KERNEL_BACKEND:-auto}"
@@ -73,6 +74,13 @@ ANCHOR_LR_REFINE="${ANCHOR_LR_REFINE:-0.005}"
 CONT_LR="${CONT_LR:-0.015}"
 CONT_LR_MID="${CONT_LR_MID:-0.0075}"
 CONT_LR_REFINE="${CONT_LR_REFINE:-0.003}"
+# SR_SHIFT overrides every omitted stage default, for legacy/custom scripts.
+ANCHOR_SHIFT="${ANCHOR_SHIFT:-${SR_SHIFT:-0.10}}"
+ANCHOR_SHIFT_MID="${ANCHOR_SHIFT_MID:-${SR_SHIFT:-0.05}}"
+ANCHOR_SHIFT_REFINE="${ANCHOR_SHIFT_REFINE:-${SR_SHIFT:-0.05}}"
+CONT_SHIFT="${CONT_SHIFT:-${SR_SHIFT:-0.10}}"
+CONT_SHIFT_MID="${CONT_SHIFT_MID:-${SR_SHIFT:-0.05}}"
+CONT_SHIFT_REFINE="${CONT_SHIFT_REFINE:-${SR_SHIFT:-0.05}}"
 if [[ "$SCHEDULE" != three-stage && "$SCHEDULE" != constant ]]; then
   echo "SCHEDULE must be three-stage or constant" >&2; exit 2
 fi
@@ -104,6 +112,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py
   --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS" --random-kind "$RANDOM_KIND"
   --random-amplitude "$RANDOM_AMPLITUDE" --seed-index "$INDEX"
   --sr-solver "$SR_SOLVER" --sr-dual-max-rows "${SR_DUAL_MAX_ROWS:-4096}"
+  --sr-preconditioner "${SR_PRECONDITIONER:-auto}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}"
   --sr-shift "${SR_SHIFT:-0.05}" --cg-tol "${CG_TOL:-1e-6}" --cg-maxiter "${CG_MAXITER:-100}"
   --max-step-norm "${MAX_STEP_NORM:-0.5}"
   --max-jacobian-mib "${MAX_JACOBIAN_MIB:-32768}"
@@ -119,6 +128,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py
   --pair-samples "${PAIR_SAMPLES:-128}" --pair-origins "${PAIR_ORIGINS:-4}"
   --chunk-size "${CHUNK_SIZE:-32}"
   --progress-interval "$PROGRESS_INTERVAL"
+  --log-level "$LOG_LEVEL"
   --rng-seed "${RNG_SEED:-2026}" --output "$OUT")
 if [[ "$SCHEDULE" == three-stage ]]; then
   CMD+=(--schedule three-stage
@@ -127,7 +137,9 @@ if [[ "$SCHEDULE" == three-stage ]]; then
     --train-samples-early "$TRAIN_SAMPLES_EARLY" --train-samples-late "$TRAIN_SAMPLES_LATE"
     --train-samples-refine "$TRAIN_SAMPLES_REFINE"
     --anchor-lr "$ANCHOR_LR" --anchor-lr-mid "$ANCHOR_LR_MID" --anchor-lr-refine "$ANCHOR_LR_REFINE"
-    --cont-lr "$CONT_LR" --cont-lr-mid "$CONT_LR_MID" --cont-lr-refine "$CONT_LR_REFINE")
+    --cont-lr "$CONT_LR" --cont-lr-mid "$CONT_LR_MID" --cont-lr-refine "$CONT_LR_REFINE"
+    --anchor-shift "$ANCHOR_SHIFT" --anchor-shift-mid "$ANCHOR_SHIFT_MID" --anchor-shift-refine "$ANCHOR_SHIFT_REFINE"
+    --cont-shift "$CONT_SHIFT" --cont-shift-mid "$CONT_SHIFT_MID" --cont-shift-refine "$CONT_SHIFT_REFINE")
 else
   CMD+=(--schedule constant --steps "${STEPS:-100}" --samples "${SAMPLES:-1024}"
     --learning-rate "${LEARNING_RATE:-0.05}")

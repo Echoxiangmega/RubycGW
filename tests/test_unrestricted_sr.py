@@ -7,7 +7,45 @@ import pytest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT'))
 from unrestricted_ansatz import (FullSpaceTrial,primitive_geometry,ExactProblem,
     energy_gradient,sr_direction,mc_evaluation)
-from unrestricted_sr import woodbury_direction
+from unrestricted_sr import woodbury_direction,sample_cg_direction
+
+
+def test_sample_block_preconditioner_preserves_requested_ridge_system():
+    rng = np.random.default_rng(127)
+    r = rng.normal(size=(160,240))*.03
+    # Stiff collective columns and a rare, high-derivative configuration.
+    r[:,:8] *= 1e4
+    r[7,8:] *= 30
+    f = rng.normal(size=len(r));g = r.T@f
+    expected = np.linalg.solve(r.T@r+.05*np.eye(r.shape[1]),g)
+    x,info = sample_cg_direction(r,g,f,.05,tol=1e-8,maxiter=100,rank=16)
+    np.testing.assert_allclose(x,expected,rtol=2e-5,atol=2e-6)
+    assert np.linalg.norm((r.T@r+.05*np.eye(r.shape[1]))@x-g)/np.linalg.norm(g)<1e-8
+    assert info['sr_regularization_retries']==0 and info['sr_shift_effective']==.05
+    assert info['sr_relative_shift']==0 and info['sr_cg_space']=='sample'
+    dispatched,meta = sr_direction(r,g,.05,1e-8,100,solver='cg',sample_force=f,
+        preconditioner='sample-lowrank',precondition_rank=16)
+    np.testing.assert_array_equal(dispatched,x)
+    assert meta['sr_cg_space']=='sample'
+
+
+def test_sample_cg_never_discards_an_arbitrary_gradient_component():
+    rng = np.random.default_rng(128)
+    r = rng.normal(size=(20,60));f = rng.normal(size=20)
+    g = r.T@f+rng.normal(size=60)*.01
+    with pytest.raises(ValueError,match='full SR gradient'):
+        sample_cg_direction(r,g,f,.1)
+    x,info = sr_direction(r,g,.1,1e-9,200,solver='cg',sample_force=f,
+        preconditioner='sample-lowrank')
+    np.testing.assert_allclose((r.T@r+.1*np.eye(60))@x,g,atol=1e-8)
+    assert info['sr_cg_space']=='parameter' and info['sr_sample_fallback']
+
+
+def test_sample_cg_rejects_an_inaccurate_original_system_solution():
+    rng = np.random.default_rng(129)
+    r = rng.normal(size=(80,130));f = rng.normal(size=80)
+    with pytest.raises(np.linalg.LinAlgError,match='parameter residual'):
+        sample_cg_direction(r,r.T@f,f,.05,tol=1e-12,maxiter=1,rank=1)
 
 
 @pytest.mark.parametrize('ansatz',['slater','pfaffian'])

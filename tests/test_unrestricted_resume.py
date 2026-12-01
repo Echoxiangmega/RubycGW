@@ -72,6 +72,10 @@ def test_resume_inherits_saved_settings_and_checks_changes(tmp_path):
     assert args['samples'] == 1024 and args['cg_maxiter'] == 400
     current = dict(saved,cg_maxiter=400,sr_shift=.1)
     check_resume_settings(saved,current)
+    legacy = {k:v for k,v in saved.items() if not k.startswith(('anchor_shift','cont_shift'))}
+    check_resume_settings(legacy,dict(current,anchor_shift=.1,anchor_shift_mid=.05,
+        anchor_shift_refine=.02,cont_shift=.08,cont_shift_mid=.04,cont_shift_refine=.02,
+        log_level='compact',sr_preconditioner='auto',sr_precondition_rank=64))
     with pytest.raises(ValueError,match='incompatible settings'):
         check_resume_settings(saved,dict(current,t1=-1.))
     check_resume_settings(saved,dict(current,sweep_size=None))

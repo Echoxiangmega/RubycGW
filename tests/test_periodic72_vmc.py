@@ -183,7 +183,8 @@ def test_real_cli_stages_extra_random_continuation_and_resume(tmp_path):
         '--cont-iter','3','--cont-switch1','1','--cont-switch2','2',
         '--train-samples-early','8','--train-samples-late','12','--train-samples-refine','16',
         '--eval-samples','8','--chains','2','--burn','0','--eval-burn','0','--thin','1',
-        '--sweep-size','1','--pair-samples','0','--chunk-size','8','--progress-interval','1']
+        '--sweep-size','1','--pair-samples','0','--chunk-size','8','--progress-interval','1',
+        '--log-level','verbose']
     env = dict(os.environ,OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1')
     result = subprocess.run(cmd,env=env,cwd=ROOT,capture_output=True,text=True,check=True)
     assert 'Woodbury' in result.stdout and '[########################] 100.0%' in result.stdout

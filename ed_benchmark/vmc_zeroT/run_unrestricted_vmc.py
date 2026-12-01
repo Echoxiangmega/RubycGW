@@ -272,6 +272,9 @@ def load_exact(g, nf, V, a):
 def worker(a):
     out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
     started = time.perf_counter()
+    verbose = a.get('log_level','compact') == 'verbose'
+    def detail_log(*args, **kwargs):
+        if verbose:print(*args, **kwargs)
     print(f'[worker] V={a["V"]:g} {a["seed"]}/{a["ansatz"]}/{a["optimizer"]}, '
           f'{a.get("point_role","anchor")} target={a["steps"]}; output={out}',flush=True)
     print('[init] constructing geometry, Jastrow and backflow channels',flush=True)
@@ -287,7 +290,7 @@ def worker(a):
             orbit_sign=trial.orbit_sign,cell_matrix=np.array([[2,2],[-2,4]]),
             physical_matrix=g.M,cell_repetitions=[a['L1'],a['L2']])
     def progress(label):
-        return Progress(label,a.get('progress_interval',30.),bar=a.get('geometry')=='periodic72')
+        return Progress(label,a.get('progress_interval',30.),bar=a.get('geometry')=='periodic72') if verbose else None
     resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
     if resuming and (out/'initial_params.npz').exists():
         with np.load(out/'initial_params.npz',allow_pickle=False) as z:
@@ -306,7 +309,7 @@ def worker(a):
             theta = trial.initialize(a['seed'],a['seed_amplitude'],a['jitter'],a['rng_seed'])
             if hasattr(trial,'seed_diagnostics'):
                 write_json(out/'seed_diagnostics.json',trial.seed_diagnostics)
-                print(f'[seed shell] {trial.seed_diagnostics}',flush=True)
+                detail_log(f'[seed shell] {trial.seed_diagnostics}',flush=True)
         np.savez(out/'initial_params.npz',theta=theta)
     init_hash = hashlib.sha256(theta.tobytes()).hexdigest()
     if a.get('warm_start_parameter_sha256') and init_hash != a['warm_start_parameter_sha256']:
@@ -354,12 +357,13 @@ def worker(a):
                 break
             phase = training_phase(a,step)
             label = f'V={a["V"]:g} {a["seed"]} step={step+1}/{a["steps"]}'
-            print(f'[step] {label}, {phase["stage"]}, samples={phase["train_samples"]}',flush=True)
+            detail_log(f'[step] {label}, {phase["stage"]}, samples={phase["train_samples"]}',flush=True)
             if phase['stage_bfgs_reset']:
                 bfgs.history.clear(); bfgs.steps = 0
                 bfgs.step_scale,bfgs.reject_streak = 1.,0
-                detail = '; reset K-BFGS history' if a['optimizer']=='bfgs' else '; rebuild sampled SR metric each step'
-                print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}{detail}',flush=True)
+            if step == start_step or phase['stage_bfgs_reset']:
+                print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, '
+                      f'lr={phase["learning_rate"]:g}, shift={phase["sr_shift"]:g}',flush=True)
             t0 = time.perf_counter()
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
@@ -374,7 +378,7 @@ def worker(a):
             fit_ev = subset_evaluation(ev,fit_mask,fit_chains) if validation_mask is not None else ev
             validation_ev = subset_evaluation(ev,validation_mask,validation_chains)
             if validation_ev is not None:
-                print(f'[pool] fit={len(fit_ev.occ)} ({fit_chains} chains), held-out={len(validation_ev.occ)} ({validation_chains} chains)',flush=True)
+                detail_log(f'[pool] fit={len(fit_ev.occ)} ({fit_chains} chains), held-out={len(validation_ev.occ)} ({validation_chains} chains)',flush=True)
             if ev.energy < best_score:
                 best_score,best_theta = ev.energy,theta.copy()
             t0 = time.perf_counter()
@@ -387,13 +391,20 @@ def worker(a):
             if a['optimizer']=='sr':
                 residual_force = ev.residual if ev.psi is not None else np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
                 sample_force = 2*np.r_[residual_force.real,residual_force.imag]
-                direction,info = sr_direction(jac,grad,a['sr_shift'],a['cg_tol'],a['cg_maxiter'],
+                direction,info = sr_direction(jac,grad,phase['sr_shift'],a['cg_tol'],a['cg_maxiter'],
                     solver=a.get('sr_solver','auto'),dual_max_rows=a.get('sr_dual_max_rows',2048),
-                    progress=progress('SR solve '+label),sample_force=sample_force)
+                    progress=progress('SR solve '+label),sample_force=sample_force,
+                    preconditioner=a.get('sr_preconditioner','auto'),
+                    precondition_rank=a.get('sr_precondition_rank',64))
                 del jac
-                if info['sr_regularization_retries']:
+                if info['sr_regularization_retries'] and (verbose or not history or
+                        history[-1].get('sr_shift_effective') != info['sr_shift_effective'] or
+                        history[-1].get('sr_relative_shift') != info['sr_relative_shift']):
                     print(f'[SR damping] step={step+1}, shift={info["sr_shift_effective"]:g}, '
                           f'diag_shift={info["sr_relative_shift"]:g}, residual={info["cg_relative_residual"]:.3g}',flush=True)
+                if info.get('sr_sample_fallback') and (verbose or not history or
+                        history[-1].get('sr_sample_fallback') != info['sr_sample_fallback']):
+                    print(f'[SR fallback] {info["sr_sample_fallback"]}',flush=True)
             else:
                 direction = bfgs.direction(grad)
             solve_seconds = time.perf_counter()-t0
@@ -431,7 +442,7 @@ def worker(a):
             for backtrack in range(a['max_backtracks']+1):
                 trials += 1
                 proposal = theta+delta
-                print(f'[line-search] {label}, trial={trials}/{a["max_backtracks"]+1}, step_norm={np.linalg.norm(delta):.4g}',flush=True)
+                detail_log(f'[line-search] {label}, trial={trials}/{a["max_backtracks"]+1}, step_norm={np.linalg.norm(delta):.4g}',flush=True)
                 try:
                     candidate = (exact.evaluate(trial,proposal,a['chunk_size']) if exact is not None
                         else mc_evaluation(trial,proposal,ev.occ,a['V'],a['chunk_size'],reference=ev,
@@ -445,8 +456,8 @@ def worker(a):
                         val_ok,val_info = validation_check(validation_ev,candidate_validation,validation_chains,
                             a['min_ess_fraction'],a.get('validation_sigma',0.))
                         info.update(val_info)
-                        print(f'[validation] dE={val_info["validation_energy_change"]:.6g} +/- {val_info["validation_change_error"]:.3g}, ESS={candidate_validation.ess:.1f}/{len(candidate_validation.occ)}, pass={val_ok}',flush=True)
-                    print(f'[line-search] E_fit={candidate_fit.energy:.9f}, ESS={candidate_fit.ess:.1f}/{len(fit_ev.occ)}, ESS_ok={ess_ok}',flush=True)
+                        detail_log(f'[validation] dE={val_info["validation_energy_change"]:.6g} +/- {val_info["validation_change_error"]:.3g}, ESS={candidate_validation.ess:.1f}/{len(candidate_validation.occ)}, pass={val_ok}',flush=True)
+                    detail_log(f'[line-search] E_fit={candidate_fit.energy:.9f}, ESS={candidate_fit.ess:.1f}/{len(fit_ev.occ)}, ESS_ok={ess_ok}',flush=True)
                     if ess_ok and (validation_ev is None or val_info['validation_ess_ok']):
                         if overlap_scale is None:overlap_scale = used_scale
                     if ess_ok and val_ok and candidate_fit.energy <= fit_ev.energy+1e-4*float(grad@delta):
@@ -454,7 +465,7 @@ def worker(a):
                         new_fit_ev = candidate_fit
                         break
                 except InsufficientESS as error:
-                    print(f'[line-search] ESS={error.ess:.1f}/{len(ev.occ)} below {error.minimum:g}; skip local energy and backtrack',flush=True)
+                    detail_log(f'[line-search] ESS={error.ess:.1f}/{len(ev.occ)} below {error.minimum:g}; skip local energy and backtrack',flush=True)
                 except (FloatingPointError,np.linalg.LinAlgError):
                     pass
                 if backtrack<a['max_backtracks']:
@@ -497,10 +508,12 @@ def worker(a):
                 row['elapsed_seconds'],None if cpu_before is None else cpu_before+time.process_time()-cpu_start,
                 baseline,max(previous_peak,memory.peak))
             write_csv(out/'history.csv',history)
+            sr_status = (f", shift={info['sr_shift_effective']:g}, rel={info['sr_relative_shift']:g}"
+                         if a['optimizer']=='sr' else '')
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
-                  f"{phase['stage']} samples={phase['train_samples']} lr={lr:g} "
-                  f"E={ev.energy:.9f} +/- {ev.error:.3g}, accept={accepted}, "
-                  f"t={row['elapsed_seconds']:.2f}s",flush=True)
+                  f"({100*(step+1)/a['steps']:.1f}%) {phase['stage']} "
+                  f"E={ev.energy:.9f} +/- {ev.error:.3g}, E/site={ev.energy/g.Ns:.9f}, "
+                  f"accept={accepted}{sr_status}, dt={row['step_seconds']:.1f}s",flush=True)
     invocation_seconds = time.perf_counter()-opt_start
     training_seconds = elapsed_before+invocation_seconds
     training_cpu_seconds = None if cpu_before is None else cpu_before+time.process_time()-cpu_start
@@ -551,6 +564,7 @@ def worker(a):
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
         phase_learning_rates=a.get('phase_learning_rates',[a['learning_rate']]),
+        phase_sr_shifts=a.get('phase_sr_shifts',[a['sr_shift']]),
         scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
         warm_start=a.get('warm_start'),warm_start_V=a.get('warm_start_V'),
         warm_start_parameter_sha256=a.get('warm_start_parameter_sha256'),
@@ -564,6 +578,7 @@ def worker(a):
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
         mc_force_estimator='complex_centered_covariance',sr_solver=a.get('sr_solver','auto'),
         sr_dual_max_rows=a.get('sr_dual_max_rows',2048),
+        sr_preconditioner=a.get('sr_preconditioner','auto'),sr_precondition_rank=a.get('sr_precondition_rank',64),
         wavefunction_radius=a.get('wavefunction_radius',.1),validation_fraction=a.get('validation_fraction',.25),
         validation_sigma=a.get('validation_sigma',0.),
         steps_completed=len(history),training_seconds=training_seconds,training_cpu_seconds=training_cpu_seconds,
@@ -689,10 +704,15 @@ def parser():
     p.add_argument('--sr-shift',type=float,default=.05)
     p.add_argument('--sr-solver',choices=['auto','cg','woodbury'],default='auto',help='auto: sample-space Woodbury for small MC pools and large P; parameter CG otherwise')
     p.add_argument('--sr-dual-max-rows',type=int,default=2048,help='Auto Woodbury limit on stacked real/imaginary sample rows (2 x samples)')
+    p.add_argument('--sr-preconditioner',choices=['auto','diagonal','sample-lowrank'],default='auto',
+        help='auto: preconditioned sample CG for large pools when applicable; diagonal: legacy parameter CG')
+    p.add_argument('--sr-precondition-rank',type=int,default=64,help='Column-block rank of the sample-CG preconditioner; SR matrix and tolerance stay exact')
     p.add_argument('--cg-tol',type=float,default=1e-6); p.add_argument('--cg-maxiter',type=int,default=100)
     p.add_argument('--max-jacobian-mib',type=float,default=4096)
     p.add_argument('--time-budget',type=float,help='Training wall-time limit per run; checked between complete steps')
     p.add_argument('--progress-interval',type=float,default=30.,help='Seconds between progress messages within sampling/energy/gradient; 0 disables periodic messages')
+    p.add_argument('--log-level',choices=['compact','verbose'],default='compact',
+        help='compact: one energy/error line per iteration, stage changes and warnings; verbose: include kernel/line-search progress')
     p.add_argument('--rng-seed',type=int,default=2026)
     p.add_argument('--output',type=Path,default=Path('results/unrestricted_2x2'))
     p.add_argument('--resume',action='store_true',help='Load saved settings, skip completed runs, and continue checkpoints')
@@ -751,10 +771,14 @@ def check_resume_settings(saved, settings):
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
     mutable.add('kernel_backend')
+    mutable.add('log_level')
+    mutable.update({'sr_preconditioner','sr_precondition_rank'})
+    mutable.update(k for k in SCHEDULE_DEFAULTS if '_shift' in k)
     if settings.get('geometry')=='periodic72':
         # Adding other branches does not change this branch's selected seed.
         mutable.update({'random_seeds','seed_candidates','seed_index'})
-    defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
+    defaults = dict(SCHEDULE_DEFAULTS,log_level='compact',sr_preconditioner='auto',sr_precondition_rank=64,
+                    geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
@@ -843,7 +867,7 @@ def main(result_name='comparison'):
         a[key] = None
     g,nf = geometry(a)
     a['bfgs_depth'] = min(a['L1'],a['L2']) if a['bfgs_depth'] is None else a['bfgs_depth']
-    for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs','sr_dual_max_rows'):
+    for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs','sr_dual_max_rows','sr_precondition_rank'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     validate_schedule(a)
