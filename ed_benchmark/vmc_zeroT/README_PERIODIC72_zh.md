@@ -197,3 +197,15 @@ python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/periodic
 默认 20 个额外 random 是起点，没有固定的充分次数。可比较 20→40 的新增独立分支是否持续找到更低且误差可分辨的能量，
 并在代表性 V 点加做 72-site 超胞 3x3（648 sites）及邻近粒子数检查。
 当前实现仅 PBC，尚未接入 twist averaging；不能只换 seed 就声称做过扭曲边界平均。
+
+## 288-site、1024 训练样本的实际单步计时
+
+同一初态、相同 RNG，3 BLAS 线程、16 chains、burn=16、thin=2、sweep-size=72，
+两版都启用低秩缓存和 Woodbury。无约束版第一/第二步为 69.2/120.8 秒，
+72-site 编码版为 66.6/114.0 秒，单步耗时仅减少约 4–6%。
+第二步已有非零 backflow；SR 求解从 3.21 秒降到 0.82 秒，但采样和局域能量仍占主导。
+这不是收敛速度或超算上的固定运行时间承诺。
+
+完整分项、内存、源码哈希和默认 random 壳层验证见
+[计时记录](reference_results/periodic72_sr_288_1024/README.md)。
+可运行 `benchmark_periodic72_steps.py --output results/my_sr_timing` 在本机复测。
