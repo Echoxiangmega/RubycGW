@@ -239,13 +239,13 @@ def make_trial(g, nf, a):
             raise ValueError('periodic72 currently supports --ansatz pfaffian')
         return Periodic72Trial(g,nf,a['L1'],a['L2'],a['backflow']=='bond',a['jastrow_shells'],
             star=star,amplitude_kernel=a.get('amplitude_kernel','cached'),random_kind=a.get('random_kind','mixed'),
-            random_amplitude=a.get('random_amplitude',.5))
+            random_amplitude=a.get('random_amplitude',.5),kernel_backend=a.get('kernel_backend','auto'))
     return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
-                          amplitude_kernel=a.get('amplitude_kernel','cached'))
+                          amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'))
 
 
 def source_hashes(a):
-    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
+    names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_compiled.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
         names.extend(['unrestricted_observables.py','pseudospin_co_observables.py'])
     if a.get('geometry') == 'ring3':
@@ -277,7 +277,7 @@ def worker(a):
     print('[init] constructing geometry, Jastrow and backflow channels',flush=True)
     g,nf = geometry(a)
     trial = make_trial(g,nf,a)
-    print(f'[init] trial ready: Ns={g.Ns}, Nf={nf}, parameters={trial.nparam}, elapsed={time.perf_counter()-started:.1f}s',flush=True)
+    print(f'[init] trial ready: Ns={g.Ns}, Nf={nf}, parameters={trial.nparam}, backend={trial.kernel_backend}, elapsed={time.perf_counter()-started:.1f}s',flush=True)
     if a.get('geometry')=='periodic72':
         print(f'[translation] {a["L1"]}x{a["L2"]} cells of 72 sites; '
               f'{trial.norb} independent complex F entries; all relative-cell separations retained; '
@@ -546,6 +546,7 @@ def worker(a):
                 progress=progress('final correlations'))
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         rng_seed=a['rng_seed'],
+        kernel_backend=trial.kernel_backend,kernel_backend_requested=a.get('kernel_backend','auto'),
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
@@ -659,6 +660,8 @@ def parser():
     p.add_argument('--backflow',choices=['none','bond'],default='bond')
     p.add_argument('--amplitude-kernel',choices=['cached','full'],default='cached',
                    help='cached: exact low-rank determinant/Pfaffian updates; full: recompute every target for verification')
+    p.add_argument('--kernel-backend',choices=['auto','numpy','numba'],default='auto',
+                   help='auto: strict complex128 compiled kernels if Numba is installed, otherwise NumPy')
     p.add_argument('--jastrow-shells',type=int,default=4)
     p.add_argument('--mode',choices=['mc','exact'],default='mc')
     p.add_argument('--ed',action='store_true',help='Solve ED and evaluate final states by exact fixed-N sum')
@@ -747,6 +750,7 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
+    mutable.add('kernel_backend')
     if settings.get('geometry')=='periodic72':
         # Adding other branches does not change this branch's selected seed.
         mutable.update({'random_seeds','seed_candidates','seed_index'})

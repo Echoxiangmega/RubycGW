@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]
+perf = ["numba>=0.59"]
 docs = [
   "sphinx>=7.2,<9",
   "pydata-sphinx-theme>=0.15,<0.17",

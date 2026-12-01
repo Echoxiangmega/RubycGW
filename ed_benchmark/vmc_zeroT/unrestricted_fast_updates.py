@@ -58,12 +58,16 @@ class RootCache:
         if self.projected is None:
             a = self.p.matrix_rows(self.occ[roots])
         else:
-            ids,coeff = self.p.sparse_rows(self.occ[roots])
-            rf = np.einsum('bip,bipj->bij',coeff,self.p.matrix[ids],optimize=True)
-            projected = -rf.swapaxes(1,2)  # F R.T = -(R F).T
-            a = np.einsum('bip,bipj->bij',coeff,
-                projected[np.arange(len(roots))[:,None,None],ids],optimize=True)
-            a = .5*(a-a.swapaxes(1,2))
+            if self.p.trial.kernel_backend=='numba':
+                from unrestricted_compiled import kernels
+                projected,a = kernels()[4](self.p.matrix,self.p.trial.btargets,self.p.bweights,self.p.nu,self.occ[roots])
+            else:
+                ids,coeff = self.p.sparse_rows(self.occ[roots])
+                rf = np.einsum('bip,bipj->bij',coeff,self.p.matrix[ids],optimize=True)
+                projected = -rf.swapaxes(1,2)  # F R.T = -(R F).T
+                a = np.einsum('bip,bipj->bij',coeff,
+                    projected[np.arange(len(roots))[:,None,None],ids],optimize=True)
+                a = .5*(a-a.swapaxes(1,2))
             self.projected[roots] = projected
             self.column_order[roots] = np.arange(self.occ.shape[1])
             self.filled[roots] = False
@@ -131,67 +135,75 @@ class RootCache:
         roots,src,dst = (np.asarray(x,int) for x in (roots,src,dst))
         occ = self.occ[roots]
         if not len(roots):raise ValueError('Empty hop proposal batch')
-        source = occ == src[:,None]
-        if not np.all(source.sum(axis=1)==1) or np.any(occ == dst[:,None]):
-            raise ValueError('A hop must remove an occupied site and add an empty site')
-        target = occ.copy()
-        target[np.arange(len(roots)),np.argmax(source,axis=1)] = dst
-        changed = source.copy()
-        if self.p.has_backflow:
-            changed |= ((self.p.bmatrix[occ,src[:,None]] != 0)
-                        | (self.p.bmatrix[occ,dst[:,None]] != 0))
-        counts = changed.sum(axis=1)
-        rank = int(counts.max())
-        select = np.zeros((len(roots),rank),int)
-        valid = np.arange(rank)[None,:] < counts[:,None]
-        for b in range(len(roots)):
-            select[b,:counts[b]] = np.flatnonzero(changed[b])
-        support,coefficients = None,None
-        if self.projected is None:
-            delta = self.p.matrix_rows(target,select)-self.a[roots[:,None],select]
-            delta *= valid[:,:,None]
+        if self.projected is not None and self.p.trial.kernel_backend=='numba':
+            from unrestricted_compiled import kernels
+            target,select,valid,delta,support,coefficients,small,inv_u,ratio = kernels()[1](
+                self.p.matrix,self.p.bmatrix,self.p.trial.btargets,self.p.bweights,self.p.nu,
+                self.occ,self.inv,self.projected,self.column_order,self.filled,
+                roots,src,dst,need_update)
+            if not need_update:inv_u = None
         else:
-            delta,support,coefficients = self._projected_delta(roots,src,dst,occ,source,select,valid)
-        if self.pf:
-            # Delta A = E D - D.T E.T. On the selected-selected block D
-            # must contain half the skew change, to avoid double counting.
-            block = delta[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]].copy()
-            b,i,j = np.nonzero(valid[:,:,None] & valid[:,None,:])
-            delta[b,i,select[b,j]] = .25*(block[b,i,j]-block[b,j,i])
-        inverse = self.inv[roots]
-        inv_u = None
-        if rank == 1:
-            column = inverse[np.arange(len(roots))[:,None],np.arange(occ.shape[1])[None,:],select[:,0,None]]
-            base_ratio = 1+np.einsum('bi,bi->b',delta[:,0,:],column)
-            if self.pf:
-                small = np.zeros((len(roots),2,2),complex)
-                small[:,0,1] = -base_ratio;small[:,1,0] = base_ratio
+            source = occ == src[:,None]
+            if not np.all(source.sum(axis=1)==1) or np.any(occ == dst[:,None]):
+                raise ValueError('A hop must remove an occupied site and add an empty site')
+            target = occ.copy()
+            target[np.arange(len(roots)),np.argmax(source,axis=1)] = dst
+            changed = source.copy()
+            if self.p.has_backflow:
+                changed |= ((self.p.bmatrix[occ,src[:,None]] != 0)
+                            | (self.p.bmatrix[occ,dst[:,None]] != 0))
+            counts = changed.sum(axis=1)
+            rank = int(counts.max())
+            select = np.zeros((len(roots),rank),int)
+            valid = np.arange(rank)[None,:] < counts[:,None]
+            for b in range(len(roots)):
+                select[b,:counts[b]] = np.flatnonzero(changed[b])
+            support,coefficients = None,None
+            if self.projected is None:
+                delta = self.p.matrix_rows(target,select)-self.a[roots[:,None],select]
+                delta *= valid[:,:,None]
             else:
-                small = base_ratio[:,None,None].copy()
-            ratio = base_ratio.copy()
-        elif self.pf:
-            # E consists of selected coordinate columns. Gather A^-1 E
-            # directly, and reuse D A^-1 instead of multiplying dense E/U.
-            dinv = delta@inverse
-            col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
-            cross = dinv[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]]*valid[:,None,:]+np.eye(rank)
-            selected_inv = inverse[np.arange(len(roots))[:,None,None],select[:,:,None],select[:,None,:]]
-            selected_inv = selected_inv*valid[:,:,None]*valid[:,None,:]
-            small = np.empty((len(roots),2*rank,2*rank),complex)
-            small[:,:rank,:rank] = selected_inv
-            small[:,rank:,:rank] = cross
-            small[:,:rank,rank:] = -cross.swapaxes(1,2)
-            small[:,rank:,rank:] = dinv@delta.swapaxes(1,2)
-            small = .5*(small-small.swapaxes(1,2))
-            denominator = (-1.)**(rank*(rank+1)//2)
-            ratio = denominator*np.exp(self.logpf(small))
-            if need_update:inv_u = np.concatenate([col,-dinv.swapaxes(1,2)],axis=2)
-        else:
-            col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
-            small = np.eye(rank)+delta@col
-            if need_update:inv_u = col
-            sign,logabs = np.linalg.slogdet(small)
-            ratio = sign*np.exp(logabs)
+                delta,support,coefficients = self._projected_delta(roots,src,dst,occ,source,select,valid)
+            if self.pf:
+                # Delta A = E D - D.T E.T. On the selected-selected block D
+                # must contain half the skew change, to avoid double counting.
+                block = delta[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]].copy()
+                b,i,j = np.nonzero(valid[:,:,None] & valid[:,None,:])
+                delta[b,i,select[b,j]] = .25*(block[b,i,j]-block[b,j,i])
+            inverse = self.inv[roots]
+            inv_u = None
+            if rank == 1:
+                column = inverse[np.arange(len(roots))[:,None],np.arange(occ.shape[1])[None,:],select[:,0,None]]
+                base_ratio = 1+np.einsum('bi,bi->b',delta[:,0,:],column)
+                if self.pf:
+                    small = np.zeros((len(roots),2,2),complex)
+                    small[:,0,1] = -base_ratio;small[:,1,0] = base_ratio
+                else:
+                    small = base_ratio[:,None,None].copy()
+                ratio = base_ratio.copy()
+            elif self.pf:
+                # E consists of selected coordinate columns. Gather A^-1 E
+                # directly, and reuse D A^-1 instead of multiplying dense E/U.
+                dinv = delta@inverse
+                col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
+                cross = dinv[np.arange(len(roots))[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]]*valid[:,None,:]+np.eye(rank)
+                selected_inv = inverse[np.arange(len(roots))[:,None,None],select[:,:,None],select[:,None,:]]
+                selected_inv = selected_inv*valid[:,:,None]*valid[:,None,:]
+                small = np.empty((len(roots),2*rank,2*rank),complex)
+                small[:,:rank,:rank] = selected_inv
+                small[:,rank:,:rank] = cross
+                small[:,:rank,rank:] = -cross.swapaxes(1,2)
+                small[:,rank:,rank:] = dinv@delta.swapaxes(1,2)
+                small = .5*(small-small.swapaxes(1,2))
+                denominator = (-1.)**(rank*(rank+1)//2)
+                ratio = denominator*np.exp(self.logpf(small))
+                if need_update:inv_u = np.concatenate([col,-dinv.swapaxes(1,2)],axis=2)
+            else:
+                col = inverse[np.arange(len(roots))[:,None,None],np.arange(occ.shape[1])[None,:,None],select[:,None,:]]*valid[:,None,:]
+                small = np.eye(rank)+delta@col
+                if need_update:inv_u = col
+                sign,logabs = np.linalg.slogdet(small)
+                ratio = sign*np.exp(logabs)
         jdelta = self.p.hop_jastrow_delta(occ,src,dst)
         ratio *= np.exp(jdelta)
         safe = self.safe[roots] & np.isfinite(ratio)
@@ -226,42 +238,49 @@ class RootCache:
         ids,roots,order = ids[usable],roots[usable],order[usable]
         if len(ids):
             try:
-                inverse = self.inv[roots]
-                select,d = update.select[ids],update.d[ids]
-                nf = inverse.shape[1]
-                b = np.arange(len(ids))
-                new_a = self.a[roots].copy()
-                br,slot = np.nonzero(update.valid[ids])
-                new_a[br,select[br,slot],:] += d[br,slot]
-                if self.pf:
-                    if select.shape[1]==1:
-                        left = inverse[b,:,select[:,0]]
-                        right = (inverse@d[:,0,:,None])[:,:,0]
-                        base = update.small[ids,1,0]
-                        new_inv = inverse+(left[:,:,None]*right[:,None,:]-right[:,:,None]*left[:,None,:])/base[:,None,None]
-                    else:
-                        inv_u = update.inv_u[ids]
-                        new_inv = inverse+inv_u@np.linalg.solve(update.small[ids],inv_u.swapaxes(1,2))
-                    new_a[br,:,select[br,slot]] -= d[br,slot]
-                    new_a = .5*(new_a-new_a.swapaxes(1,2))
-                    self.a[roots] = new_a[b[:,None,None],order[:,:,None],order[:,None,:]]
-                    self.inv[roots] = new_inv[b[:,None,None],order[:,:,None],order[:,None,:]]
-                    self.inv[roots] = .5*(self.inv[roots]-self.inv[roots].swapaxes(1,2))
-                    if self.projected is not None:
-                        support,c = update.support[ids],update.coefficients[ids]
-                        df = self.p.matrix[np.arange(self.p.trial.g.Ns)[None,:,None],support[:,None,:]]@c.swapaxes(1,2)
-                        columns = self.column_order[roots[:,None],select]
-                        self.projected[roots[br],:,columns[br,slot]] += df[br,:,slot]
-                        self.column_order[roots] = np.take_along_axis(self.column_order[roots],order,axis=1)
+                nf = self.occ.shape[1]
+                if self.projected is not None and self.p.trial.kernel_backend=='numba':
+                    from unrestricted_compiled import kernels
+                    kernels()[2](self.a,self.inv,self.projected,self.column_order,self.p.matrix,
+                        roots,ids,order,update.select,update.valid,update.d,update.inv_u,
+                        update.small,update.support,update.coefficients)
                 else:
-                    if select.shape[1]==1:
-                        column = inverse[b,:,select[:,0]]
-                        right = (d[:,0,None,:]@inverse)[:,0,:]
-                        new_inv = inverse-column[:,:,None]*right[:,None,:]/update.small[ids,0,0,None,None]
+                    inverse = self.inv[roots]
+                    select,d = update.select[ids],update.d[ids]
+                    nf = inverse.shape[1]
+                    b = np.arange(len(ids))
+                    new_a = self.a[roots].copy()
+                    br,slot = np.nonzero(update.valid[ids])
+                    new_a[br,select[br,slot],:] += d[br,slot]
+                    if self.pf:
+                        if select.shape[1]==1:
+                            left = inverse[b,:,select[:,0]]
+                            right = (inverse@d[:,0,:,None])[:,:,0]
+                            base = update.small[ids,1,0]
+                            new_inv = inverse+(left[:,:,None]*right[:,None,:]-right[:,:,None]*left[:,None,:])/base[:,None,None]
+                        else:
+                            inv_u = update.inv_u[ids]
+                            new_inv = inverse+inv_u@np.linalg.solve(update.small[ids],inv_u.swapaxes(1,2))
+                        new_a[br,:,select[br,slot]] -= d[br,slot]
+                        new_a = .5*(new_a-new_a.swapaxes(1,2))
+                        self.a[roots] = new_a[b[:,None,None],order[:,:,None],order[:,None,:]]
+                        self.inv[roots] = new_inv[b[:,None,None],order[:,:,None],order[:,None,:]]
+                        self.inv[roots] = .5*(self.inv[roots]-self.inv[roots].swapaxes(1,2))
+                        if self.projected is not None:
+                            support,c = update.support[ids],update.coefficients[ids]
+                            df = self.p.matrix[np.arange(self.p.trial.g.Ns)[None,:,None],support[:,None,:]]@c.swapaxes(1,2)
+                            columns = self.column_order[roots[:,None],select]
+                            self.projected[roots[br],:,columns[br,slot]] += df[br,:,slot]
+                            self.column_order[roots] = np.take_along_axis(self.column_order[roots],order,axis=1)
                     else:
-                        new_inv = inverse-update.inv_u[ids]@np.linalg.solve(update.small[ids],d@inverse)
-                    self.a[roots] = np.take_along_axis(new_a,order[:,:,None],axis=1)
-                    self.inv[roots] = np.take_along_axis(new_inv,order[:,None,:],axis=2)
+                        if select.shape[1]==1:
+                            column = inverse[b,:,select[:,0]]
+                            right = (d[:,0,None,:]@inverse)[:,0,:]
+                            new_inv = inverse-column[:,:,None]*right[:,None,:]/update.small[ids,0,0,None,None]
+                        else:
+                            new_inv = inverse-update.inv_u[ids]@np.linalg.solve(update.small[ids],d@inverse)
+                        self.a[roots] = np.take_along_axis(new_a,order[:,:,None],axis=1)
+                        self.inv[roots] = np.take_along_axis(new_inv,order[:,None,:],axis=2)
                 ai,ii = self.a[roots],self.inv[roots]
                 condition = abs(ai).sum(axis=2).max(axis=1)*abs(ii).sum(axis=2).max(axis=1)
                 good = np.all(np.isfinite(ii),axis=(1,2)) & (condition<1e10)

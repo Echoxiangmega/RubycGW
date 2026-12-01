@@ -25,6 +25,7 @@ def main():
         p.add_argument('--'+key,type=int,default=value)
     p.add_argument('--V',type=float,default=3.5)
     p.add_argument('--seed',default='lc_same')
+    p.add_argument('--kernel-backend',choices=['auto','numpy','numba'],default='auto')
     p.add_argument('--variants',nargs='+',choices=['unrestricted','periodic72'],default=['unrestricted','periodic72'])
     p.add_argument('--initial-backflow',type=float,default=0.,help='Common complex backflow RMS, for matched nonzero-state timing')
     p.add_argument('--learning-rate',type=float,default=.03)
@@ -47,6 +48,7 @@ def main():
         eval_burn=1,thin=a.thin,sweep_size=a.sweep_size,chunk_size=a.chunk_size,
         learning_rate=a.learning_rate,bfgs_depth=15,sr_solver='auto',sr_dual_max_rows=4096,
         max_jacobian_mib=4096,backflow='bond',amplitude_kernel='cached',
+        kernel_backend=a.kernel_backend,
         measure_orders=False,pair_samples=0,seed=a.seed,V=a.V,reference=None,resume=False,
         output=str(out),worker_config=None,scan_mode='independent',direction='up',
         point_role='matched_benchmark_start')
@@ -86,8 +88,13 @@ def main():
         summary=json.loads((run/'summary.json').read_text())
         for row in csv.DictReader((run/'history.csv').open()):
             records.append(dict(variant=name,step=int(row['step'])+1,parameters=trial.nparam,
+                kernel_backend=summary.get('kernel_backend','numpy'),
                 seconds={k:float(row[k]) for k in ['step_seconds','sampling_local_seconds','gradient_seconds','direction_seconds','line_search_seconds']},
                 sr_solver_used=row.get('sr_solver_used'),accepted=row['accepted']=='True',
+                sr_regularization_retries=int(row.get('sr_regularization_retries') or 0),
+                sr_shift_effective=float(row.get('sr_shift_effective') or 0.),
+                sr_relative_shift=float(row.get('sr_relative_shift') or 0.),
+                sr_relative_residual=float(row.get('cg_relative_residual') or 0.),
                 line_search_trials=int(row['line_search_trials']),E=float(row['E']),
                 jacobian_mib=float(row['jacobian_bytes'])/2**20,
                 training_peak_rss_mib=summary['training_peak_rss_mib'],source_sha256=summary['source_sha256']))

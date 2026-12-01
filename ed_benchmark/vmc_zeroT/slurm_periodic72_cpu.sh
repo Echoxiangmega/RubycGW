@@ -47,6 +47,7 @@ SWEEP_SIZE="${SWEEP_SIZE:-auto}"
 PROGRESS_INTERVAL="${PROGRESS_INTERVAL:-30}"
 # Exact cached low-rank updates; full is the independent recomputation check.
 AMPLITUDE_KERNEL="${AMPLITUDE_KERNEL:-cached}"
+KERNEL_BACKEND="${KERNEL_BACKEND:-auto}"
 OPTIMIZER="${OPTIMIZER:-sr}"
 SR_SOLVER="${SR_SOLVER:-auto}"
 # Optional BFGS controls; SR also checks importance-weight ESS during line-search.
@@ -109,6 +110,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --backflow "${BACKFLOW:-bond}" --bfgs-depth "${BFGS_DEPTH:-10}"
   --amplitude-kernel "$AMPLITUDE_KERNEL"
+  --kernel-backend "$KERNEL_BACKEND"
   --wavefunction-radius "$WAVEFUNCTION_RADIUS" --validation-fraction "$VALIDATION_FRACTION"
   --validation-sigma "$VALIDATION_SIGMA" --max-backtracks "$MAX_BACKTRACKS"
   --min-ess-fraction "$MIN_ESS_FRACTION"

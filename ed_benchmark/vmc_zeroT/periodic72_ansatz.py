@@ -41,8 +41,8 @@ def branch_rng_seed(base, name):
 
 class Periodic72Trial(FullSpaceTrial):
     def __init__(self, g, nf, l1, l2, backflow=True, shells=4, star=None,
-                 amplitude_kernel='cached', random_kind='mixed', random_amplitude=.5):
-        super().__init__(g,nf,'pfaffian',backflow,shells,star,amplitude_kernel)
+                 amplitude_kernel='cached', random_kind='mixed', random_amplitude=.5,kernel_backend='auto'):
+        super().__init__(g,nf,'pfaffian',backflow,shells,star,amplitude_kernel,kernel_backend)
         if min(l1,l2)<1 or g.Ns != 72*l1*l2:
             raise ValueError('Periodic72Trial requires Ns=72*L1*L2, L1,L2 >= 1')
         self.l1,self.l2,self.random_kind = l1,l2,random_kind
@@ -67,6 +67,8 @@ class Periodic72Trial(FullSpaceTrial):
         self.expand = csr_matrix((self.orbit_sign[valid],(np.flatnonzero(valid),inverse)),
                                  shape=(len(i),self.norb))
         self.orbit_counts = np.bincount(inverse,minlength=self.norb)
+        self.signed_orbit = np.zeros((g.Ns,g.Ns),np.int64)
+        self.signed_orbit[i[valid],j[valid]] = (inverse+1)*self.orbit_sign[valid].astype(np.int64)
         expected = (l1*l2*72**2-np.gcd(l1,2)*np.gcd(l2,2)*72)//2
         if self.norb != expected:
             raise RuntimeError('Incorrect antisymmetric translation orbit count')
@@ -97,8 +99,12 @@ class Periodic72Trial(FullSpaceTrial):
 
     def _chain_derivative(self,c,r,dn,matrix,features,base_factor):
         # Sum derivatives over tied F entries BEFORE storing the sample Jacobian.
-        full = (r.swapaxes(1,2)@c@r)[:,self.upper[0],self.upper[1]]
-        z = (self.expand.T@full.T).T
+        if self.kernel_backend=='numba':
+            from unrestricted_compiled import kernels
+            z = kernels()[5](c,r,self._current_occ,self.btargets,self.bvalid,self.signed_orbit,self.norb)
+        else:
+            full = (r.swapaxes(1,2)@c@r)[:,self.upper[0],self.upper[1]]
+            z = (self.expand.T@full.T).T
         eta = np.empty((len(r),self.nb),complex)
         for k,b in enumerate(self.bmats):
             dr = b[self._current_occ]*dn[:,None,:]

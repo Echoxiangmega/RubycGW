@@ -72,7 +72,7 @@ def logpf_batch(matrix):
 
 class FullSpaceTrial:
     def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None,
-                 amplitude_kernel='cached'):
+                 amplitude_kernel='cached',kernel_backend='auto'):
         if ansatz not in ('slater', 'pfaffian'):
             raise ValueError(ansatz)
         if ansatz == 'pfaffian' and nf % 2:
@@ -81,6 +81,10 @@ class FullSpaceTrial:
         if amplitude_kernel not in ('cached','full'):
             raise ValueError(amplitude_kernel)
         self.amplitude_kernel = amplitude_kernel
+        from unrestricted_compiled import resolve_backend,kernels
+        self.requested_kernel_backend = kernel_backend
+        self.kernel_backend = resolve_backend(kernel_backend)
+        self.pfaffian_log = kernels()[0] if self.kernel_backend=='numba' else logpf_batch
         self.star = ruby_star_formfactor(g) if star is None else np.asarray(star, float)
         self.jlabels, _, self.jmats, _ = jastrow_channels(g, 'bond_aware', shells)
         self.blabels, bf, _ = bond_backflow_channels(g)
@@ -197,7 +201,7 @@ class FullSpaceTrial:
             sign, ab = np.linalg.slogdet(a)
             logs = ab+1j*np.angle(sign)
         else:
-            logs = logpf_batch(a)
+            logs = self.pfaffian_log(a)
         return logs+features@v, a, r, dn, features, matrix
 
     def logpsi(self, occ, theta):
@@ -264,7 +268,7 @@ class FullSpaceTrial:
             for i in range(n):
                 for j in range(i+1,n):
                     ids = [k for k in range(n) if k not in (i,j)]
-                    val = np.exp(logpf_batch(a[np.ix_(ids,ids)][None])[0])
+                    val = np.exp(self.pfaffian_log(a[np.ix_(ids,ids)][None])[0])
                     c[i,j] = (-1)**(i+j+1)*val
                     c[j,i] = -c[i,j]
         return c
@@ -354,6 +358,9 @@ class PreparedTrial:
             rows = occ if selected is None else occ[np.arange(len(occ))[:,None],selected]
             if self.trial.ansatz == 'slater':return self.matrix[rows]
             return self.matrix[rows[:,:,None],occ[:,None,:]]
+        if selected is None and self.trial.ansatz=='pfaffian' and self.trial.kernel_backend=='numba':
+            from unrestricted_compiled import kernels
+            return kernels()[3](self.matrix,self.trial.btargets,self.bweights,self.nu,occ)
         ids,coeff = self.sparse_rows(occ)
         if selected is None:
             ri,rc = ids,coeff
@@ -375,7 +382,7 @@ class PreparedTrial:
         if self.trial.ansatz == 'slater':
             sign,ab = np.linalg.slogdet(a)
             return ab+1j*np.angle(sign)
-        return logpf_batch(a)
+        return self.trial.pfaffian_log(a)
 
     def jastrow(self,occ):
         if not self.has_jastrow:return np.zeros(len(occ))
@@ -404,7 +411,7 @@ class PreparedTrial:
 
     def root_cache(self,occ):
         from unrestricted_fast_updates import RootCache
-        return RootCache(self,occ,logpf_batch)
+        return RootCache(self,occ,self.trial.pfaffian_log)
 
 
 class Metropolis:

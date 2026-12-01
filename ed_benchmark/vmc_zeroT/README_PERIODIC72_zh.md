@@ -2,6 +2,7 @@
 
 入口：`run_periodic72_vscan.py`；提交脚本：`slurm_periodic72_cpu.sh`。
 仅依赖 NumPy、SciPy、Matplotlib，与已有 unrestricted 代码共用采样、低秩更新、SR、断点和测量内核。
+可选安装 Numba 启用严格双精度编译内核，进一步提速；未安装仍使用 NumPy。
 
 ## 几何和参数
 
@@ -113,6 +114,7 @@ sbatch --array=0-43 --export=ALL,RANDOM_SEEDS=32,DIRECTION=down \
 | EVAL_SAMPLES | 8192 | 最终独立测量样本数，可改 16384 |
 | PAIR_SAMPLES / PAIR_ORIGINS | 128 / 4 | 配对测量单独预算 |
 | BACKFLOW / AMPLITUDE_KERNEL | bond / cached | backflow 与缓存低秩更新 |
+| KERNEL_BACKEND | auto | 有 Numba 时编译加速；numpy 为参考实现，numba 强制编译版 |
 | PROGRESS_INTERVAL | 30 | 采样、能量、梯度、SR 进度条间隔（秒） |
 
 `PRESET_SEEDS` 可改预设列表，列表长度变化后也应修改 array 范围。
@@ -208,7 +210,7 @@ python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/periodic
 随后优化了 backflow 下的采样/局域能量公共内核：缓存 `F R.T` 并精确计算稀疏 `dR` 引起的变化；
 接受跳跃后只更新必要列，避免大矩阵重排；纯 Metropolis 概率使用行列式绝对值计算幅度，
 复数跃迁比和相位仍直接计算 Pfaffian。没有截断 backflow 或减少训练样本、burn、thin。
-当前同配置第一/第二步为 **47.3/75.7 秒**。其中第二步采样加当前局域能量从 **83.4 降到 55.2 秒**，
+纯 NumPy 缓存版同配置第一/第二步为 **47.3/75.7 秒**。其中第二步采样加当前局域能量从 **83.4 降到 55.2 秒**，
 line-search 从 23.5 降到 13.5 秒，整步约快 1.51 倍。
 默认 `AMPLITUDE_KERNEL=cached` 自动启用，已有 checkpoint 可按原命令续算。
 这些单次计时不是收敛速度或超算上的固定运行时间承诺。
@@ -217,3 +219,31 @@ line-search 从 23.5 降到 13.5 秒，整步约快 1.51 倍。
 [平移编码计时](reference_results/periodic72_sr_288_1024/README.md)；最新公共内核优化见
 [backflow 缓存计时和精度核对](reference_results/backflow_projection_288_1024/README.md)。
 可运行 `benchmark_periodic72_steps.py --variants periodic72 --output results/my_sr_timing` 在本机复测。
+
+## 可选编译内核：约 34 秒/步
+
+在实际运行作业的 Python/conda 环境中安装一次：
+
+```bash
+python -m pip install 'numba>=0.59'
+```
+
+保持 `AMPLITUDE_KERNEL=cached`，默认 `KERNEL_BACKEND=auto` 会自动启用；
+也可在 sh 中设 `KERNEL_BACKEND=numba`，缺少依赖时直接报错，避免误以为启用了加速。
+`KERNEL_BACKEND=numpy` 可切回参考路径；backend 可在续算时切换。
+
+同样 288 sites、1024 训练样本、3 BLAS 线程和非零 backflow，编译版第二步 **34.7 秒**，
+后续两步为 **34.3、33.5 秒**；相比 NumPy 缓存版 75.7 秒约快 **2.2 倍**。
+第二步采样加当前局域能量为 **23.3 秒**，line-search 为 **4.4 秒**。
+样本数、burn、thin、backflow 范围、复数精度和求解容差均未改变；关闭 fastmath，RNG 仍在 Python 中。
+第一次使用可能编译内核，后续进程使用磁盘缓存；日志 `[init]` 会显示实际 backend。
+
+当前 20463 个参数、1024 个复样本下，未正则化的 SR 矩阵本来就秩亏，默认 `SR_SHIFT=0.05` 要保留。
+这 4 步均没有额外 damping，原方程相对残差约 2e-15；这不能保证长扫描以后也不触发。
+病态导数或求解失败时，原有 Woodbury→CG→额外阻尼的保护仍在，且不放宽残差容差。
+`[SR damping]` 表示实际正则化强于请求值，可在 `history.csv` 查看 `sr_shift_effective`、
+`sr_relative_shift`、`sr_regularization_retries` 和 `cg_relative_residual`。
+额外 damping 改变优化方向和收敛速度，不改变固定波函数的能量/关联量求值公式；频繁触发时需要检查收敛，不能直接视为正常收敛。
+所有尝试仍失败会保留 checkpoint 并停止，不使用未达到容差的方向继续更新。
+
+完整精度回放和分项数据见[编译内核计时记录](reference_results/compiled_pfaffian_288_1024/README.md)。
