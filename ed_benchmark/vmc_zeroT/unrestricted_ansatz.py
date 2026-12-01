@@ -392,6 +392,16 @@ class PreparedTrial:
         occ = np.asarray(occ,int).reshape(-1,self.trial.nf)
         return self.matrix_logs(self.matrix_rows(occ))+self.jastrow(occ)
 
+    def logabspsi(self,occ):
+        """Probability-only path: log|Pf(A)| = log|det(A)|/2 exactly.
+
+        Never reconstruct a complex Pfaffian/sign from a determinant. The
+        hopping amplitudes and accepted-state phase caches still use Pf(A).
+        """
+        occ = np.asarray(occ,int).reshape(-1,self.trial.nf)
+        _,logabs = np.linalg.slogdet(self.matrix_rows(occ))
+        return logabs*(.5 if self.trial.ansatz=='pfaffian' else 1.)+self.jastrow(occ)
+
     def root_cache(self,occ):
         from unrestricted_fast_updates import RootCache
         return RootCache(self,occ,logpf_batch)
@@ -417,13 +427,15 @@ class Metropolis:
         frames = (samples+chains-1)//chains
         prepared = self.trial.prepare(theta)
         cache = prepared.root_cache(self.occ) if self.trial.amplitude_kernel == 'cached' else None
-        logp = prepared.logpsi(self.occ).real if cache is None else cache.logs.real.copy()
+        logp = prepared.logabspsi(self.occ) if cache is None else cache.logs.real.copy()
         total = (burn+frames*thin)*self.sweep_size
         if progress: progress(0,total,f'{chains} chains, {samples} retained samples, burn={burn}, thin={thin}, sweep-size={self.sweep_size}, kernel={self.trial.amplitude_kernel}')
         saved, accepted, attempted = [], 0, 0
         for sweep in range(burn+frames*thin):
             for _ in range(self.sweep_size):
                 proposal = self.occ.copy()
+                occupied = np.zeros((chains,self.trial.g.Ns),bool)
+                occupied[np.arange(chains)[:,None],self.occ] = True
                 global_move = np.zeros(chains,bool)
                 src,dst = np.empty(chains,int),np.empty(chains,int)
                 # A symmetric mixture of single hops and uniform whole-state
@@ -433,13 +445,15 @@ class Metropolis:
                         global_move[b] = True
                         proposal[b] = np.sort(self.rng.choice(self.trial.g.Ns,self.trial.nf,replace=False))
                     else:
-                        empty = np.setdiff1d(np.arange(self.trial.g.Ns),proposal[b],assume_unique=True)
+                        # Same sorted empty-site list and RNG calls as before,
+                        # without repeatedly running set membership per chain.
+                        empty = np.flatnonzero(~occupied[b])
                         slot = self.rng.integers(self.trial.nf)
                         src[b],dst[b] = proposal[b,slot],self.rng.choice(empty)
                         proposal[b,slot] = dst[b]
                         proposal[b].sort()
                 if cache is None:
-                    lp = prepared.logpsi(proposal).real
+                    lp = prepared.logabspsi(proposal)
                     delta_logp = lp-logp
                 else:
                     local = np.flatnonzero(~global_move)
@@ -450,7 +464,7 @@ class Metropolis:
                             delta_logp[local] = np.log(abs(update.ratio))
                     global_ids = np.flatnonzero(global_move)
                     if len(global_ids):
-                        delta_logp[global_ids] = prepared.logpsi(proposal[global_ids]).real-cache.logs[global_ids].real
+                        delta_logp[global_ids] = prepared.logabspsi(proposal[global_ids])-cache.logs[global_ids].real
                 take = np.log(self.rng.random(chains)) < 2*delta_logp
                 if cache is None:
                     self.occ[take],logp[take] = proposal[take],lp[take]

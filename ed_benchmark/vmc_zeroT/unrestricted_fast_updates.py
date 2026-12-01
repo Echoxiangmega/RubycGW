@@ -22,6 +22,8 @@ class HopUpdate:
     inv_u: np.ndarray | None
     small: np.ndarray
     parity: np.ndarray
+    support: np.ndarray | None = None
+    coefficients: np.ndarray | None = None
 
 
 class RootCache:
@@ -35,6 +37,16 @@ class RootCache:
         self.logs = np.empty(n,complex)
         self.safe = np.zeros(n,bool)
         self.accepted = np.zeros(n,int)
+        # For density-backflow Pfaffians cache F R.T. A local hop changes
+        # only a few rows of R, all supported on the old/new site neighbours.
+        # Ratio-only measurements reuse this projection for every target.
+        self.projected = (np.empty((n,prepared.trial.g.Ns,nf),complex)
+                          if self.pf and prepared.has_backflow else None)
+        self.filled = (np.zeros((n,prepared.trial.g.Ns),bool)
+                       if self.projected is not None else None)
+        # Logical occupied order -> fixed storage column. Updating this small
+        # permutation avoids sorting/copying the whole Ns x Nf projection.
+        self.column_order = (np.tile(np.arange(nf),(n,1)) if self.projected is not None else None)
         self.fallback_count = 0
         self.ratio_count = 0
         self.rebuild_count = 0
@@ -43,7 +55,19 @@ class RootCache:
     def rebuild(self,roots):
         roots = np.asarray(roots,int)
         if not len(roots):return
-        a = self.p.matrix_rows(self.occ[roots])
+        if self.projected is None:
+            a = self.p.matrix_rows(self.occ[roots])
+        else:
+            ids,coeff = self.p.sparse_rows(self.occ[roots])
+            rf = np.einsum('bip,bipj->bij',coeff,self.p.matrix[ids],optimize=True)
+            projected = -rf.swapaxes(1,2)  # F R.T = -(R F).T
+            a = np.einsum('bip,bipj->bij',coeff,
+                projected[np.arange(len(roots))[:,None,None],ids],optimize=True)
+            a = .5*(a-a.swapaxes(1,2))
+            self.projected[roots] = projected
+            self.column_order[roots] = np.arange(self.occ.shape[1])
+            self.filled[roots] = False
+            self.filled[roots[:,None],self.occ[roots]] = True
         self.a[roots] = a
         self.logs[roots] = self.p.matrix_logs(a)+self.p.jastrow(self.occ[roots])
         self.safe[roots] = False;self.inv[roots] = 0.
@@ -68,6 +92,41 @@ class RootCache:
         # physical hopping sign relative to the sorted ket/root.
         return np.exp(self.p.logpsi(target)-self.logs[roots])
 
+    def _projected_delta(self,roots,src,dst,occ,source,select,valid):
+        """Exact changed A rows from sparse dR and cached F R.T.
+
+        dR=C E_S.T, with S the concatenated old/new-site neighbours (duplicate
+        sites are allowed). All unchanged-particle rows change only at src/dst;
+        the moved row gets its complete old/new backflow difference.
+        """
+        p = self.p
+        batch,rank = select.shape
+        width = p.trial.btargets.shape[1]
+        oldids,newids = p.trial.btargets[src],p.trial.btargets[dst]
+        support = np.concatenate([oldids,newids],axis=1)
+        c = np.zeros((batch,rank,2*width),complex)
+        sites = occ[np.arange(batch)[:,None],select]
+        c[:,:,0] = -p.bmatrix[sites,src[:,None]]
+        c[:,:,width] = p.bmatrix[sites,dst[:,None]]
+        n = self.filled[roots]
+        oldcoeff = p.bweights[src]*(n[np.arange(batch)[:,None],oldids]-p.nu)
+        newn = (n[np.arange(batch)[:,None],newids].astype(float)
+                -(newids==src[:,None])+(newids==dst[:,None]))
+        newcoeff = p.bweights[dst]*(newn-p.nu)
+        oldcoeff[:,0] += 1.;newcoeff[:,0] += 1.
+        br,slot = np.nonzero(source[np.arange(batch)[:,None],select] & valid)
+        c[br,slot,:width] = -oldcoeff[br]
+        c[br,slot,width:] = newcoeff[br]
+        c *= valid[:,:,None]
+        projected = self.projected[roots[:,None,None],support[:,:,None],self.column_order[roots,None,:]]
+        delta = c@projected
+        quadratic = (c@p.matrix[support[:,:,None],support[:,None,:]])@c.swapaxes(1,2)
+        selected = delta[np.arange(batch)[:,None,None],np.arange(rank)[None,:,None],select[:,None,:]]
+        block = selected-selected.swapaxes(1,2)+quadratic
+        br,i,j = np.nonzero(valid[:,:,None] & valid[:,None,:])
+        delta[br,i,select[br,j]] = block[br,i,j]
+        return delta,support,c
+
     def propose(self,roots,src,dst,need_update=True):
         roots,src,dst = (np.asarray(x,int) for x in (roots,src,dst))
         occ = self.occ[roots]
@@ -87,8 +146,12 @@ class RootCache:
         valid = np.arange(rank)[None,:] < counts[:,None]
         for b in range(len(roots)):
             select[b,:counts[b]] = np.flatnonzero(changed[b])
-        delta = self.p.matrix_rows(target,select)-self.a[roots[:,None],select]
-        delta *= valid[:,:,None]
+        support,coefficients = None,None
+        if self.projected is None:
+            delta = self.p.matrix_rows(target,select)-self.a[roots[:,None],select]
+            delta *= valid[:,:,None]
+        else:
+            delta,support,coefficients = self._projected_delta(roots,src,dst,occ,source,select,valid)
         if self.pf:
             # Delta A = E D - D.T E.T. On the selected-selected block D
             # must contain half the skew change, to avoid double counting.
@@ -140,7 +203,8 @@ class RootCache:
             ratio[bad] = self._full_ratios(roots[bad],target[bad])
         self.fallback_count += len(bad);self.ratio_count += len(roots)
         parity = (((occ>np.minimum(src,dst)[:,None]) & (occ<np.maximum(src,dst)[:,None])).sum(axis=1)%2)
-        return HopUpdate(roots,target,ratio,jdelta,safe,select,valid,delta,inv_u,small,parity)
+        return HopUpdate(roots,target,ratio,jdelta,safe,select,valid,delta,inv_u,small,parity,
+                         support if need_update else None,coefficients if need_update else None)
 
     def accept(self,update,take):
         """Woodbury inverse update only for accepted local proposals.
@@ -153,6 +217,9 @@ class RootCache:
         roots = update.roots[ids]
         order = np.argsort(update.target[ids],axis=1)
         self.occ[roots] = np.take_along_axis(update.target[ids],order,axis=1)
+        if self.filled is not None:
+            self.filled[roots] = False
+            self.filled[roots[:,None],self.occ[roots]] = True
         self.accepted[roots] += 1
         usable = update.safe[ids] & (self.accepted[roots]%32 != 0)
         rebuild = list(roots[~usable])
@@ -180,6 +247,12 @@ class RootCache:
                     self.a[roots] = new_a[b[:,None,None],order[:,:,None],order[:,None,:]]
                     self.inv[roots] = new_inv[b[:,None,None],order[:,:,None],order[:,None,:]]
                     self.inv[roots] = .5*(self.inv[roots]-self.inv[roots].swapaxes(1,2))
+                    if self.projected is not None:
+                        support,c = update.support[ids],update.coefficients[ids]
+                        df = self.p.matrix[np.arange(self.p.trial.g.Ns)[None,:,None],support[:,None,:]]@c.swapaxes(1,2)
+                        columns = self.column_order[roots[:,None],select]
+                        self.projected[roots[br],:,columns[br,slot]] += df[br,:,slot]
+                        self.column_order[roots] = np.take_along_axis(self.column_order[roots],order,axis=1)
                 else:
                     if select.shape[1]==1:
                         column = inverse[b,:,select[:,0]]

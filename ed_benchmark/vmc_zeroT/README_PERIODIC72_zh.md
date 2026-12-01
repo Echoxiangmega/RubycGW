@@ -200,12 +200,20 @@ python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/periodic
 
 ## 288-site、1024 训练样本的实际单步计时
 
-同一初态、相同 RNG，3 BLAS 线程、16 chains、burn=16、thin=2、sweep-size=72，
+初版平移编码对比：同一初态、相同 RNG，3 BLAS 线程、16 chains、burn=16、thin=2、sweep-size=72，
 两版都启用低秩缓存和 Woodbury。无约束版第一/第二步为 69.2/120.8 秒，
-72-site 编码版为 66.6/114.0 秒，单步耗时仅减少约 4–6%。
+初版 72-site 编码版为 66.6/114.0 秒，单步耗时仅减少约 4–6%。
 第二步已有非零 backflow；SR 求解从 3.21 秒降到 0.82 秒，但采样和局域能量仍占主导。
-这不是收敛速度或超算上的固定运行时间承诺。
 
-完整分项、内存、源码哈希和默认 random 壳层验证见
-[计时记录](reference_results/periodic72_sr_288_1024/README.md)。
-可运行 `benchmark_periodic72_steps.py --output results/my_sr_timing` 在本机复测。
+随后优化了 backflow 下的采样/局域能量公共内核：缓存 `F R.T` 并精确计算稀疏 `dR` 引起的变化；
+接受跳跃后只更新必要列，避免大矩阵重排；纯 Metropolis 概率使用行列式绝对值计算幅度，
+复数跃迁比和相位仍直接计算 Pfaffian。没有截断 backflow 或减少训练样本、burn、thin。
+当前同配置第一/第二步为 **47.3/75.7 秒**。其中第二步采样加当前局域能量从 **83.4 降到 55.2 秒**，
+line-search 从 23.5 降到 13.5 秒，整步约快 1.51 倍。
+默认 `AMPLITUDE_KERNEL=cached` 自动启用，已有 checkpoint 可按原命令续算。
+这些单次计时不是收敛速度或超算上的固定运行时间承诺。
+
+初版分项、内存和默认 random 壳层验证见
+[平移编码计时](reference_results/periodic72_sr_288_1024/README.md)；最新公共内核优化见
+[backflow 缓存计时和精度核对](reference_results/backflow_projection_288_1024/README.md)。
+可运行 `benchmark_periodic72_steps.py --variants periodic72 --output results/my_sr_timing` 在本机复测。

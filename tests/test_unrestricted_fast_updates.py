@@ -43,6 +43,10 @@ def test_cached_ratios_and_repeated_inverse_updates(ansatz,backflow):
     np.testing.assert_allclose(cache.a,p.matrix_rows(cache.occ),atol=2e-10)
     np.testing.assert_allclose(cache.inv,np.linalg.inv(cache.a),rtol=2e-8,atol=2e-8)
     np.testing.assert_allclose(np.exp(cache.logs-t.logpsi(cache.occ,theta)),1.,atol=2e-8)
+    if cache.projected is not None:
+        _,_,r,_,_,matrix = t._parts(cache.occ,theta)
+        logical = np.take_along_axis(cache.projected,cache.column_order[:,None,:],axis=2)
+        np.testing.assert_allclose(logical,matrix@r.swapaxes(1,2),atol=2e-11)
     assert cache.rebuild_count>len(occ)  # Periodic reconstruction was exercised.
 
 
@@ -136,3 +140,50 @@ def test_ratio_only_skips_inverse_update_workspace_and_singular_root_isolated(an
     c = t.prepare(t.pack(m)).root_cache(np.array([[0,1,2,3],[0,1,2,8]]))
     np.testing.assert_array_equal(c.safe,[True,False])
     np.testing.assert_array_equal(c.inv[1],0.)
+
+
+def test_backflow_pfaffian_hops_reuse_projection_without_target_rows(monkeypatch):
+    rng,t,theta,occ = example('pfaffian',True)
+    p = t.prepare(theta); cache = p.root_cache(occ)
+    assert cache.projected is not None
+    src = occ[:,0]
+    dst = np.array([rng.choice(np.setdiff1d(np.arange(t.g.Ns),x)) for x in occ])
+    target = occ.copy(); target[:,0] = dst
+    expected = np.exp(t.logpsi(target,theta)-t.logpsi(occ,theta))
+    def forbidden(*args,**kwargs):
+        raise AssertionError('Recomputed transformed target matrix rows')
+    monkeypatch.setattr(p,'matrix_rows',forbidden)
+    monkeypatch.setattr(p,'logpsi',forbidden)
+    update = cache.propose(np.arange(len(occ)),src,dst,need_update=False)
+    np.testing.assert_allclose(update.ratio,expected,rtol=2e-9,atol=2e-9)
+    assert update.support is None and update.coefficients is None
+
+
+@pytest.mark.parametrize('ansatz',['slater','pfaffian'])
+def test_probability_only_magnitudes_preserve_complex_amplitudes(ansatz):
+    _,t,theta,occ = example(ansatz,True)
+    prepared = t.prepare(theta)
+    np.testing.assert_allclose(prepared.logabspsi(occ),prepared.logpsi(occ).real,atol=2e-11)
+
+
+def test_projected_cache_at_288_sites_and_72_particles():
+    from geometry import make_ring3_supercell
+    rng = np.random.default_rng(725)
+    t = FullSpaceTrial(make_ring3_supercell(4,4,t1=-.5,t2=.5),72,backflow=True)
+    f,_,_ = t.unpack(t.initialize('random_pair',jitter=.04))
+    theta = t.pack(f,rng.normal(size=t.nj)*.02,
+                   (rng.normal(size=t.nb)+1j*rng.normal(size=t.nb))*.015)
+    p = t.prepare(theta)
+    occ = np.array([np.sort(rng.choice(t.g.Ns,t.nf,replace=False)) for _ in range(3)])
+    cache = p.root_cache(occ)
+    for step in range(12):
+        src = cache.occ[:,step%t.nf]
+        dst = np.array([rng.choice(np.setdiff1d(np.arange(t.g.Ns),x)) for x in cache.occ])
+        update = cache.propose(np.arange(len(occ)),src,dst)
+        expected = np.exp(t.logpsi(update.target,theta)-t.logpsi(cache.occ,theta))
+        np.testing.assert_allclose(update.ratio,expected,rtol=2e-8,atol=2e-8)
+        cache.accept(update,np.ones(len(occ),bool))
+    _,_,r,_,_,matrix = t._parts(cache.occ,theta)
+    logical = np.take_along_axis(cache.projected,cache.column_order[:,None,:],axis=2)
+    np.testing.assert_allclose(logical,matrix@r.swapaxes(1,2),atol=2e-11)
+    np.testing.assert_allclose(cache.a,p.matrix_rows(cache.occ),atol=2e-10)

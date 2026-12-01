@@ -25,6 +25,7 @@ def main():
         p.add_argument('--'+key,type=int,default=value)
     p.add_argument('--V',type=float,default=3.5)
     p.add_argument('--seed',default='lc_same')
+    p.add_argument('--variants',nargs='+',choices=['unrestricted','periodic72'],default=['unrestricted','periodic72'])
     p.add_argument('--initial-backflow',type=float,default=0.,help='Common complex backflow RMS, for matched nonzero-state timing')
     p.add_argument('--learning-rate',type=float,default=.03)
     p.add_argument('--output',type=Path,required=True)
@@ -61,6 +62,8 @@ def main():
     records=[]; snapshots={}
     started=time.perf_counter()
     for name,geometry,l in [('unrestricted','ring3',4),('periodic72','periodic72',2)]:
+        if name not in a.variants:
+            continue
         config = dict(common,geometry=geometry,L1=l,L2=l,run_dir=str(out/name))
         trial = runner.make_trial(g,nf,config)
         theta = reference if name=='periodic72' else trial.pack(f,v,eta)
@@ -94,8 +97,9 @@ def main():
         compact=[dict(step=r['step'],seconds=r['seconds'],accepted=r['accepted'],trials=r['line_search_trials'])
                  for r in records[-a.steps:]]
         print(f'[benchmark result] {name}: {compact}, final_backflow_norm={np.linalg.norm(trained_eta)}',flush=True)
-    same_sampler=(np.array_equal(snapshots['unrestricted']['occ'],snapshots['periodic72']['occ'])
+    same_sampler=((np.array_equal(snapshots['unrestricted']['occ'],snapshots['periodic72']['occ'])
                   and snapshots['unrestricted']['rng']==snapshots['periodic72']['rng'])
+                  if len(snapshots)==2 else None)
     cpu_model = None
     try:
         cpu_model = next(line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
@@ -112,7 +116,7 @@ def main():
                'Step 1 starts from identical physical parameters; later trajectories differ.',
                'Wall time is hardware dependent; a reduction in parameters is not an equal wall-time speedup.'])
     runner.write_json(out/'benchmark.json',report)
-    if not same_sampler:raise AssertionError('First-draw sampler trajectories differ')
+    if same_sampler is False:raise AssertionError('First-draw sampler trajectories differ')
     print('[benchmark done] '+str(out/'benchmark.json'),flush=True)
 
 
