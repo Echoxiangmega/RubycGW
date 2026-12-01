@@ -292,6 +292,10 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
         x=float(pm[6*c+3*sub].real),y=float(pm[6*c+3*sub+1].real),z=float(pm[6*c+3*sub+2].real))
         for c in range(g.num_cells) for sub in range(2)])
     write_csv(out/'charge_structure.csv',qrows); write_csv(out/'pseudospin_structure.csv',pqrows)
+    # TR-even density pseudospin CO is distinct from the projected E-orbital
+    # bilinears above. No extra amplitude evaluations: reuse the exact nn data.
+    from pseudospin_co_observables import measure_charge_pseudospin
+    summary.update(measure_charge_pseudospin(g,density,nn,out,progress=progress))
     np.savez_compressed(out/'correlations.npz',density=density,nn=nn,charge_connected=conn,
         charge_delta=raw,triangle_current_mean=jm,triangle_current_second=jj,
         triangle_current_connected=jj-np.outer(jm.conj(),jm),
@@ -392,16 +396,18 @@ def plot_scan(out,rows):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    fig,axes = plt.subplots(1,3,figsize=(15,4))
-    groups = dict.fromkeys((r['seed'],r.get('direction','up'),r.get('scan_mode','independent')) for r in rows)
-    for seed,direction,mode in groups:
-        rr = sorted([r for r in rows if (r['seed'],r.get('direction','up'),r.get('scan_mode','independent')) == (seed,direction,mode)],key=lambda r:r['V'])
+    fig,axes = plt.subplots(1,4,figsize=(19,4))
+    def group(r):
+        return r['seed'],r.get('optimizer','bfgs'),r.get('direction','up'),r.get('scan_mode','independent')
+    groups = dict.fromkeys(group(r) for r in rows)
+    for seed,optimizer,direction,mode in groups:
+        rr = sorted([r for r in rows if group(r)==(seed,optimizer,direction,mode)],key=lambda r:r['V'])
         x = [r['V'] for r in rr]
-        for ax,key in zip(axes,('E_per_site','S_CO_E_over_Ntriangle','S_LC_opposite')):
+        for ax,key in zip(axes,('E_per_site','S_CO_E_over_Ntriangle','S_LC_opposite','CO_ps_xy_qmax')):
             if all(key in r for r in rr):
                 ax.plot(x,[r[key] for r in rr],'o-' if direction=='up' else 's--',
-                        label=f'{seed}/{mode}/{direction}',ms=3)
-    for ax,title in zip(axes,('Energy / site','CO E / triangle','LC opposite')):
+                        label=f'{seed}/{optimizer}/{mode}/{direction}',ms=3)
+    for ax,title in zip(axes,('Energy / site','CO E / triangle','LC opposite','In-plane pseudospin CO')):
         ax.set(xlabel='V',ylabel=title); ax.grid(alpha=.2)
     axes[0].legend(fontsize=6,ncol=2)
     fig.tight_layout(); fig.savefig(out/'branch_scan.png',dpi=170); plt.close(fig)

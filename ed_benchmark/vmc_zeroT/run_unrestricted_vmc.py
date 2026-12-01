@@ -73,8 +73,9 @@ def write_csv(path, rows):
 
 class Progress:
     """Throttled synchronous progress; never changes RNG or numerical state."""
-    def __init__(self,label,interval=30.):
+    def __init__(self,label,interval=30.,bar=False):
         self.label,self.interval = label,interval
+        self.bar = bar
         self.started = time.perf_counter()
         self.last,self.previous = -float('inf'),None
 
@@ -85,7 +86,9 @@ class Progress:
                 or (done > 0 and not final and now-self.last < self.interval)):
             return
         percent = 100*done/max(total,1)
-        print(f'[{self.label}] {percent:.1f}% ({done:g}/{total:g}) {detail}; elapsed={now-self.started:.1f}s',flush=True)
+        filled = max(0,min(24,int(percent*24/100)))
+        bar = '['+'#'*filled+'-'*(24-filled)+'] ' if self.bar else ''
+        print(f'[{self.label}] {bar}{percent:.1f}% ({done:g}/{total:g}) {detail}; elapsed={now-self.started:.1f}s',flush=True)
         self.last,self.previous = now,(done,total,detail)
 
 
@@ -215,9 +218,10 @@ class PeakRSS:
 
 
 def geometry(a):
-    if a.get('geometry', 'primitive') == 'ring3':
+    if a.get('geometry', 'primitive') in ('ring3','periodic72'):
         from geometry import make_ring3_supercell
-        g = make_ring3_supercell(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
+        scale = 2 if a.get('geometry')=='periodic72' else 1
+        g = make_ring3_supercell(scale*a['L1'],scale*a['L2'],a['t'],a['t1'],a['t2'])
     else:
         g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
     return g, particle_number(g,a['filling'],a.get('nf'))
@@ -225,9 +229,17 @@ def geometry(a):
 
 def make_trial(g, nf, a):
     star = None
-    if a.get('geometry') == 'ring3':
+    if a.get('geometry') in ('ring3','periodic72'):
         from supercell_ansatz import ring3_periodic_star_formfactor
-        star = ring3_periodic_star_formfactor(g,a['L1'],a['L2'])
+        scale = 2 if a.get('geometry')=='periodic72' else 1
+        star = ring3_periodic_star_formfactor(g,scale*a['L1'],scale*a['L2'])
+    if a.get('geometry')=='periodic72':
+        from periodic72_ansatz import Periodic72Trial
+        if a['ansatz']!='pfaffian':
+            raise ValueError('periodic72 currently supports --ansatz pfaffian')
+        return Periodic72Trial(g,nf,a['L1'],a['L2'],a['backflow']=='bond',a['jastrow_shells'],
+            star=star,amplitude_kernel=a.get('amplitude_kernel','cached'),random_kind=a.get('random_kind','mixed'),
+            random_amplitude=a.get('random_amplitude',.5))
     return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
                           amplitude_kernel=a.get('amplitude_kernel','cached'))
 
@@ -235,9 +247,11 @@ def make_trial(g, nf, a):
 def source_hashes(a):
     names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('measure_orders'):
-        names.append('unrestricted_observables.py')
+        names.extend(['unrestricted_observables.py','pseudospin_co_observables.py'])
     if a.get('geometry') == 'ring3':
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
+    if a.get('geometry') == 'periodic72':
+        names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py'])
     return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
 
 
@@ -264,8 +278,16 @@ def worker(a):
     g,nf = geometry(a)
     trial = make_trial(g,nf,a)
     print(f'[init] trial ready: Ns={g.Ns}, Nf={nf}, parameters={trial.nparam}, elapsed={time.perf_counter()-started:.1f}s',flush=True)
+    if a.get('geometry')=='periodic72':
+        print(f'[translation] {a["L1"]}x{a["L2"]} cells of 72 sites; '
+              f'{trial.norb} independent complex F entries; all relative-cell separations retained; '
+              'no fixed momentum-block occupation counts',flush=True)
+        np.savez_compressed(out/'variational_layout.npz',site_cell=trial.sc,internal_site=trial.internal,
+            upper_i=trial.upper[0],upper_j=trial.upper[1],orbit_index=trial.orbit_index,
+            orbit_sign=trial.orbit_sign,cell_matrix=np.array([[2,2],[-2,4]]),
+            physical_matrix=g.M,cell_repetitions=[a['L1'],a['L2']])
     def progress(label):
-        return Progress(label,a.get('progress_interval',30.))
+        return Progress(label,a.get('progress_interval',30.),bar=a.get('geometry')=='periodic72')
     resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
     if resuming and (out/'initial_params.npz').exists():
         with np.load(out/'initial_params.npz',allow_pickle=False) as z:
@@ -333,7 +355,8 @@ def worker(a):
             if phase['stage_bfgs_reset']:
                 bfgs.history.clear(); bfgs.steps = 0
                 bfgs.step_scale,bfgs.reject_streak = 1.,0
-                print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}; reset K-BFGS history',flush=True)
+                detail = '; reset K-BFGS history' if a['optimizer']=='bfgs' else '; rebuild sampled SR metric each step'
+                print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, lr={phase["learning_rate"]:g}{detail}',flush=True)
             t0 = time.perf_counter()
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
@@ -519,6 +542,7 @@ def worker(a):
                 rng_seed=a['rng_seed']+200003,accumulated=orders_accumulator,
                 progress=progress('final correlations'))
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
+        rng_seed=a['rng_seed'],
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
@@ -529,7 +553,10 @@ def worker(a):
         final_parameter_sha256=hashlib.sha256(theta.tobytes()).hexdigest(),
         L1=a['L1'],L2=a['L2'],Ns=g.Ns,Nf=nf,primitive_cells=g.num_cells,
         geometry=a.get('geometry','primitive'),torus_matrix=g.M.tolist(),
-        spatial_constraints='none beyond physical torus PBC',n_real_parameters=trial.nparam,
+        spatial_constraints=('72-site simultaneous F-index translations; covariant shared Jastrow/backflow'
+                             if a.get('geometry')=='periodic72' else 'none beyond physical torus PBC'),
+        variational_cell_sites=72 if a.get('geometry')=='periodic72' else g.Ns,
+        n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
         mc_force_estimator='complex_centered_covariance',sr_solver=a.get('sr_solver','auto'),
         sr_dual_max_rows=a.get('sr_dual_max_rows',2048),
@@ -606,8 +633,8 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--L1',type=int,default=2,help='Number of six-site primitive cells along a1')
     p.add_argument('--L2',type=int,default=2,help='Number of six-site primitive cells along a2')
-    p.add_argument('--geometry',choices=['primitive','ring3'],default='primitive',
-                   help='primitive: Ns=6*L1*L2; ring3: historical torus Ns=18*L1*L2')
+    p.add_argument('--geometry',choices=['primitive','ring3','periodic72'],default='primitive',
+                   help='primitive: Ns=6*L1*L2; ring3: Ns=18*L1*L2; periodic72: Ns=72*L1*L2 with encoded translations')
     p.add_argument('--measure-orders',action='store_true',help='Final spatial maps and equal-time correlations')
     p.add_argument('--pair-samples',type=int,default=128,help='Final-chain samples for separated s/d+id pair correlators; 0 disables')
     p.add_argument('--pair-origins',type=int,default=4,help='Number of spatially distinct far-pair origins')
@@ -681,7 +708,8 @@ def resolve_arguments(argv=None):
         elif explicit & {'steps','samples'}:
             args['schedule'] = 'constant'
     if args['output'] is None:
-        args['output'] = Path(f'results/unrestricted_ring3_{args["L1"]}x{args["L2"]}')/args['scan_mode']/args['direction']
+        label = 'periodic72' if args['geometry']=='periodic72' else 'unrestricted_ring3'
+        args['output'] = Path(f'results/{label}_{args["L1"]}x{args["L2"]}')/args['scan_mode']/args['direction']
     if args['resume'] and args['worker_config'] is None:
         settings_path = args['output'].resolve()/'settings.json'
         if not settings_path.exists():
@@ -696,6 +724,19 @@ def resolve_arguments(argv=None):
             args['V_values'] = None
         args['output'] = Path(args['output'])
         args['resume'] = True
+    if args['geometry']=='periodic72':
+        from periodic72_ansatz import seed_candidates
+        presets = args.get('preset_seeds',args['seeds']) if args['resume'] and 'seeds' not in explicit else args['seeds']
+        args['preset_seeds'] = presets
+        candidates = seed_candidates(presets,args.get('random_seeds',0))
+        args['seed_candidates'] = candidates
+        index = args.get('seed_index')
+        if index is not None:
+            if not 0 <= index < len(candidates):
+                raise ValueError(f'--seed-index must be 0..{len(candidates)-1}')
+            args['seeds'] = [candidates[index]]
+        else:
+            args['seeds'] = candidates
     return args
 
 
@@ -703,6 +744,9 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
+    if settings.get('geometry')=='periodic72':
+        # Adding other branches does not change this branch's selected seed.
+        mutable.update({'random_seeds','seed_candidates','seed_index'})
     defaults = dict(SCHEDULE_DEFAULTS,geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
@@ -845,8 +889,9 @@ def main(result_name='comparison'):
         platform=platform.platform(),cpu_count=os.cpu_count(),
         thread_environment={k:os.environ.get(k) for k in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS')},
         source_sha256=source_hashes(a)))
+    spatial = 'encoded 72-site translations' if a['geometry']=='periodic72' else 'no spatial constraint'
     print(f'[geometry] {a["geometry"]} {a["L1"]}x{a["L2"]}, primitive cells={g.num_cells}, Ns={g.Ns}, Nf={nf}; '
-          f'no spatial constraint, BFGS depth={a["bfgs_depth"]}',flush=True)
+          f'{spatial}, optimizer={a["optimizer"]}, BFGS depth={a["bfgs_depth"]}',flush=True)
     print(f'[scan] {a["scan_mode"]}, direction={a["direction"]}, V={a["V_values"]}',flush=True)
     summaries = []
     previous = {}
@@ -867,6 +912,9 @@ def main(result_name='comparison'):
                     config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
                                   reference=str(reference) if reference.exists() else None,resume=a['resume'],
                                   **warm,**point_schedule(a,anchor=not bool(warm)))
+                    if a['geometry']=='periodic72':
+                        from periodic72_ansatz import branch_rng_seed
+                        config['rng_seed'] = branch_rng_seed(a['rng_seed'],seed)
                     completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)
                                  if (run/'summary.json').exists() else 0)
                     if not (a['resume'] and completed >= config['steps']):
@@ -888,6 +936,11 @@ def main(result_name='comparison'):
                     if not warm and partners and partners[0]['initial_parameter_sha256'] != row['initial_parameter_sha256']:
                         raise AssertionError('Optimizer comparison did not start from identical parameters')
                     summaries.append(row)
+                    if a['geometry']=='periodic72':
+                        total = len(a['V_values'])*len(a['seeds'])*(2 if a['optimizer']=='both' else 1)
+                        fraction = len(summaries)/total
+                        filled = int(24*fraction)
+                        print('[scan progress] ['+'#'*filled+'-'*(24-filled)+f'] {100*fraction:.1f}% ({len(summaries)}/{total} branch-points)',flush=True)
                     write_csv(out/f'{result_name}.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
                     previous[key] = row
                     if a['scan_mode']=='continuation' and row['steps_completed'] < config['steps']:

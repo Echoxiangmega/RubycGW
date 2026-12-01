@@ -1,0 +1,176 @@
+# 72-site 超胞平移约束下的 Pfaffian VMC 扫描
+
+入口：`run_periodic72_vscan.py`；提交脚本：`slurm_periodic72_cpu.sh`。
+仅依赖 NumPy、SciPy、Matplotlib，与已有 unrestricted 代码共用采样、低秩更新、SR、断点和测量内核。
+
+## 几何和参数
+
+原胞有 6 sites。72-site 超胞包含 12 个原胞，其基矢为
+
+\[
+T_1=2a_1-2a_2,\qquad T_2=2a_1+4a_2.
+\]
+
+它同时容纳 K/K' 和三个 M 周期。这里只约束平移，不强制 C3、时间反演或某个预设序。
+
+**新的 `L1/L2` 数的是 72-site 超胞。** 总格点数为 `Ns=72*L1*L2`。
+默认 `L1=L2=2` 是 288 sites，与旧 ring3 `4x4` 是同一个物理 torus。
+新 `4x4` 则是 1152 sites；不要直接沿用旧尺寸参数。
+
+优化所有相对超胞位移的复数反对称配对函数：
+
+\[
+F_{Ra,R'b}=f_{ab}(R'-R),\qquad
+f_{ab}(d)=-f_{ba}(-d).
+\]
+
+编码直接绑定平移轨道上的参数，解析梯度按相同轨道求和后送入 SR。
+不是每轮更新后投影，也不把 F 截断为胞内或短程配对。
+默认使用 7 个共享实 Jastrow 参数、4 个共享复 backflow 参数。
+若 `Nc=L1*L2`、`r=gcd(L1,2)*gcd(L2,2)`，实参数总数为
+`Nc*72**2-r*72+15`；默认 288-site 系统为 20,463。
+关闭 backflow 减少 8 个参数。
+
+Backflow 随采样构型协变，`F`、Jastrow、backflow 同时满足超胞平移，因此最终波函数保持该平移。
+单个采样构型无需对称。代码在构造 trial 时检查实际 Jastrow/backflow 矩阵的平移协变性。
+
+当前入口支持 Pfaffian；没有混入 Slater 固定动量块占据的实现。
+normal 类初态为相容的 Slater 行列式；优化没有固定 `n_k` 的掩码。
+零总动量的裸 Pfaffian 仍要求配对 k/-k，自反动量块以偶粒子配对；并不覆盖任意有限动量配对态。
+默认非零 jitter 和 random_pair 可提供原 occupied 子空间之外的配对分量。
+即使关闭 jitter，自由参数仍完整，但纯 Slater 初态可能不容易长出新配对，所以不要只跑 normal 类 seed。
+
+## 直接扫描
+
+从仓库根目录执行：
+
+```bash
+OPENBLAS_NUM_THREADS=3 OMP_NUM_THREADS=3 \
+python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py \
+  --L1 2 --L2 2 --filling 1/4 --t 1 --t1 -0.5 --t2 0.5 \
+  --V-min 0.5 --V-max 3.5 --V-step 0.2 --direction down \
+  --scan-mode continuation --random-seeds 8 \
+  --output results/periodic72_2x2/continuation/down
+```
+
+默认 Pfaffian + SR。支持 `--optimizer bfgs` 或 `both` 用于比较。
+`--V-values 3.5 2.5 1.5` 可替代范围，仍由 `--direction up/down` 排序。
+continuation 对每条 seed 分别接续上一 V；independent 每个 V 从相同初态重新启动。
+每个 V 都独立做最终采样，不用带偏的训练最低点代替最终结果。
+
+## 预设初态和额外 random seed
+
+保留 12 个预设：
+`normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus random_normal random_pair`。
+它们仅定义初态，优化中允许序改变。
+也可以通过 `--seeds` 手动选子集；额外可显式选 `pf_dminus pf_f_ab pf_f_nnn`。
+当前 `pf_*` 源仍采用已有 `t1=-t2` 的构造。
+
+`--random-seeds N` 在所选预设之外新增 N 条独立分支，名称为 `random_0000` 等。
+默认 `--random-kind mixed`：偶数编号为随机轨道旋转后的 normal determinant，奇数编号还加入非零 virtual-virtual pairing。
+`--random-kind pair` 让每个额外 random seed 都有额外 pairing，`normal` 则都从 determinant 起步。
+`--random-amplitude 0.5` 控制额外 random 分支的扰动强度，独立于物理预设的 `--seed-amplitude 0.09`。
+基准 RNG 由 `--rng-seed 2026` 指定；额外各分支的 RNG 由基准和名称稳定派生。
+整体扫描和拆成 array job 会得到相同分支初态，不依赖 Python hash 或提交顺序。
+
+```bash
+python ed_benchmark/vmc_zeroT/run_periodic72_vscan.py --random-seeds 8 --list-seeds
+# --seed-index 12 只运行列表第 12 个（从 0 计数）的分支。
+```
+
+增加 random seed 不保证全局最优。比较独立最终能量及误差、序参量和 up/down 结果。
+
+## SLURM 和 sh 内参数
+
+```bash
+mkdir -p logs
+sbatch ed_benchmark/vmc_zeroT/slurm_periodic72_cpu.sh
+```
+
+脚本默认 12 个预设加 8 个 random，共 20 个 array task，`#SBATCH --array=0-19`。
+改成 N 个额外 random 后，默认全部预设时 array 范围为 `0-(11+N)`。
+例如 32 个额外 random：
+
+```bash
+sbatch --array=0-43 --export=ALL,RANDOM_SEEDS=32,DIRECTION=down \
+  ed_benchmark/vmc_zeroT/slurm_periodic72_cpu.sh
+```
+
+也可以直接编辑 sh 中 `${变量:-默认值}` 的默认值：
+
+| 参数 | 默认值 | 含义 |
+|---|---|---|
+| L1 / L2 | 2 / 2 | 72-site 超胞重复数 |
+| V_MIN / V_MAX / V_STEP | 0.5 / 3.5 / 0.2 | V 范围 |
+| DIRECTION / SCAN_MODE | up / continuation | 方向与接续方式 |
+| RANDOM_SEEDS / RANDOM_KIND | 8 / mixed | 额外 random 数量与类型 |
+| RANDOM_AMPLITUDE / RNG_SEED | 0.5 / 2026 | 扰动强度与随机基准 |
+| OPTIMIZER / SR_SOLVER | sr / auto | 优化器、Woodbury/CG 自动选择 |
+| SR_DUAL_MAX_ROWS | 4096 | auto 允许的样本空间矩阵行数 |
+| SR_SHIFT / CG_TOL | 0.05 / 1e-6 | SR 阻尼与原方程残差要求 |
+| EVAL_SAMPLES | 8192 | 最终独立测量样本数，可改 16384 |
+| PAIR_SAMPLES / PAIR_ORIGINS | 128 / 4 | 配对测量单独预算 |
+| BACKFLOW / AMPLITUDE_KERNEL | bond / cached | backflow 与缓存低秩更新 |
+| PROGRESS_INTERVAL | 30 | 采样、能量、梯度、SR 进度条间隔（秒） |
+
+`PRESET_SEEDS` 可改预设列表，列表长度变化后也应修改 array 范围。
+脚本自动按 task index 选 seed，输出到 `OUT_ROOT/SCAN_MODE/DIRECTION/seed_NAME`。
+已有 settings 时默认 `--resume`；设置 `RESUME=0` 可关闭自动续算，但已有目录仍会拒绝覆盖。
+继续提交使用相同命令。增加额外 random 的数量可在已有各 seed 目录上继续；改变物理参数、random 类型/幅度等需新目录。
+
+## 三阶段 sampler 和步数
+
+默认 `SCHEDULE=three-stage`，训练样本数为三个阶段共用的
+`TRAIN_SAMPLES_EARLY=1024`、`TRAIN_SAMPLES_LATE=2048`、`TRAIN_SAMPLES_REFINE=4096`。
+它们必须是 `CHAINS` 的整数倍；最终 `EVAL_SAMPLES` 同样如此。
+
+| 控制 | anchor：分支第一个 V | continuation：后续 V |
+|---|---|---|
+| 总步数 | ANCHOR_ITER=230 | CONT_ITER=160 |
+| 阶段边界 | ANCHOR_SWITCH1=80、ANCHOR_SWITCH2=180 | CONT_SWITCH1=50、CONT_SWITCH2=120 |
+| 三阶段步长 | ANCHOR_LR=0.03、ANCHOR_LR_MID=0.015、ANCHOR_LR_REFINE=0.005 | CONT_LR=0.015、CONT_LR_MID=0.0075、CONT_LR_REFINE=0.003 |
+
+例如 anchor 为 1–80、81–180、181–230 步三阶段；后续 V 为 1–50、51–120、121–160。
+independent 模式每个 V 都使用 anchor 设置。默认预算是起点，需结合能量、接受率、误差和序参量判断收敛。
+`SCHEDULE=constant` 则改用 `STEPS/SAMPLES/LEARNING_RATE`。
+
+SR 对压缩后的 Jacobian 求解；auto 在样本空间明显更小且未超过行数阈值时使用 Woodbury/minSR Cholesky，否则用参数空间 CG。
+两者都检查原 SR 方程的相对残差，Woodbury 数值失败时回退到检查残差的 CG。
+`SR_SOLVER=woodbury` 可强制使用；不建议对非常大的样本 Gram 矩阵盲目强制。
+采样、能量及 hopping 测量复用已有精确低秩缓存；最终能量和 hopping 序参量合并成一次通过。
+参数减少不代表全程耗时等比例下降，因为仍采样完整物理系统。
+
+## 输出和面内 pseudospin CO
+
+保留密度、全键电流、LC same/opposite、CO、三 M pseudospin、s/d+id 远距离配对等输出。
+新增的 TR-even 面内密度算符使用之前有效模型的物理坐标：
+
+\[
+\tau_A^x=2n_0-n_1-n_2,\quad
+\tau_A^y=\sqrt3(n_2-n_1),\quad
+\tau_B^x=2n_3-n_4-n_5,\quad
+\tau_B^y=\sqrt3(n_4-n_5).
+\]
+
+这些算符在 E doublet 内投影为 Pauli 矩阵，没有额外 1/2。
+在微观模型中使用完整密度顶角，不强制单占据或投影掉 charge fluctuations，故局域幅度可以超过有效自旋的 1。
+这与旧 `pseudospin_map.csv` 中的投影 E-orbital bilinear 是两个独立诊断，文件分开保存。
+
+每个允许的原胞动量 q 保存 Ax/Ay/Bx/By 的完整 4x4 结构因子、connected 版本、最大本征模，以及 even/odd 的 2x2 面内最大本征值。
+Fourier 算符以 `sqrt(Ncell)` 归一，报告的强度再除以 `Ntriangle`；与有效 ED 的 intensive order 归一方式对应。
+密度乘积直接复用已有 `nn`，不新增昂贵的 hopping/Pfaffian 求值。
+
+- `pseudospin_co_map.csv`：每个三角形的物理 tau_x/tau_y。
+- `pseudospin_co_structure.csv`：全动量面内 CO，含 even/odd。
+- `pseudospin_co_correlations.npz`：实空间和动量空间矩阵、connected 与最大模。
+- `pseudospin_co.png`：面内纹理和结构因子。
+- `summary.json` / `branch_scan.csv`：`CO_ps_xy_qmax`、峰值 q、even/odd 峰值等。
+- `variational_layout.npz`：参数共享轨道及格点/超胞布局，便于复核平移约束。
+
+每个 seed/V 单独保存日志、checkpoint 和最终参数。进度按采样、能量、梯度、SR 和全扫描分别显示百分比条。
+
+合并 array 输出：
+
+```bash
+python ed_benchmark/vmc_zeroT/collect_unrestricted_supercell.py results/periodic72_2x2
+```

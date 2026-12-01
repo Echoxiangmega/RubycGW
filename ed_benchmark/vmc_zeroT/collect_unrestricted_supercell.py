@@ -12,7 +12,7 @@ def main():
     p.add_argument('root',type=Path)
     a = p.parse_args()
     rows = []
-    for path in sorted(a.root.glob('**/V_*/pfaffian/*/bfgs/summary.json')):
+    for path in sorted(a.root.glob('**/V_*/pfaffian/*/*/summary.json')):
         row = json.loads(path.read_text())
         row['run_dir'] = str(path.parent.resolve())
         rows.append({k:v for k,v in row.items() if k not in ('notes','source_sha256')})

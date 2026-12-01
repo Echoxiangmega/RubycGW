@@ -1,5 +1,12 @@
 # Hex18 ED vs Varma-style VMC benchmark
 
+Translation-encoded **72-site supercell Pfaffian SR** production runner:
+[README_PERIODIC72_zh.md](README_PERIODIC72_zh.md).
+`run_periodic72_vscan.py` uses `Ns=72*L1*L2` (default `2x2` = 288 sites),
+retains K and all three M periods, optimizes tied full-range F parameters,
+uses automatic Woodbury/CG SR, and adds reproducible extra random branches
+and physical in-plane charge-pseudospin CO correlations.
+
 New unrestricted **historical ring3 geometry** production runner:
 [UNRESTRICTED_SUPERCELL.md](UNRESTRICTED_SUPERCELL.md).
 It uses `Ns=18*L1*L2`, full-system Pfaffian K-BFGS, CO/LC/SDW/s/d+id and
