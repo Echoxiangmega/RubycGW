@@ -246,6 +246,8 @@ def make_trial(g, nf, a):
 
 def source_hashes(a):
     names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_compiled.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
+    if a.get('schedule') == 'four-stage-decay':
+        names.extend(['periodic72_decay_schedule.py','run_periodic72_decay_vscan.py'])
     if a.get('measure_orders'):
         names.extend(['unrestricted_observables.py','pseudospin_co_observables.py'])
     if a.get('geometry') == 'ring3':
@@ -510,10 +512,12 @@ def worker(a):
             write_csv(out/'history.csv',history)
             sr_status = (f", shift={info['sr_shift_effective']:g}, rel={info['sr_relative_shift']:g}"
                          if a['optimizer']=='sr' else '')
+            lr_status = (f", lr={phase['learning_rate']:.6g}, segment={phase['lr_segment']}/{phase['lr_segments']}"
+                         if a.get('schedule')=='four-stage-decay' else '')
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
                   f"({100*(step+1)/a['steps']:.1f}%) {phase['stage']} "
                   f"E={ev.energy:.9f} +/- {ev.error:.3g}, E/site={ev.energy/g.Ns:.9f}, "
-                  f"accept={accepted}{sr_status}, dt={row['step_seconds']:.1f}s",flush=True)
+                  f"accept={accepted}{sr_status}{lr_status}, dt={row['step_seconds']:.1f}s",flush=True)
     invocation_seconds = time.perf_counter()-opt_start
     training_seconds = elapsed_before+invocation_seconds
     training_cpu_seconds = None if cpu_before is None else cpu_before+time.process_time()-cpu_start
@@ -564,7 +568,7 @@ def worker(a):
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
         phase_names=a.get('phase_names',['constant'] if a.get('schedule','constant')=='constant'
-            else ['early','late','transition','refine'] if a.get('schedule')=='four-stage' else ['early','late','refine']),
+            else ['early','late','transition','refine'] if a.get('schedule') in ('four-stage','four-stage-decay') else ['early','late','refine']),
         phase_learning_rates=a.get('phase_learning_rates',[a['learning_rate']]),
         phase_sr_shifts=a.get('phase_sr_shifts',[a['sr_shift']]),
         scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
@@ -622,6 +626,9 @@ def worker(a):
                        E_minus_ED_per_site=(final.energy-e0)/g.Ns,
                        fidelity_resolved_ground_subspace=float(np.sum(abs(gs.conj().T@final.psi)**2)),
                        ed_ground_manifold_may_be_truncated=bool(len(gs.T)==len(z['eigenvalues'])))
+    if a.get('schedule') == 'four-stage-decay':
+        summary.update(lr_decay_parts=a['lr_decay_parts'],lr_decay_factor=a['lr_decay_factor'],
+                       lr_decay_stage_indices=[2,3])
     summary.update(order_summary)
     write_json(out/'summary.json',summary)
 
@@ -738,7 +745,7 @@ def resolve_arguments(argv=None):
         elif explicit & {'steps','samples'}:
             args['schedule'] = 'constant'
     if args['output'] is None:
-        label = 'periodic72' if args['geometry']=='periodic72' else 'unrestricted_ring3'
+        label = args.get('output_label') or ('periodic72' if args['geometry']=='periodic72' else 'unrestricted_ring3')
         args['output'] = Path(f'results/{label}_{args["L1"]}x{args["L2"]}')/args['scan_mode']/args['direction']
     if args['resume'] and args['worker_config'] is None:
         settings_path = args['output'].resolve()/'settings.json'

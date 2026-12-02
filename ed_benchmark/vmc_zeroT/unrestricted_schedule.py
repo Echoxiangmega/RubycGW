@@ -33,6 +33,9 @@ def add_schedule_arguments(p):
 def point_schedule(a, anchor=True):
     role = 'anchor' if anchor else 'continuation'
     schedule = a.get('schedule','constant')
+    if schedule == 'four-stage-decay':
+        from periodic72_decay_schedule import decay_point_schedule
+        return decay_point_schedule(a,anchor)
     if schedule == 'constant':
         return dict(point_role=role,steps=a['steps'],phase_switches=[],
                     phase_samples=[a['samples']],phase_learning_rates=[a['learning_rate']],
@@ -71,6 +74,9 @@ def validate_schedule(a):
 
 
 def training_phase(a, step):
+    if a.get('schedule') == 'four-stage-decay':
+        from periodic72_decay_schedule import decay_training_phase
+        return decay_training_phase(a,step)
     p = a if 'phase_samples' in a else dict(a,**point_schedule(a,not a.get('warm_start')))
     index = sum(step >= switch for switch in p['phase_switches'])
     names = p.get('phase_names',{1:['constant'],3:['early','late','refine'],
