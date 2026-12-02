@@ -169,6 +169,56 @@ SR 对压缩后的 Jacobian 求解；auto 对较小样本池使用 Woodbury/minS
 这不是对所有后续状态的保证，也不是能量收敛测试。
 硬件、分项计时和复测命令见[8192 样本精修基准](reference_results/sr_refine_288_8192/README.md)。
 
+## 可选四阶段：在第二阶段与精修之间加入过渡段
+
+使用新版提交脚本并设置 `SCHEDULE=four-stage`。原三阶段和 constant 命令的行为不变。
+新增阶段名为 `transition`，独立控制样本数、学习率和 SR shift，日志与 CSV 都会记录。
+提交脚本的四阶段默认设置为：
+
+| 阶段 | anchor 步数范围 | continuation 步数范围 | samples | anchor lr | continuation lr | shift |
+|---|---|---|---:|---:|---:|---:|
+| early | 1–120 | 1–50 | 1024 | 0.03 | 0.015 | 0.10 |
+| late | 121–260 | 51–120 | 2048 | 0.02 | 0.0075 | 0.05 |
+| transition | 261–320 | 121–180 | 4096 | 0.01 | 0.005 | 0.03 |
+| refine | 321–360 | 181–220 | 8192 | 0.005 | 0.003 | 0.03 |
+
+即 anchor `ANCHOR_ITER=360`、边界 `120/260/320`；后续 V `CONT_ITER=220`、边界 `50/120/180`。
+这是保留 120+140+40 anchor 预算并增加 60 个过渡步的起始建议，未证明同预算下降更快。
+lr 降低主要使更新更平稳；更多样本和适度降低 shift 是否提高单位时间的降能量，需要对照独立采样趋势。
+
+新增的 sh 变量及 Python 参数对应如下：
+
+| sh 变量 | Python 参数 |
+|---|---|
+| ANCHOR_SWITCH3 / CONT_SWITCH3 | --anchor-switch3 / --cont-switch3 |
+| TRAIN_SAMPLES_TRANSITION | --train-samples-transition |
+| ANCHOR_LR_TRANSITION / CONT_LR_TRANSITION | --anchor-lr-transition / --cont-lr-transition |
+| ANCHOR_SHIFT_TRANSITION / CONT_SHIFT_TRANSITION | --anchor-shift-transition / --cont-shift-transition |
+
+`SWITCH1` 是 early→late，`SWITCH2` 是 late→transition，`SWITCH3` 是 transition→refine。
+`*_REFINE` 在四阶段中始终控制第四阶段，已有 `*_MID` 控制第二阶段。
+直接使用 Python 时应显式传 `--schedule four-stage`；新任务若只传新增四阶段参数，也会自动选择四阶段。
+Python 未指定 switch3 时取 switch2 与总步数的整数中点；其他原有默认值保留，
+因此直接 Python 命令与上述 sh 推荐预算需要分别指定。未指定阶段 shift 时仍继承全局 `--sr-shift`。
+
+例如保留当前物理扫描范围与训练/评估精度：
+
+```bash
+mkdir -p logs
+sbatch --export=ALL,SCHEDULE=four-stage,DIRECTION=down,V_MIN=1.5,V_MAX=3.5,V_STEP=0.2,SWEEP_SIZE=90,EVAL_SAMPLES=16384 \
+  ed_benchmark/vmc_zeroT/slurm_periodic72_cpu.sh
+```
+
+四阶段脚本默认输出到 `results/periodic72_L1xL2_four_stage/...`，避免与旧三阶段目录混用。
+旧任务不能通过 `--resume` 把已经走过的三阶段轨迹改写成四阶段；新计划使用新目录。
+同一个四阶段计划可正常续算，包含过渡段边界；链、RNG、参数、阶段 lr/shift 均有回归测试。
+`summary.json` 的 `phase_names` 顺序为 early/late/transition/refine。
+
+288-site 非零 backflow 的同状态过渡设置检查中，4096 samples、lr=0.01、shift=0.03
+保持了请求的 shift，无额外 damping，原方程残差 7.83e-7，line-search 第一轮接受。
+这是求解可行性检查，不是四阶段优于三阶段的收敛证明；数据见
+[4096 样本过渡段检查](reference_results/four_stage_transition_288_4096/README.md)。
+
 ## 输出和面内 pseudospin CO
 
 保留密度、全键电流、LC same/opposite、CO、三 M pseudospin、s/d+id 远距离配对等输出。

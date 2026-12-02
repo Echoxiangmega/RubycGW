@@ -37,7 +37,7 @@ from scipy.sparse.linalg import eigsh
 
 from unrestricted_ansatz import (FullSpaceTrial, primitive_geometry, particle_number,
     ExactProblem, Metropolis, mc_evaluation, energy_gradient, sr_direction, FiniteDepthBFGS, InsufficientESS)
-from unrestricted_schedule import (SCHEDULE_DEFAULTS,add_schedule_arguments,point_schedule,
+from unrestricted_schedule import (SCHEDULE_DEFAULTS,FOUR_STAGE_KEYS,add_schedule_arguments,point_schedule,
     validate_schedule,training_phase,training_budgets)
 from unrestricted_optimization import (split_chains,subset_evaluation,
     limit_wavefunction_step,validation_check)
@@ -563,6 +563,8 @@ def worker(a):
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
+        phase_names=a.get('phase_names',['constant'] if a.get('schedule','constant')=='constant'
+            else ['early','late','transition','refine'] if a.get('schedule')=='four-stage' else ['early','late','refine']),
         phase_learning_rates=a.get('phase_learning_rates',[a['learning_rate']]),
         phase_sr_shifts=a.get('phase_sr_shifts',[a['sr_shift']]),
         scan_mode=a.get('scan_mode','independent'),direction=a.get('direction','up'),
@@ -729,7 +731,9 @@ def resolve_arguments(argv=None):
     explicit = {options[token.split('=',1)[0]] for token in argv if token.split('=',1)[0] in options}
     staged = set(SCHEDULE_DEFAULTS)-{'schedule'}
     if not args['resume'] and 'schedule' not in explicit:
-        if explicit & staged:
+        if explicit & FOUR_STAGE_KEYS:
+            args['schedule'] = 'four-stage'
+        elif explicit & staged:
             args['schedule'] = 'three-stage'
         elif explicit & {'steps','samples'}:
             args['schedule'] = 'constant'

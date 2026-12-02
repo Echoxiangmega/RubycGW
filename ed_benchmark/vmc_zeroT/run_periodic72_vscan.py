@@ -2,7 +2,7 @@
 """V sweep of L1 x L2 translation-encoded 72-site Ruby supercells.
 
 Default: number-projected Pfaffian, SR with automatic Woodbury/CG selection,
-three-stage anchor/continuation schedules and independent final observables.
+three-stage or optional four-stage schedules and independent final observables.
 L1=L2=2 gives 288 sites, equal to the historical ring3 4x4 physical torus.
 """
 import sys

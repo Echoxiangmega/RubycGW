@@ -2,6 +2,7 @@
 import sys
 import subprocess
 import json
+import csv
 import os
 from pathlib import Path
 import numpy as np
@@ -174,24 +175,34 @@ def test_density_pseudospin_frame_and_exact_classical_structure(tmp_path):
     assert abs(result['CO_ps_xy_connected_qmax'])<1e-12
 
 
-def test_real_cli_stages_extra_random_continuation_and_resume(tmp_path):
+@pytest.mark.parametrize('schedule',['three-stage','four-stage'])
+def test_real_cli_stages_extra_random_continuation_and_resume(tmp_path,schedule):
+    total = 4 if schedule=='four-stage' else 3
+    samples = [8,12,14,16] if total==4 else [8,12,16]
     script = ROOT/'ed_benchmark/vmc_zeroT/run_periodic72_vscan.py'
     cmd = [sys.executable,str(script),'--output',str(tmp_path),'--L1','1','--L2','1',
         '--nf','2','--seeds','normal','--random-seeds','2','--seed-index','2',
-        '--V-values','.5','.7','--direction','down','--schedule','three-stage',
-        '--anchor-iter','3','--anchor-switch1','1','--anchor-switch2','2',
-        '--cont-iter','3','--cont-switch1','1','--cont-switch2','2',
+        '--V-values','.5','.7','--direction','down','--schedule',schedule,
+        '--anchor-iter',str(total),'--anchor-switch1','1','--anchor-switch2','2',
+        '--cont-iter',str(total),'--cont-switch1','1','--cont-switch2','2',
         '--train-samples-early','8','--train-samples-late','12','--train-samples-refine','16',
         '--eval-samples','8','--chains','2','--burn','0','--eval-burn','0','--thin','1',
         '--sweep-size','1','--pair-samples','0','--chunk-size','8','--progress-interval','1',
         '--log-level','verbose']
+    if total==4:
+        cmd += ['--anchor-switch3','3','--cont-switch3','3','--train-samples-transition','14',
+                '--anchor-shift-transition','.03','--cont-shift-transition','.02']
     env = dict(os.environ,OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1')
     result = subprocess.run(cmd,env=env,cwd=ROOT,capture_output=True,text=True,check=True)
     assert 'Woodbury' in result.stdout and '[########################] 100.0%' in result.stdout
     paths = [tmp_path/f'V_{v}'/'pfaffian/random_0001/sr' for v in ('0p7','0p5')]
     for i,path in enumerate(paths):
         s = json.loads((path/'summary.json').read_text())
-        assert s['phase_samples']==[8,12,16] and s['steps_completed']==3
+        assert s['phase_samples']==samples and s['steps_completed']==total
+        if total==4:
+            trace = list(csv.DictReader((path/'history.csv').open()))
+            assert [r['stage'] for r in trace]==['early','late','transition','refine']
+            assert float(trace[2]['sr_shift_requested'])==(.03 if i==0 else .02)
         assert s['point_role']==('anchor' if i==0 else 'continuation')
         assert 'CO_ps_xy_qmax' in s and s['variational_cell_sites']==72
         assert s['rng_seed']==branch_rng_seed(2026,'random_0001')
@@ -203,5 +214,5 @@ def test_real_cli_stages_extra_random_continuation_and_resume(tmp_path):
     (paths[1]/'summary.json').unlink()
     resumed = subprocess.run([sys.executable,str(script),'--output',str(tmp_path),'--resume'],
         env=env,cwd=ROOT,capture_output=True,text=True,check=True)
-    assert 'final evaluation after 3 steps' in resumed.stdout
+    assert f'final evaluation after {total} steps' in resumed.stdout
     np.testing.assert_array_equal(np.load(paths[1]/'final_params.npz')['theta'],expected)

@@ -59,21 +59,40 @@ MAX_BACKTRACKS="${MAX_BACKTRACKS:-12}"
 MIN_ESS_FRACTION="${MIN_ESS_FRACTION:-0.3}"
 # Training schedule. Edit the defaults here when submitting without --export.
 SCHEDULE="${SCHEDULE:-three-stage}"
-ANCHOR_ITER="${ANCHOR_ITER:-230}"
-ANCHOR_SWITCH1="${ANCHOR_SWITCH1:-80}"
-ANCHOR_SWITCH2="${ANCHOR_SWITCH2:-180}"
-CONT_ITER="${CONT_ITER:-160}"
-CONT_SWITCH1="${CONT_SWITCH1:-50}"
-CONT_SWITCH2="${CONT_SWITCH2:-120}"
+if [[ "$SCHEDULE" == four-stage ]]; then
+  # 120 + 140 + 60 + 40 anchor steps; 50 + 70 + 60 + 40 continuation.
+  ANCHOR_ITER="${ANCHOR_ITER:-360}"
+  ANCHOR_SWITCH1="${ANCHOR_SWITCH1:-120}"
+  ANCHOR_SWITCH2="${ANCHOR_SWITCH2:-260}"
+  ANCHOR_SWITCH3="${ANCHOR_SWITCH3:-320}"
+  CONT_ITER="${CONT_ITER:-220}"
+  CONT_SWITCH1="${CONT_SWITCH1:-50}"
+  CONT_SWITCH2="${CONT_SWITCH2:-120}"
+  CONT_SWITCH3="${CONT_SWITCH3:-180}"
+  TRAIN_SAMPLES_REFINE="${TRAIN_SAMPLES_REFINE:-8192}"
+  ANCHOR_LR_MID="${ANCHOR_LR_MID:-0.02}"
+  ANCHOR_SHIFT_REFINE="${ANCHOR_SHIFT_REFINE:-${SR_SHIFT:-0.03}}"
+  CONT_SHIFT_REFINE="${CONT_SHIFT_REFINE:-${SR_SHIFT:-0.03}}"
+else
+  ANCHOR_ITER="${ANCHOR_ITER:-230}"
+  ANCHOR_SWITCH1="${ANCHOR_SWITCH1:-80}"
+  ANCHOR_SWITCH2="${ANCHOR_SWITCH2:-180}"
+  CONT_ITER="${CONT_ITER:-160}"
+  CONT_SWITCH1="${CONT_SWITCH1:-50}"
+  CONT_SWITCH2="${CONT_SWITCH2:-120}"
+fi
 TRAIN_SAMPLES_EARLY="${TRAIN_SAMPLES_EARLY:-1024}"
 TRAIN_SAMPLES_LATE="${TRAIN_SAMPLES_LATE:-2048}"
 TRAIN_SAMPLES_REFINE="${TRAIN_SAMPLES_REFINE:-4096}"
+TRAIN_SAMPLES_TRANSITION="${TRAIN_SAMPLES_TRANSITION:-4096}"
 ANCHOR_LR="${ANCHOR_LR:-0.03}"
 ANCHOR_LR_MID="${ANCHOR_LR_MID:-0.015}"
 ANCHOR_LR_REFINE="${ANCHOR_LR_REFINE:-0.005}"
 CONT_LR="${CONT_LR:-0.015}"
 CONT_LR_MID="${CONT_LR_MID:-0.0075}"
 CONT_LR_REFINE="${CONT_LR_REFINE:-0.003}"
+ANCHOR_LR_TRANSITION="${ANCHOR_LR_TRANSITION:-0.01}"
+CONT_LR_TRANSITION="${CONT_LR_TRANSITION:-0.005}"
 # SR_SHIFT overrides every omitted stage default, for legacy/custom scripts.
 ANCHOR_SHIFT="${ANCHOR_SHIFT:-${SR_SHIFT:-0.10}}"
 ANCHOR_SHIFT_MID="${ANCHOR_SHIFT_MID:-${SR_SHIFT:-0.05}}"
@@ -81,8 +100,10 @@ ANCHOR_SHIFT_REFINE="${ANCHOR_SHIFT_REFINE:-${SR_SHIFT:-0.05}}"
 CONT_SHIFT="${CONT_SHIFT:-${SR_SHIFT:-0.10}}"
 CONT_SHIFT_MID="${CONT_SHIFT_MID:-${SR_SHIFT:-0.05}}"
 CONT_SHIFT_REFINE="${CONT_SHIFT_REFINE:-${SR_SHIFT:-0.05}}"
-if [[ "$SCHEDULE" != three-stage && "$SCHEDULE" != constant ]]; then
-  echo "SCHEDULE must be three-stage or constant" >&2; exit 2
+ANCHOR_SHIFT_TRANSITION="${ANCHOR_SHIFT_TRANSITION:-${SR_SHIFT:-0.03}}"
+CONT_SHIFT_TRANSITION="${CONT_SHIFT_TRANSITION:-${SR_SHIFT:-0.03}}"
+if [[ "$SCHEDULE" != three-stage && "$SCHEDULE" != four-stage && "$SCHEDULE" != constant ]]; then
+  echo "SCHEDULE must be three-stage, four-stage or constant" >&2; exit 2
 fi
 if [[ "$DIRECTION" != up && "$DIRECTION" != down ]]; then
   echo "DIRECTION must be up or down" >&2; exit 2
@@ -90,7 +111,11 @@ fi
 if [[ "$SCAN_MODE" != continuation && "$SCAN_MODE" != independent ]]; then
   echo "SCAN_MODE must be continuation or independent" >&2; exit 2
 fi
-OUT_ROOT="${OUT_ROOT:-$REPO/results/periodic72_${L1}x${L2}}"
+if [[ "$SCHEDULE" == four-stage ]]; then
+  OUT_ROOT="${OUT_ROOT:-$REPO/results/periodic72_${L1}x${L2}_four_stage}"
+else
+  OUT_ROOT="${OUT_ROOT:-$REPO/results/periodic72_${L1}x${L2}}"
+fi
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
@@ -130,8 +155,8 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_periodic72_vscan.py
   --progress-interval "$PROGRESS_INTERVAL"
   --log-level "$LOG_LEVEL"
   --rng-seed "${RNG_SEED:-2026}" --output "$OUT")
-if [[ "$SCHEDULE" == three-stage ]]; then
-  CMD+=(--schedule three-stage
+if [[ "$SCHEDULE" == three-stage || "$SCHEDULE" == four-stage ]]; then
+  CMD+=(--schedule "$SCHEDULE"
     --anchor-iter "$ANCHOR_ITER" --anchor-switch1 "$ANCHOR_SWITCH1" --anchor-switch2 "$ANCHOR_SWITCH2"
     --cont-iter "$CONT_ITER" --cont-switch1 "$CONT_SWITCH1" --cont-switch2 "$CONT_SWITCH2"
     --train-samples-early "$TRAIN_SAMPLES_EARLY" --train-samples-late "$TRAIN_SAMPLES_LATE"
@@ -140,6 +165,12 @@ if [[ "$SCHEDULE" == three-stage ]]; then
     --cont-lr "$CONT_LR" --cont-lr-mid "$CONT_LR_MID" --cont-lr-refine "$CONT_LR_REFINE"
     --anchor-shift "$ANCHOR_SHIFT" --anchor-shift-mid "$ANCHOR_SHIFT_MID" --anchor-shift-refine "$ANCHOR_SHIFT_REFINE"
     --cont-shift "$CONT_SHIFT" --cont-shift-mid "$CONT_SHIFT_MID" --cont-shift-refine "$CONT_SHIFT_REFINE")
+  if [[ "$SCHEDULE" == four-stage ]]; then
+    CMD+=(--anchor-switch3 "$ANCHOR_SWITCH3" --cont-switch3 "$CONT_SWITCH3"
+      --train-samples-transition "$TRAIN_SAMPLES_TRANSITION"
+      --anchor-lr-transition "$ANCHOR_LR_TRANSITION" --cont-lr-transition "$CONT_LR_TRANSITION"
+      --anchor-shift-transition "$ANCHOR_SHIFT_TRANSITION" --cont-shift-transition "$CONT_SHIFT_TRANSITION")
+  fi
 else
   CMD+=(--schedule constant --steps "${STEPS:-100}" --samples "${SAMPLES:-1024}"
     --learning-rate "${LEARNING_RATE:-0.05}")

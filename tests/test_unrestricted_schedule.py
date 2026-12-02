@@ -29,6 +29,108 @@ def config(path):
     return a
 
 
+def four_config(path):
+    a = dict(config(path),schedule='four-stage',optimizer='sr',
+        anchor_iter=8,anchor_switch1=2,anchor_switch2=4,anchor_switch3=6,
+        cont_iter=4,cont_switch1=1,cont_switch2=2,cont_switch3=3,
+        train_samples_early=8,train_samples_late=12,train_samples_transition=16,train_samples_refine=20,
+        anchor_lr=.03,anchor_lr_mid=.02,anchor_lr_transition=.01,anchor_lr_refine=.005,
+        anchor_shift=.1,anchor_shift_mid=.05,anchor_shift_transition=.03,anchor_shift_refine=.02,
+        cont_shift=.09,cont_shift_mid=.06,cont_shift_transition=.04,cont_shift_refine=.01)
+    a.update(point_schedule(a,True))
+    return a
+
+
+def test_four_stage_inserts_transition_and_defaults_do_not_change_three_stage(tmp_path):
+    a = four_config(tmp_path)
+    validate_schedule(a)
+    p = point_schedule(a,True)
+    assert p['phase_switches']==[2,4,6]
+    assert p['phase_names']==['early','late','transition','refine']
+    assert p['phase_samples']==[8,12,16,20]
+    assert p['phase_learning_rates']==[.03,.02,.01,.005]
+    assert p['phase_sr_shifts']==[.1,.05,.03,.02]
+    assert [training_phase(a,k)['stage'] for k in range(8)]==[
+        'early','early','late','late','transition','transition','refine','refine']
+    assert point_schedule(a,False)['phase_sr_shifts']==[.09,.06,.04,.01]
+    legacy = dict(SCHEDULE_DEFAULTS,schedule='four-stage',steps=100,samples=512,learning_rate=.05,chains=16)
+    assert point_schedule(legacy,True)['phase_switches']==[80,180,205]
+    assert point_schedule(legacy,False)['phase_switches']==[50,120,140]
+    assert point_schedule(dict(legacy,schedule='three-stage'),True)['phase_switches']==[80,180]
+    for changes in (dict(anchor_switch3=3),dict(anchor_switch3=9),
+                    dict(train_samples_transition=15),dict(anchor_lr_transition=0),
+                    dict(cont_shift_transition=float('nan'))):
+        with pytest.raises(ValueError):validate_schedule(dict(a,**changes))
+
+
+def test_four_stage_cli_inference_and_old_worker_config(tmp_path):
+    a = resolve_arguments(['--anchor-switch3','210'])
+    assert a['schedule']=='four-stage' and a['anchor_switch3']==210
+    assert resolve_arguments(['--train-samples-transition','2048'])['schedule']=='four-stage'
+    assert resolve_arguments(['--anchor-switch2','180'])['schedule']=='three-stage'
+    old = point_schedule(dict(config(tmp_path)),True)
+    old.pop('phase_names')
+    assert training_phase(old,4)['stage']=='refine'
+
+
+@pytest.mark.parametrize('schedule',['three-stage','four-stage'])
+def test_submission_script_passes_stage_controls(tmp_path,schedule):
+    bindir = tmp_path/'bin';bindir.mkdir()
+    capture = tmp_path/'args.json'
+    stub = bindir/'python'
+    stub.write_text('#!'+sys.executable+'\nimport json,os,sys\n'
+        'if "--list-seeds" in sys.argv: print("0\\tnormal")\n'
+        'else:\n with open(os.environ["CAPTURE"],"w") as f: json.dump(sys.argv[1:],f)\n')
+    stub.chmod(0o755)
+    env = {k:v for k,v in os.environ.items() if not k.startswith(('SLURM_','ANCHOR_','CONT_',
+        'TRAIN_SAMPLES_','SR_SHIFT','CONDA_BASE','SCHEDULE','OUT_ROOT','RESUME'))}
+    env.update(PATH=str(bindir)+os.pathsep+env['PATH'],CAPTURE=str(capture),REPO=str(ROOT),
+        SCHEDULE=schedule,PRESET_SEEDS='normal',RANDOM_SEEDS='0')
+    subprocess.run(['bash',str(ROOT/'ed_benchmark/vmc_zeroT/slurm_periodic72_cpu.sh')],
+        env=env,cwd=ROOT,check=True,capture_output=True,text=True)
+    args = json.loads(capture.read_text())
+    value = lambda flag:args[args.index(flag)+1]
+    assert value('--schedule')==schedule
+    assert value('--log-level')=='compact'
+    if schedule=='four-stage':
+        assert value('--anchor-iter')=='360' and value('--anchor-switch3')=='320'
+        assert value('--cont-iter')=='220' and value('--cont-switch3')=='180'
+        assert value('--train-samples-transition')=='4096'
+        assert value('--train-samples-refine')=='8192'
+        assert value('--anchor-lr-transition')=='0.01'
+        assert value('--anchor-shift-transition')=='0.03'
+        assert value('--anchor-shift-refine')=='0.03'
+        assert 'four_stage' in value('--output')
+    else:
+        assert value('--anchor-iter')=='230'
+        assert value('--train-samples-refine')=='4096'
+        assert value('--anchor-shift-refine')=='0.05'
+        assert '--anchor-switch3' not in args and '--train-samples-transition' not in args
+
+
+@pytest.mark.parametrize('after',[4,5,6])
+def test_four_stage_resume_preserves_parameters_rng_and_stage_shifts(tmp_path,monkeypatch,after):
+    full,split = tmp_path/'full',tmp_path/'split'
+    worker(four_config(full))
+    original = Metropolis.draw
+    count = [0]
+    def interrupted(self,*args,**kwargs):
+        count[0] += 1
+        if count[0]==after+1:raise RuntimeError('four-stage interruption')
+        return original(self,*args,**kwargs)
+    monkeypatch.setattr(Metropolis,'draw',interrupted)
+    with pytest.raises(RuntimeError,match='four-stage interruption'):worker(four_config(split))
+    monkeypatch.setattr(Metropolis,'draw',original)
+    worker(dict(four_config(split),resume=True))
+    with np.load(full/'checkpoint.npz') as a,np.load(split/'checkpoint.npz') as b:
+        np.testing.assert_array_equal(a['theta'],b['theta'])
+        np.testing.assert_array_equal(a['sampler_occ'],b['sampler_occ'])
+        assert str(a['sampler_rng_json'])==str(b['sampler_rng_json'])
+    rows = list(csv.DictReader((split/'history.csv').open()))
+    assert [float(r['sr_shift_requested']) for r in rows]==[.1,.1,.05,.05,.03,.03,.02,.02]
+    assert json.loads((split/'summary.json').read_text())['phase_names']==['early','late','transition','refine']
+
+
 def test_default_budgets_switches_and_samples():
     a = dict(SCHEDULE_DEFAULTS,schedule='three-stage',steps=100,samples=512,learning_rate=.05,chains=16)
     validate_schedule(a)
