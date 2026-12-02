@@ -4,6 +4,47 @@ import numpy as np
 from scipy.linalg import cho_factor,cho_solve
 
 
+def diagonal_scaled_direction(design,gradient,shift,tol=1e-6,maxiter=100,
+                              diagonal_floor=1e-6,**kwargs):
+    """Optional scale-aware SR: (R.T R + lambda D)x=g.
+
+    D_i=max(S_ii, floor*max(S_ii)). All coordinates remain trainable.
+    Rescale the existing design in place and restore it even on exceptions,
+    avoiding another samples-by-parameters allocation. Solver/preconditioner
+    internals are reused; check the residual in the original coordinates.
+    This intentionally changes regularization, not the variational family.
+    """
+    if np.iscomplexobj(design) or not 0 < diagonal_floor <= 1:
+        raise ValueError('Diagonal SR requires a real design and floor in (0,1]')
+    if not np.all(np.isfinite(design)) or not np.all(np.isfinite(gradient)):
+        raise FloatingPointError('Nonfinite SR derivatives/force')
+    diagonal = np.einsum('ij,ij->j',design,design)
+    metric_scale = max(float(diagonal.max()),np.finfo(float).tiny)
+    damping = np.maximum(diagonal,max(metric_scale*diagonal_floor,np.finfo(float).tiny))
+    root = np.sqrt(damping)
+    # Bound conversion of the scaled residual into original coordinates.
+    inner_tol = tol*np.sqrt(float(damping.min()/damping.max()))
+    from unrestricted_ansatz import sr_direction
+    design /= root
+    try:
+        direction,info = sr_direction(design,gradient/root,shift,inner_tol,maxiter,**kwargs)
+        direction /= root
+    finally:
+        design *= root
+    regularizer = info['sr_shift_effective']*damping+info['sr_relative_shift']*diagonal
+    residual = float(np.linalg.norm(design.T@(design@direction)+regularizer*direction-gradient)
+                     /max(float(np.linalg.norm(gradient)),1e-30))
+    if not np.isfinite(residual) or residual > tol*(1+1e-3)+1e-12:
+        raise np.linalg.LinAlgError(f'Diagonal SR original-coordinate residual {residual:g} exceeds {tol:g}')
+    scaled_fixed = info['sr_fixed_shift_relative_residual']
+    info.update(sr_regularization='diagonal',sr_diagonal_floor=diagonal_floor,
+        sr_metric_diagonal_min=float(diagonal.min()),sr_metric_diagonal_max=float(diagonal.max()),
+        sr_scaled_relative_residual=info['cg_relative_residual'],cg_relative_residual=residual,
+        sr_scaled_fixed_shift_relative_residual=scaled_fixed,
+        sr_fixed_shift_relative_residual=residual if info['sr_regularization_retries']==0 else None)
+    return direction,info
+
+
 def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
                         maxiter=100, rank=64, progress=None):
     """Exact ridge SR through sample CG with a column-block preconditioner.

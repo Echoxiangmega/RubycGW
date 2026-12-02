@@ -241,7 +241,8 @@ def make_trial(g, nf, a):
             star=star,amplitude_kernel=a.get('amplitude_kernel','cached'),random_kind=a.get('random_kind','mixed'),
             random_amplitude=a.get('random_amplitude',.5),kernel_backend=a.get('kernel_backend','auto'))
     return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
-                          amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'))
+                          amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'),
+                          derivative_kernel=a.get('derivative_kernel','auto'))
 
 
 def source_hashes(a):
@@ -393,11 +394,17 @@ def worker(a):
             if a['optimizer']=='sr':
                 residual_force = ev.residual if ev.psi is not None else np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
                 sample_force = 2*np.r_[residual_force.real,residual_force.imag]
-                direction,info = sr_direction(jac,grad,phase['sr_shift'],a['cg_tol'],a['cg_maxiter'],
+                solve_sr = sr_direction
+                extra_sr = {}
+                if a.get('sr_regularization','absolute') == 'diagonal':
+                    from unrestricted_sr import diagonal_scaled_direction
+                    solve_sr = diagonal_scaled_direction
+                    extra_sr['diagonal_floor'] = a.get('sr_diagonal_floor',1e-6)
+                direction,info = solve_sr(jac,grad,phase['sr_shift'],a['cg_tol'],a['cg_maxiter'],
                     solver=a.get('sr_solver','auto'),dual_max_rows=a.get('sr_dual_max_rows',2048),
                     progress=progress('SR solve '+label),sample_force=sample_force,
                     preconditioner=a.get('sr_preconditioner','auto'),
-                    precondition_rank=a.get('sr_precondition_rank',64))
+                    precondition_rank=a.get('sr_precondition_rank',64),**extra_sr)
                 del jac
                 if info['sr_regularization_retries'] and (verbose or not history or
                         history[-1].get('sr_shift_effective') != info['sr_shift_effective'] or
@@ -512,6 +519,8 @@ def worker(a):
             write_csv(out/'history.csv',history)
             sr_status = (f", shift={info['sr_shift_effective']:g}, rel={info['sr_relative_shift']:g}"
                          if a['optimizer']=='sr' else '')
+            if a['optimizer']=='sr' and a.get('sr_regularization','absolute')=='diagonal':
+                sr_status += ', reg=diagonal'
             lr_status = (f", lr={phase['learning_rate']:.6g}, segment={phase['lr_segment']}/{phase['lr_segments']}"
                          if a.get('schedule')=='four-stage-decay' else '')
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
@@ -564,6 +573,8 @@ def worker(a):
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         rng_seed=a['rng_seed'],
         kernel_backend=trial.kernel_backend,kernel_backend_requested=a.get('kernel_backend','auto'),
+        derivative_kernel=a.get('derivative_kernel','auto'),
+        derivative_fallbacks=trial.derivative_fallbacks,
         schedule=a.get('schedule','constant'),point_role=a.get('point_role','anchor'),target_steps=a['steps'],
         sweep_size=nf if a.get('sweep_size') is None else a['sweep_size'],
         phase_switches=a.get('phase_switches',[]),phase_samples=a.get('phase_samples',[a['samples']]),
@@ -583,6 +594,7 @@ def worker(a):
         n_real_parameters=trial.nparam,
         bfgs_depth=a['bfgs_depth'],backflow=a['backflow'],initial_parameter_sha256=init_hash,
         mc_force_estimator='complex_centered_covariance',sr_solver=a.get('sr_solver','auto'),
+        sr_regularization=a.get('sr_regularization','absolute'),sr_diagonal_floor=a.get('sr_diagonal_floor',1e-6),
         sr_dual_max_rows=a.get('sr_dual_max_rows',2048),
         sr_preconditioner=a.get('sr_preconditioner','auto'),sr_precondition_rank=a.get('sr_precondition_rank',64),
         wavefunction_radius=a.get('wavefunction_radius',.1),validation_fraction=a.get('validation_fraction',.25),
@@ -690,6 +702,8 @@ def parser():
                    help='cached: exact low-rank determinant/Pfaffian updates; full: recompute every target for verification')
     p.add_argument('--kernel-backend',choices=['auto','numpy','numba'],default='auto',
                    help='auto: strict complex128 compiled kernels if Numba is installed, otherwise NumPy')
+    p.add_argument('--derivative-kernel',choices=['auto','dense'],default='auto',
+                   help='auto: exact sparse full-space Pf derivatives with Numba; dense: independent reference')
     p.add_argument('--jastrow-shells',type=int,default=4)
     p.add_argument('--mode',choices=['mc','exact'],default='mc')
     p.add_argument('--ed',action='store_true',help='Solve ED and evaluate final states by exact fixed-N sum')
@@ -715,6 +729,10 @@ def parser():
     p.add_argument('--validation-fraction',type=float,default=.25,help='Fraction of whole MC chains held out of BFGS gradients; 0 disables')
     p.add_argument('--validation-sigma',type=float,default=0.,help='Allowed held-out energy increase in paired standard errors; default requires nonincrease')
     p.add_argument('--sr-shift',type=float,default=.05)
+    p.add_argument('--sr-regularization',choices=['absolute','diagonal'],default='absolute',
+                   help='absolute: legacy shift I; diagonal: optional scale-aware shift diag(S) with a positive floor')
+    p.add_argument('--sr-diagonal-floor',type=float,default=1e-6,
+                   help='For diagonal SR: minimum damping diagonal as a fraction of max diag(S)')
     p.add_argument('--sr-solver',choices=['auto','cg','woodbury'],default='auto',help='auto: sample-space Woodbury for small MC pools and large P; parameter CG otherwise')
     p.add_argument('--sr-dual-max-rows',type=int,default=2048,help='Auto Woodbury limit on stacked real/imaginary sample rows (2 x samples)')
     p.add_argument('--sr-preconditioner',choices=['auto','diagonal','sample-lowrank'],default='auto',
@@ -786,6 +804,8 @@ def check_resume_settings(saved, settings):
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
     mutable.add('kernel_backend')
+    mutable.add('derivative_kernel')
+    mutable.update({'sr_regularization','sr_diagonal_floor'})
     mutable.add('log_level')
     mutable.update({'sr_preconditioner','sr_precondition_rank'})
     mutable.update(k for k in SCHEDULE_DEFAULTS if '_shift' in k)
@@ -793,6 +813,7 @@ def check_resume_settings(saved, settings):
         # Adding other branches does not change this branch's selected seed.
         mutable.update({'random_seeds','seed_candidates','seed_index'})
     defaults = dict(SCHEDULE_DEFAULTS,log_level='compact',sr_preconditioner='auto',sr_precondition_rank=64,
+                    sr_regularization='absolute',sr_diagonal_floor=1e-6,
                     geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     saved = dict(defaults,**saved)
@@ -886,6 +907,8 @@ def main(result_name='comparison'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
     validate_schedule(a)
+    if not np.isfinite(a['sr_diagonal_floor']) or not 0 < a['sr_diagonal_floor'] <= 1:
+        raise ValueError('--sr-diagonal-floor must be finite and in (0,1]')
     if not np.isfinite(a['progress_interval']) or a['progress_interval'] < 0:
         raise ValueError('--progress-interval must be finite and nonnegative')
     if a['sweep_size'] is not None and a['sweep_size'] < 1:

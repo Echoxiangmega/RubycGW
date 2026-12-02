@@ -72,12 +72,16 @@ def logpf_batch(matrix):
 
 class FullSpaceTrial:
     def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None,
-                 amplitude_kernel='cached',kernel_backend='auto'):
+                 amplitude_kernel='cached',kernel_backend='auto',derivative_kernel='auto'):
         if ansatz not in ('slater', 'pfaffian'):
             raise ValueError(ansatz)
         if ansatz == 'pfaffian' and nf % 2:
             raise ValueError('This number-projected Pfaffian requires even Nf; use Slater for odd Nf')
         self.g, self.nf, self.ansatz = g, nf, ansatz
+        if derivative_kernel not in ('auto','dense'):
+            raise ValueError('derivative kernel must be auto or dense')
+        self.derivative_kernel = derivative_kernel
+        self.derivative_fallbacks = 0
         if amplitude_kernel not in ('cached','full'):
             raise ValueError(amplitude_kernel)
         self.amplitude_kernel = amplitude_kernel
@@ -94,6 +98,8 @@ class FullSpaceTrial:
         self.shape = (g.Ns, nf) if ansatz == 'slater' else (g.Ns, g.Ns)
         self.norb = g.Ns*nf if ansatz == 'slater' else len(self.upper[0])
         self.nj, self.nb = len(self.jmats), len(self.bmats)
+        self.jrows = self.jmats.sum(axis=2)
+        self.jconstants = .5*(nf/g.Ns)**2*self.jrows.sum(axis=1)
         self.nparam = 2*self.norb+self.nj+2*self.nb
         self.eye = np.eye(g.Ns)
         self.edge_i = np.array([e.i for e in g.edges])
@@ -227,6 +233,38 @@ class FullSpaceTrial:
         return np.concatenate([z,1j*z,features*base_factor[:,None],eta,1j*eta],axis=1)
 
     def logderivatives(self, occ, theta):
+        if (type(self) is FullSpaceTrial and self.ansatz=='pfaffian'
+                and self.kernel_backend=='numba' and self.derivative_kernel!='dense'):
+            from unrestricted_compiled import kernels
+            occ = np.asarray(occ,int).reshape(-1,self.nf)
+            prepared = self.prepare(theta)
+            bweights = (prepared.bweights if prepared.has_backflow else
+                        np.zeros(self.btargets.shape,complex))
+            projected,a = kernels()[4](prepared.matrix,self.btargets,bweights,prepared.nu,occ)
+            try:
+                c = np.linalg.inv(a).swapaxes(1,2)
+            except np.linalg.LinAlgError:
+                self.derivative_fallbacks += len(occ)
+                return self.dense_logderivatives(occ,theta)
+            # Reordered contractions can amplify roundoff near nodes. Use
+            # the same conservative condition threshold as the ratio cache.
+            condition = abs(a).sum(axis=2).max(axis=1)*abs(c).sum(axis=1).max(axis=1)
+            bad = ~np.all(np.isfinite(c),axis=(1,2)) | (condition>1e10)
+            if np.all(bad):
+                self.derivative_fallbacks += len(occ)
+                return self.dense_logderivatives(occ,theta)
+            c[bad] = 0.
+            z,features,eta = kernels()[6](c,projected,occ,self.btargets,bweights,prepared.nu,
+                self.bmats,self.jmats,self.jrows,self.jconstants)
+            result = np.concatenate([z,1j*z,features,eta,1j*eta],axis=1)
+            if np.any(bad):
+                self.derivative_fallbacks += int(bad.sum())
+                result[bad] = self.dense_logderivatives(occ[bad],theta)
+            return result
+        return self.dense_logderivatives(occ,theta)
+
+    def dense_logderivatives(self, occ, theta):
+        """Independent dense reference, also used for Slater/tied subclasses."""
         self._current_occ = np.asarray(occ,int).reshape(-1,self.nf)
         logs,a,r,dn,features,matrix = self._parts(occ,theta)
         c = np.linalg.inv(a).swapaxes(1,2)

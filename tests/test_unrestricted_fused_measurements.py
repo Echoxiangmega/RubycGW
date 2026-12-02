@@ -101,7 +101,7 @@ def test_worker_reports_stages_and_reuses_energy_hops(tmp_path,capsys):
     a.update(nf=2,ansatz='pfaffian',optimizer='bfgs',V=1.5,seed='random_pair',
         run_dir=str(tmp_path),output=str(tmp_path),reference=None,steps=1,samples=8,
         eval_samples=16,chains=4,burn=0,eval_burn=0,thin=1,sweep_size=1,
-        chunk_size=8,bfgs_depth=3,measure_orders=True,pair_samples=0)
+        chunk_size=8,bfgs_depth=3,measure_orders=True,pair_samples=0,log_level='verbose')
     worker(a)
     log = capsys.readouterr().out
     for label in ('[worker]','[init]','[step]','[sampling ','[energy ',

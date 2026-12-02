@@ -40,10 +40,11 @@ def kernels():
         rows = decorator(_matrix_rows)
         projection = decorator(_projection)
         tied = decorator(_tied_derivatives)
+        full_derivatives = decorator(_full_pf_derivatives)
         # Compiled functions refer to these dispatchers by module globals.
         globals()['_pf_one_jit'] = pf
         globals()['_pf_many_jit'] = batch
-        _KERNELS = (batch,proposal,accept,rows,projection,tied)
+        _KERNELS = (batch,proposal,accept,rows,projection,tied,full_derivatives)
     return _KERNELS
 
 
@@ -312,3 +313,56 @@ def _tied_derivatives(c,r,occ,targets,target_valid,signed_orbit,norb):
                         if index>0:out[b,index-1] += contribution
                         else:out[b,-index-1] -= contribution
     return out
+
+
+def _full_pf_derivatives(c,projected,occ,targets,bweights,nu,bmats,jmats,jrows,jconstants):
+    """Full-space derivatives using every structurally nonzero backflow entry.
+
+    Evaluate upper(R.T c R), c:(dR F R.T), and Jastrow features without
+    dense R.T c R or dR F products. No truncation, skew approximation, or
+    precision change is made. Keep the dense Python path as a reference.
+    """
+    batch,nf = occ.shape
+    ns,width = targets.shape
+    z = np.zeros((batch,ns*(ns-1)//2),np.complex128)
+    eta = np.zeros((batch,len(bmats)),np.complex128)
+    features = np.empty((batch,len(jmats)),np.float64)
+    for b in range(batch):
+        filled = np.zeros(ns,np.bool_)
+        for i in range(nf):filled[occ[b,i]] = True
+        coeff = np.empty((nf,width),np.complex128)
+        for i in range(nf):
+            site = occ[b,i]
+            for p in range(width):
+                a = targets[site,p]
+                dn = (1. if filled[a] else 0.)-nu
+                coeff[i,p] = bweights[site,p]*dn+(1. if p==0 else 0.)
+                # A coefficient can currently be zero while its eta derivative
+                # is nonzero (notably at the initial zero-backflow state).
+                inner = 0j
+                for j in range(nf):inner += c[b,i,j]*projected[b,a,j]
+                for k in range(len(bmats)):
+                    eta[b,k] += bmats[k,site,a]*dn*inner
+        for i in range(nf):
+            for j in range(nf):
+                value = c[b,i,j]
+                if value==0:continue
+                for p in range(width):
+                    left = coeff[i,p]
+                    if left==0:continue
+                    a = targets[occ[b,i],p]
+                    for q in range(width):
+                        right = coeff[j,q]
+                        if right==0:continue
+                        d = targets[occ[b,j],q]
+                        if a<d:
+                            index = a*(2*ns-a-1)//2+d-a-1
+                            z[b,index] += left*value*right
+        for k in range(len(jmats)):
+            value = jconstants[k]
+            for i in range(nf):
+                site = occ[b,i]
+                value -= nu*jrows[k,site]
+                for j in range(nf):value += .5*jmats[k,site,occ[b,j]]
+            features[b,k] = value
+    return z,features,eta

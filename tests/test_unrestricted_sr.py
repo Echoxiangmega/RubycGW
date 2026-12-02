@@ -10,6 +10,44 @@ from unrestricted_ansatz import (FullSpaceTrial,primitive_geometry,ExactProblem,
 from unrestricted_sr import woodbury_direction,sample_cg_direction
 
 
+@pytest.mark.parametrize('solver',['cg','woodbury'])
+def test_diagonal_scaled_sr_solves_original_metric_without_deleting_coordinates(solver):
+    from unrestricted_sr import diagonal_scaled_direction
+    rng = np.random.default_rng(241)
+    r = rng.normal(size=(24,80))*np.geomspace(.01,10,80)
+    original = r.copy();force = rng.normal(size=len(r));g = r.T@force
+    diagonal = np.einsum('ij,ij->j',r,r)
+    damping = np.maximum(diagonal,diagonal.max()*1e-6)
+    expected = np.linalg.solve(r.T@r+.05*np.diag(damping),g)
+    got,info = diagonal_scaled_direction(r,g,.05,tol=1e-8,maxiter=300,
+        solver=solver,sample_force=force)
+    np.testing.assert_allclose(r,original,rtol=2e-15,atol=1e-14)
+    np.testing.assert_allclose(got,expected,rtol=2e-5,atol=2e-7)
+    assert info['sr_regularization']=='diagonal' and info['cg_relative_residual']<1e-8
+    assert info['sr_regularization_retries']==0
+
+
+def test_diagonal_sr_restores_input_on_solver_failure(monkeypatch):
+    import unrestricted_ansatz
+    from unrestricted_sr import diagonal_scaled_direction
+    r = np.arange(40,dtype=float).reshape(5,8)/7;original = r.copy()
+    def fail(*args,**kwargs):raise RuntimeError('forced diagonal failure')
+    monkeypatch.setattr(unrestricted_ansatz,'sr_direction',fail)
+    with pytest.raises(RuntimeError,match='forced diagonal failure'):
+        diagonal_scaled_direction(r,np.ones(8),.05)
+    np.testing.assert_allclose(r,original,rtol=2e-15,atol=1e-14)
+
+
+def test_diagonal_sr_is_covariant_under_coordinate_rescaling():
+    from unrestricted_sr import diagonal_scaled_direction
+    rng = np.random.default_rng(242)
+    r = rng.normal(size=(20,50));f = rng.normal(size=20);g = r.T@f
+    factors = np.geomspace(.2,5,50)
+    x,_ = diagonal_scaled_direction(r.copy(),g,.1,tol=1e-8,solver='woodbury',sample_force=f)
+    y,_ = diagonal_scaled_direction(r*factors,g*factors,.1,tol=1e-8,solver='woodbury',sample_force=f)
+    np.testing.assert_allclose(x,y*factors,rtol=1e-8,atol=1e-9)
+
+
 def test_sample_block_preconditioner_preserves_requested_ridge_system():
     rng = np.random.default_rng(127)
     r = rng.normal(size=(160,240))*.03
