@@ -108,6 +108,41 @@ def test_encoded_sr_woodbury_residual():
     assert np.linalg.norm(jac.T@(jac@step)+.05*step-grad)/np.linalg.norm(grad)<1e-6
 
 
+def test_invariant_pair_matrix_excludes_an_odd_block_determinant():
+    # Density periodicity does not require the many-body translation phase to
+    # be +1. This determinant has three occupied k=0 modes and one k=(pi,0).
+    t = trial_for(2,2,nf=4)
+    u0,ux = t._embedding((0,0)),t._embedding((1,0))
+    q = np.column_stack([u0[:,:3],ux[:,0]])
+    f = np.outer(q[:,0],q[:,1])-np.outer(q[:,1],q[:,0])
+    f += np.outer(q[:,2],q[:,3])-np.outer(q[:,3],q[:,2])
+    p = t.g.translate((2,-2))
+    rotation = q.conj().T@q[p]
+    np.testing.assert_allclose(q[p],q@rotation,atol=1e-14)
+    np.testing.assert_allclose(np.linalg.det(rotation),-1,atol=1e-14)
+    np.testing.assert_allclose((q@q.conj().T)[np.ix_(p,p)],q@q.conj().T,atol=1e-14)
+    tied = t.unpack(t.pack(f))[0]
+    assert np.linalg.matrix_rank(f,tol=1e-10)==4
+    assert np.linalg.matrix_rank(tied,tol=1e-10)==2
+
+
+def test_unrestricted_pfaffian_exactly_embeds_slater_with_correlators():
+    # The algebra is correct, including identical Jastrow and backflow. Spatial
+    # constraints must be checked separately, as in the preceding test.
+    g = trial_for(1,1,nf=4).g
+    slater = FullSpaceTrial(g,4,'slater',backflow=True,kernel_backend='numpy')
+    pf = FullSpaceTrial(g,4,'pfaffian',backflow=True,kernel_backend='numpy')
+    rng = np.random.default_rng(992)
+    q = np.linalg.qr(rng.normal(size=(g.Ns,4))+1j*rng.normal(size=(g.Ns,4)))[0]
+    j = np.kron(np.eye(2),np.array([[0.,1.],[-1.,0.]]))
+    f = q@j@q.T
+    v = rng.normal(size=pf.nj)*.03
+    eta = (rng.normal(size=pf.nb)+1j*rng.normal(size=pf.nb))*.02
+    occ = np.array([np.sort(rng.choice(g.Ns,4,replace=False)) for _ in range(30)])
+    np.testing.assert_allclose(np.exp(pf.logpsi(occ,pf.pack(f,v,eta))-
+        slater.logpsi(occ,slater.pack(q,v,eta))),1,atol=3e-12)
+
+
 def test_normal_seed_is_an_actual_translation_compatible_determinant():
     from ruby_did_vmc import hopping_matrix
     t = trial_for(2,1,nf=6)

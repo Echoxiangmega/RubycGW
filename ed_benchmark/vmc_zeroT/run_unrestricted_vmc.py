@@ -629,6 +629,10 @@ def worker(a):
     if a.get('schedule') == 'four-stage-decay':
         summary.update(lr_decay_parts=a['lr_decay_parts'],lr_decay_factor=a['lr_decay_factor'],
                        lr_decay_stage_indices=[2,3])
+    if a.get('geometry') == 'periodic72':
+        summary.update(pair_total_supercell_momentum=[0.,0.],
+            momentum_constraint='Invariant pair F and covariant Jastrow/backflow select zero total 72-cell momentum; '
+                                'this does not include every translation-eigenstate Slater determinant.')
     summary.update(order_summary)
     write_json(out/'summary.json',summary)
 

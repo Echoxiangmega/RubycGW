@@ -358,6 +358,7 @@ def plot_maps(out,g,density,rho,jm,pm,pair_rows):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
+    from matplotlib.colors import TwoSlopeNorm
     fig,axes = plt.subplots(1,3,figsize=(16,5))
     segments = [(g.positions[e.i],g.positions[e.j]+g.B@np.asarray(e.winding)) for e in g.edges]
     currents = np.array([-2*g.t[e.kind]*rho[k].imag for k,e in enumerate(g.edges)])
@@ -365,17 +366,22 @@ def plot_maps(out,g,density,rho,jm,pm,pair_rows):
     for ax in axes[:2]:
         ax.add_collection(LineCollection(segments,colors='.75',linewidths=.6))
         ax.set_aspect('equal'); ax.autoscale(); ax.set(xlabel='x',ylabel='y')
-    dots = axes[0].scatter(*g.positions.T,c=density,s=22,cmap='viridis',zorder=3)
+    # Match the historical Slater maps: white at the mean filling, blue/red
+    # below/above it; bond current uses the historical blue-white-red palette.
+    nbar = float(np.mean(density))
+    dev = max(float(np.max(abs(density-nbar))),1e-12)
+    dots = axes[0].scatter(*g.positions.T,c=density,s=22,cmap='coolwarm',
+        norm=TwoSlopeNorm(vmin=nbar-dev,vcenter=nbar,vmax=nbar+dev),zorder=3)
     fig.colorbar(dots,ax=axes[0],label='<n_i>')
     axes[0].set_title('Site density')
-    lines = LineCollection(segments,array=currents,cmap='coolwarm',
+    lines = LineCollection(segments,array=currents,cmap='RdBu_r',
                            linewidths=.5+2*abs(currents)/scale)
     lines.set_clim(-scale,scale); axes[1].add_collection(lines)
     for (a,b),val in zip(segments,currents):
         if abs(val) > scale*.03:
             center = (a+b)/2; delta = .25*(b-a)*np.sign(val)
             axes[1].annotate('',xy=center+delta,xytext=center-delta,
-                arrowprops=dict(arrowstyle='->',color=plt.cm.coolwarm(.5+.5*val/scale),lw=.6+abs(val)/scale))
+                arrowprops=dict(arrowstyle='->',color=plt.cm.RdBu_r(.5+.5*val/scale),lw=.6+abs(val)/scale))
     fig.colorbar(lines,ax=axes[1],label='i to j: -2t Im <c_i^dag c_j>')
     axes[1].set_title('All physical bond currents')
     if pair_rows:

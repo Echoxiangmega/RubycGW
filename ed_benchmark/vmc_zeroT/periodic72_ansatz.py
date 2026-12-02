@@ -3,6 +3,11 @@
 The physical torus contains L1*L2 cells of 72 sites. Only simultaneous
 translations of both indices of F are identified; all relative separations
 and all internal matrix entries remain free, subject to antisymmetry.
+This invariant pair matrix selects zero many-body momentum under these
+translations. In particular, a determinant with odd occupancy of a self-inverse
+supercell momentum block need not belong to this pair-product family. Covariant
+Jastrow/backflow preserves the total momentum, although block occupations are
+not fixed once correlations are included.
 """
 from __future__ import annotations
 
@@ -176,10 +181,14 @@ class Periodic72Trial(FullSpaceTrial):
             occupations[k] += 1; occupations[kminus] += 1
         self.seed_diagnostics = dict(
             initialization_only=True,pair_shell_randomized=bool(random_shell),
+            pair_total_supercell_momentum=[0.,0.],
+            self_inverse_blocks_paired_even=True,
             pair_shell_available=len(shell),pair_shell_selected=remaining,
             pair_shell_energy_tolerance=tolerance,
             kgrid=self.kgrid.tolist(),initial_occupations_per_k=[occupations[tuple(k)] for k in self.kgrid],
-            note='Initial determinant occupations only; unrestricted periodic F has no occupation mask during optimization.')
+            note='Initial determinant occupations only; periodic F has no fixed occupation mask during optimization, '
+                 'but invariant F and covariant Jastrow/backflow preserve zero total 72-cell momentum. '
+                 'Some Slater determinants with other momenta or blocked modes are excluded.')
         f = np.zeros(self.shape,complex); occupied = []
         for _,k,kminus,a,b in selected:
             qa,qb = blocks[k][1][:,a],blocks[kminus][1][:,b]
