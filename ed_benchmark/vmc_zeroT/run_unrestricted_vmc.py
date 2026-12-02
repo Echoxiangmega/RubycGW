@@ -233,6 +233,11 @@ def make_trial(g, nf, a):
         from supercell_ansatz import ring3_periodic_star_formfactor
         scale = 2 if a.get('geometry')=='periodic72' else 1
         star = ring3_periodic_star_formfactor(g,scale*a['L1'],scale*a['L2'])
+    if a.get('trial_kind')=='slater72':
+        from slater72_pretrain import Slater72Trial
+        return Slater72Trial(g,nf,a['slater_L1'],a['slater_L2'],a['slater_occupations'],
+            a['backflow']=='bond',a['jastrow_shells'],star=star,
+            amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'))
     if a.get('geometry')=='periodic72':
         from periodic72_ansatz import Periodic72Trial
         if a['ansatz']!='pfaffian':
@@ -249,6 +254,8 @@ def source_hashes(a):
     names = ['unrestricted_ansatz.py','unrestricted_fast_updates.py','unrestricted_compiled.py','unrestricted_optimization.py','unrestricted_sr.py','run_unrestricted_vmc.py','unrestricted_schedule.py']
     if a.get('schedule') == 'four-stage-decay':
         names.extend(['periodic72_decay_schedule.py','run_periodic72_decay_vscan.py'])
+    if a.get('schedule') == 'slater-pf-decay':
+        names.extend(['hybrid_pf_schedule.py','slater72_pretrain.py','run_slater72_fullpf_vscan.py'])
     if a.get('measure_orders'):
         names.extend(['unrestricted_observables.py','pseudospin_co_observables.py'])
     if a.get('geometry') == 'ring3':
@@ -293,7 +300,7 @@ def worker(a):
             orbit_sign=trial.orbit_sign,cell_matrix=np.array([[2,2],[-2,4]]),
             physical_matrix=g.M,cell_repetitions=[a['L1'],a['L2']])
     def progress(label):
-        return Progress(label,a.get('progress_interval',30.),bar=a.get('geometry')=='periodic72') if verbose else None
+        return Progress(label,a.get('progress_interval',30.),bar=a.get('geometry')=='periodic72' or a.get('progress_bar',False)) if verbose else None
     resuming = a.get('resume',False) and (out/'checkpoint.npz').exists()
     if resuming and (out/'initial_params.npz').exists():
         with np.load(out/'initial_params.npz',allow_pickle=False) as z:
@@ -522,9 +529,11 @@ def worker(a):
             if a['optimizer']=='sr' and a.get('sr_regularization','absolute')=='diagonal':
                 sr_status += ', reg=diagonal'
             lr_status = (f", lr={phase['learning_rate']:.6g}, segment={phase['lr_segment']}/{phase['lr_segments']}"
-                         if a.get('schedule')=='four-stage-decay' else '')
+                         if 'lr_segment' in phase else '')
+            bar = ('['+'#'*int(16*(step+1)/a['steps'])+'-'*(16-int(16*(step+1)/a['steps']))+'] '
+                   if a.get('progress_bar',False) else '')
             print(f"[{a['ansatz']}/{a['optimizer']}/{a['seed']}] {step+1}/{a['steps']} "
-                  f"({100*(step+1)/a['steps']:.1f}%) {phase['stage']} "
+                  f"({100*(step+1)/a['steps']:.1f}%) {bar}{phase['stage']} "
                   f"E={ev.energy:.9f} +/- {ev.error:.3g}, E/site={ev.energy/g.Ns:.9f}, "
                   f"accept={accepted}{sr_status}{lr_status}, dt={row['step_seconds']:.1f}s",flush=True)
     invocation_seconds = time.perf_counter()-opt_start
@@ -645,6 +654,16 @@ def worker(a):
         summary.update(pair_total_supercell_momentum=[0.,0.],
             momentum_constraint='Invariant pair F and covariant Jastrow/backflow select zero total 72-cell momentum; '
                                 'this does not include every translation-eigenstate Slater determinant.')
+    if a.get('schedule') == 'slater-pf-decay':
+        summary.update(workflow_stage=a['workflow_stage'],trial_kind=a.get('trial_kind','full'),
+            workflow_L1=a.get('slater_L1'),workflow_L2=a.get('slater_L2'),
+            lr_decay_parts=a['lr_decay_parts'],lr_decay_factor=a['lr_decay_factor'],
+            refine_decay_parts=a['refine_decay_parts'],refine_decay_factor=a.get('refine_decay_factor'),
+            initialization_source=a.get('initialization_source'))
+    if a.get('trial_kind')=='slater72':
+        summary.update(spatial_constraints='72-site Bloch Slater; fixed occupations per k during pretraining',
+            variational_cell_sites=72,slater_occupations=a['slater_occupations'],
+            slater_total_k_indices=a.get('slater_total_k_indices'))
     summary.update(order_summary)
     write_json(out/'summary.json',summary)
 

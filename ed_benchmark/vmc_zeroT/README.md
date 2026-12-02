@@ -1,5 +1,12 @@
 # Hex18 ED vs Varma-style VMC benchmark
 
+**72-site Bloch Slater pretraining → unrestricted Pfaffian continuation**:
+[README_SLATER72_FULLPF_zh.md](README_SLATER72_FULLPF_zh.md).
+`run_slater72_fullpf_vscan.py` gives each seed its own Slater anchor, one random
+pairing kick, a separately budgeted full-space Pf anchor and Pf-only V continuation.
+Its independent four-stage schedule decays the middle phases in five segments
+and the final refine phase in three segments; saved Slater/Pf anchors can be reused.
+
 Translation-encoded **72-site supercell Pfaffian SR** production runner:
 [README_PERIODIC72_zh.md](README_PERIODIC72_zh.md).
 `run_periodic72_vscan.py` uses `Ns=72*L1*L2` (default `2x2` = 288 sites),

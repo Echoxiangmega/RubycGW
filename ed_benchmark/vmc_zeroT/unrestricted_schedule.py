@@ -33,6 +33,9 @@ def add_schedule_arguments(p):
 def point_schedule(a, anchor=True):
     role = 'anchor' if anchor else 'continuation'
     schedule = a.get('schedule','constant')
+    if schedule == 'slater-pf-decay':
+        from hybrid_pf_schedule import point_schedule as hybrid_point
+        return hybrid_point(a,'anchor_pf' if anchor else 'continuation')
     if schedule == 'four-stage-decay':
         from periodic72_decay_schedule import decay_point_schedule
         return decay_point_schedule(a,anchor)
@@ -74,6 +77,9 @@ def validate_schedule(a):
 
 
 def training_phase(a, step):
+    if a.get('schedule') == 'slater-pf-decay':
+        from hybrid_pf_schedule import training_phase as hybrid_phase
+        return hybrid_phase(a,step)
     if a.get('schedule') == 'four-stage-decay':
         from periodic72_decay_schedule import decay_training_phase
         return decay_training_phase(a,step)
