@@ -8,6 +8,9 @@ and Pf-only V continuation. The lc_same seed folds the old 18-site initializatio
 Its independent four-stage schedule decays the middle phases in five segments
 and the final refine phase in three segments; saved Slater/Pf anchors can be reused.
 
+Final pair correlators now use exact simultaneous two-particle low-rank updates
+and share root caches across origins: [README_PAIR_MEASUREMENTS_zh.md](README_PAIR_MEASUREMENTS_zh.md).
+
 Translation-encoded **72-site supercell Pfaffian SR** production runner:
 [README_PERIODIC72_zh.md](README_PERIODIC72_zh.md).
 `run_periodic72_vscan.py` uses `Ns=72*L1*L2` (default `2x2` = 288 sites),

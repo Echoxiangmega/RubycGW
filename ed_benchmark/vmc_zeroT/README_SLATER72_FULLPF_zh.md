@@ -237,6 +237,8 @@ Pf 的全局 F 缩放等规范冗余仍沿用现有实现，未在此脚本新�
 日志每步保留能量、误差、百分比进度条、当前 lr、衰减段和步时。
 Slater 最终评估默认 2048 samples；Pf 每个 V 默认 16384 samples，并保留密度、键、
 电流、charge/current/pseudospin 关联及分离配对关联等现有测量。
+配对测量已接入联合低秩缓存更新，`PAIR_SAMPLES` 可单独提高到 1024；
+精度核对和 288-site 计时见 [README_PAIR_MEASUREMENTS_zh.md](README_PAIR_MEASUREMENTS_zh.md)。
 作为中间预训练的 Slater 默认跳过序参量测量；`SLATER_MEASURE_ORDERS=1` 可以打开。
 
 同目录重新提交时 sh 自动加 `--resume`，Slater 完成后不重跑；已生成的随机配对

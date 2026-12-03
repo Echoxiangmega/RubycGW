@@ -69,7 +69,8 @@ def test_fused_pass_matches_separate_energy_and_all_observables(tmp_path,monkeyp
                            pair_samples=8,pair_origins=2,accumulated=accumulator)
     assert result['hopping_measurement']=='fused_energy_and_orders'
     for key,value in baseline.items():
-        if isinstance(value,(int,float)):
+        # Wall-clock diagnostics are not equal-time physical observables.
+        if isinstance(value,(int,float)) and key!='pair_measurement_seconds':
             np.testing.assert_allclose(result[key],value,atol=2e-11,equal_nan=True,err_msg=key)
     for name in ('correlations.npz','pair_correlations.npz'):
         with np.load(standalone/name) as a,np.load(fused/name) as b:

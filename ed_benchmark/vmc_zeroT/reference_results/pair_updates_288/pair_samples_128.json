@@ -1,0 +1,74 @@
+{
+  "Ns": 288,
+  "Nf": 72,
+  "ansatz": "pfaffian",
+  "backflow_channels": 4,
+  "samples": 128,
+  "cell_pairs": [
+    [
+      0,
+      46
+    ],
+    [
+      15,
+      38
+    ],
+    [
+      31,
+      4
+    ],
+    [
+      47,
+      46
+    ]
+  ],
+  "chunk": 32,
+  "backend": "numba",
+  "repeats": 1,
+  "blas_threads": "3",
+  "sampling_excluded": true,
+  "warmup_seconds": 0.4529943929999263,
+  "times": {
+    "full": [
+      4.937262819000125
+    ],
+    "cached": [
+      0.3739117019999867
+    ]
+  },
+  "speedup": 13.204354912113184,
+  "maximum_absolute_error": 2.638428141549968e-13,
+  "rms_absolute_error": 1.25021765117711e-14,
+  "root_parameter_sha256": "452e6290a17eca3c86546b4c47c4a757c5ee9472ebd344105f44b7833aa63223",
+  "sample_sha256": "ebb607697bacd64c90ccb48d7c783f99c6b634d9e33461cbf27fa1b7e424c212",
+  "stats": {
+    "full": {
+      "pair_measurement_kernel": "full",
+      "pair_ratio_count": 0,
+      "pair_full_fallbacks": 0,
+      "pair_cache_root_builds": 0,
+      "pair_measurement_seconds": 4.937247204999949
+    },
+    "cached": {
+      "pair_measurement_kernel": "cached",
+      "pair_ratio_count": 11147,
+      "pair_full_fallbacks": 0,
+      "pair_cache_root_builds": 128,
+      "pair_measurement_seconds": 0.372199812999952
+    }
+  },
+  "source_sha256": {
+    "unrestricted_ansatz.py": "9478d2550c8482563b5920c1ae33d4dfedd99f6f36859d0b1e24e0007ec7464b",
+    "unrestricted_fast_updates.py": "6d6339314df6a405e76dfea6b093d0cd72b87ba12c21b76412daa48dff411f71",
+    "unrestricted_compiled.py": "e578d5bf71df7d89550ab4c438ee4b3bf0f8d22765aefe00214f6693fa86b90b",
+    "unrestricted_optimization.py": "1103056c36449454e90c9794001225cbc72c9f5e825318dcac2086a400746be3",
+    "unrestricted_sr.py": "8fac8080d8792e0aef41290671fd3bf575b8084ba1e277e081422d20dae4bba6",
+    "run_unrestricted_vmc.py": "0f9acd46398c90c42dfa004d8def32ed42b661825b92622099642f2a6d4a2e5a",
+    "unrestricted_schedule.py": "0c58980cd4b40442a8191c3260fc8dc89a695e4d16732e4d023c8368a201aad9",
+    "unrestricted_observables.py": "796067f6eea0b280a6f7416e241a52db1a28b720937fe4073cc92d053cfdafa7",
+    "unrestricted_pair_updates.py": "a9f911cea8ddb34a39324bc573b51b48c097111acf1fd9c9e7a1200a2c8b73a6",
+    "pseudospin_co_observables.py": "ceb20d1a2ef509a834a746c4b3fb07732340a66f51b4384cc2440fa84909940c",
+    "run_unrestricted_supercell.py": "c9bf6f3fed9a3f4fa69178ab76bc4cffbe93d012e74b3b23b33a0a0d6b287004",
+    "supercell_ansatz.py": "40132203ac85d683137ce0306aa242a6df28abb110e9cd2a26cf4b0dd8996ab5"
+  }
+}

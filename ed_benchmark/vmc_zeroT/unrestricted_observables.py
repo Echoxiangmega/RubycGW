@@ -7,6 +7,7 @@ the measured matrices, never constraints on the state.
 from __future__ import annotations
 
 import numpy as np
+import time
 
 from benchmark_observables import charge_momenta
 from unrestricted_ansatz import block_error
@@ -94,7 +95,7 @@ def pair_bonds(g,cell):
     return out
 
 
-def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
+def _pair_matrix_samples_full(trial,theta,occ,cell_a,cell_b,chunk=64):
     """Per-sample <P_(a,u)^dag P_(b,v)> using the historical pair convention.
 
     P_(R,u)=sum_ij M_ij c_i c_j. Apply O to the sampled ket and
@@ -129,6 +130,59 @@ def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64):
                         flush()
     flush()
     return out
+
+
+def pair_matrices_samples(trial,theta,occ,cell_pairs,chunk=64,kernel=None,stats=None,progress=None):
+    """Share root inverses/projections across origins; bound storage by chunk.
+
+    The full path is the original independent four-operator calculation.
+    Cached measurements replace both particles simultaneously, including all
+    density-backflow/Jastrow changes and exact Fock/permutation signs.
+    """
+    from unrestricted_pair_updates import PairCache,pair_kernels,_operator_targets
+    occ=np.asarray(occ,int);cell_pairs=list(cell_pairs)
+    if occ.ndim!=2 or occ.shape[1]!=trial.nf or np.any(np.diff(occ,axis=1)<=0):
+        raise ValueError('Pair roots must contain sorted distinct occupied sites')
+    kernel=trial.amplitude_kernel if kernel is None else kernel
+    if kernel not in ('cached','full'):raise ValueError('Unknown pair amplitude kernel')
+    if chunk<1:raise ValueError('Pair chunk must be positive')
+    started=time.perf_counter()
+    out=np.zeros((len(cell_pairs),len(occ),3,3),complex)
+    ratios=fallbacks=builds=0
+    if kernel=='full':
+        for index,(a,b) in enumerate(cell_pairs):out[index]=_pair_matrix_samples_full(trial,theta,occ,a,b,chunk)
+    elif len(cell_pairs) and len(occ):
+        prepared=trial.prepare(theta)
+        generate=pair_kernels()[0] if trial.kernel_backend=='numba' else _operator_targets
+        plans=[]
+        for cell_a,cell_b in cell_pairs:
+            terms=[];coeffs=[];us=[];vs=[]
+            for u,aa in enumerate(pair_bonds(trial.g,cell_a)):
+                for v,bb in enumerate(pair_bonds(trial.g,cell_b)):
+                    for k,l,ca in aa:
+                        for i,j,cb in bb:
+                            terms.append((k,l,i,j));coeffs.append(np.conj(ca)*cb);us.append(u);vs.append(v)
+            plans.append((np.asarray(terms,int),np.asarray(coeffs),np.asarray(us,int),np.asarray(vs,int)))
+        for start in range(0,len(occ),chunk):
+            stop=min(start+chunk,len(occ));cache=PairCache(prepared,occ[start:stop]);builds+=stop-start
+            for index,(terms,coeffs,us,vs) in enumerate(plans):
+                target,roots,ids,phases=generate(occ[start:stop],terms,trial.g.Ns)
+                block=out[index,start:stop]
+                for offset in range(0,len(target),chunk):
+                    sl=slice(offset,offset+chunk)
+                    ratio=cache.ratios(roots[sl],target[sl]).conj()
+                    values=coeffs[ids[sl]]*phases[sl]*ratio
+                    np.add.at(block,(roots[sl],us[ids[sl]],vs[ids[sl]]),values)
+            ratios+=cache.ratio_count;fallbacks+=cache.fallback_count
+            if progress:progress(stop,len(occ),f'pair correlations: {len(cell_pairs)} origins, cached two-particle updates')
+    if stats is not None:
+        stats.update(pair_measurement_kernel=kernel,pair_ratio_count=ratios,pair_full_fallbacks=fallbacks,
+            pair_cache_root_builds=builds,pair_measurement_seconds=time.perf_counter()-started)
+    return out
+
+
+def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64,kernel=None):
+    return pair_matrices_samples(trial,theta,occ,[(cell_a,cell_b)],chunk,kernel)[0]
 
 
 class OrderAccumulator:
@@ -323,18 +377,24 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
         origins = np.linspace(0,g.num_cells-1,min(pair_origins,g.num_cells),dtype=int)
         shifts = np.array([g.B@np.array([i,j]) for i in range(-2,3) for j in range(-2,3)])
         centers = g.positions.reshape(-1,6,2)[:,:3].mean(axis=1)
+        partners=[];distances=[]
         for ci in origins:
             dist = np.linalg.norm(centers[None,:,:]-centers[ci]+shifts[:,None,:],axis=2).min(axis=0)
             cj = int(np.argmax(dist))
-            if progress: progress(len(matrices),len(origins),f'pair correlations origin={ci}, samples={count}')
-            samples = pair_matrix_samples(trial,theta,ev.occ[ids],int(ci),cj,chunk)
+            partners.append(cj);distances.append(float(dist[cj]))
+        pair_stats={}
+        measured=pair_matrices_samples(trial,theta,ev.occ[ids],zip(origins,partners),chunk,
+            stats=pair_stats,progress=progress)
+        summary.update(pair_stats)
+        for index,(ci,cj,distance) in enumerate(zip(origins,partners,distances)):
+            samples=measured[index]
             matrices.append(samples.mean(axis=0))
             channels = []
             for form,key in (('s','s'),('d+','dplus')):
                 f = form_factors(form)/np.sqrt(3)
                 values = np.einsum('i,bij,j->b',f.conj(),samples,f)
                 channels.append(values)
-                pair_rows.append(dict(origin=int(ci),partner=cj,distance=float(dist[cj]),channel=key,
+                pair_rows.append(dict(origin=int(ci),partner=cj,distance=distance,channel=key,
                     real=float(values.real.mean()),imag=float(values.imag.mean()),
                     real_error=block_error(values.real,pair_chains),imag_error=block_error(values.imag,pair_chains),samples=count))
             channel_samples.append(channels)
