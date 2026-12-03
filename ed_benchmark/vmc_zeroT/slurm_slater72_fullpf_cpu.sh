@@ -15,7 +15,7 @@ set -euo pipefail
 # For N random seeds, submit --array=0-$((11+N)).
 # L1=L2=2 is the SAME 288-site torus as historical ring3 L1=L2=4.
 # Slater uses 72-site Bloch blocks; Pf uses all full-space F parameters.
-# Legacy pf_s/pf_dplus labels start from normal Slater; ALL Pf kicks are random.
+# Legacy pf_s/pf_dplus labels start from normal Slater; Pf transfer is exact by default.
 REPO="${REPO:-$PWD}"
 cd "$REPO"
 if [[ -n "${CONDA_BASE:-}" ]]; then
@@ -64,7 +64,7 @@ MAX_BACKTRACKS="${MAX_BACKTRACKS:-12}"
 MIN_ESS_FRACTION="${MIN_ESS_FRACTION:-0.3}"
 # Independent four-stage LR decay schedule. Switches are cumulative step counts.
 SCHEDULE=slater-pf-decay
-# Each seed gets ONE random-pair start after its own Slater anchor.
+# Exact Pf transfer preserves each Slater endpoint; a random kick is optional.
 ANCHOR_SOURCE="${ANCHOR_SOURCE:-}"
 if [[ -n "$ANCHOR_SOURCE" ]]; then
   WORKFLOW="${WORKFLOW:-pf-only}"
@@ -72,7 +72,8 @@ else
   WORKFLOW="${WORKFLOW:-slater-pf}"
 fi
 ANCHOR_SOURCE_KIND="${ANCHOR_SOURCE_KIND:-auto}"
-PAIRING_JITTER="${PAIRING_JITTER:-0.05}"
+PAIRING_JITTER="${PAIRING_JITTER:-0}"
+LC_SAME_INITIALIZATION="${LC_SAME_INITIALIZATION:-legacy18}"
 REFINE_DECAY_PARTS="${REFINE_DECAY_PARTS:-3}"
 REFINE_DECAY_FACTOR="${REFINE_DECAY_FACTOR:-${LR_DECAY_FACTOR:-0.8409}}"
 SLATER_OPTIMIZER="${SLATER_OPTIMIZER:-sr}"
@@ -108,16 +109,16 @@ TRAIN_SAMPLES_EARLY="${TRAIN_SAMPLES_EARLY:-1024}"
 TRAIN_SAMPLES_LATE="${TRAIN_SAMPLES_LATE:-2048}"
 TRAIN_SAMPLES_TRANSITION="${TRAIN_SAMPLES_TRANSITION:-4096}"
 TRAIN_SAMPLES_REFINE="${TRAIN_SAMPLES_REFINE:-8192}"
-ANCHOR_PF_LR="${ANCHOR_PF_LR:-0.02}"
-ANCHOR_PF_LR_MID="${ANCHOR_PF_LR_MID:-0.015}"
-ANCHOR_PF_LR_TRANSITION="${ANCHOR_PF_LR_TRANSITION:-0.0075}"
-ANCHOR_PF_LR_REFINE="${ANCHOR_PF_LR_REFINE:-0.00375}"
+ANCHOR_PF_LR="${ANCHOR_PF_LR:-0.005}"
+ANCHOR_PF_LR_MID="${ANCHOR_PF_LR_MID:-0.003}"
+ANCHOR_PF_LR_TRANSITION="${ANCHOR_PF_LR_TRANSITION:-0.0015}"
+ANCHOR_PF_LR_REFINE="${ANCHOR_PF_LR_REFINE:-0.00075}"
 CONT_LR="${CONT_LR:-0.015}"
 CONT_LR_MID="${CONT_LR_MID:-0.0075}"
 CONT_LR_TRANSITION="${CONT_LR_TRANSITION:-0.00375}"
 CONT_LR_REFINE="${CONT_LR_REFINE:-0.001875}"
 # Hold later shifts fixed by default to assess the LR schedule separately.
-ANCHOR_PF_SHIFT="${ANCHOR_PF_SHIFT:-${SR_SHIFT:-0.10}}"
+ANCHOR_PF_SHIFT="${ANCHOR_PF_SHIFT:-${SR_SHIFT:-0.05}}"
 ANCHOR_PF_SHIFT_MID="${ANCHOR_PF_SHIFT_MID:-${SR_SHIFT:-0.05}}"
 ANCHOR_PF_SHIFT_TRANSITION="${ANCHOR_PF_SHIFT_TRANSITION:-${SR_SHIFT:-0.05}}"
 ANCHOR_PF_SHIFT_REFINE="${ANCHOR_PF_SHIFT_REFINE:-${SR_SHIFT:-0.05}}"
@@ -131,7 +132,7 @@ fi
 if [[ "$SCAN_MODE" != continuation ]]; then
   echo "This workflow requires SCAN_MODE=continuation" >&2; exit 2
 fi
-OUT_ROOT="${OUT_ROOT:-$REPO/results/slater72_fullpf_${L1}x${L2}}"
+OUT_ROOT="${OUT_ROOT:-$REPO/results/slater72_fullpf_exact_${L1}x${L2}}"
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
@@ -151,6 +152,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_slater72_fullpf_vscan.py
   "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
   --ansatz pfaffian --optimizer "$OPTIMIZER"
   --workflow "$WORKFLOW" --pairing-jitter "$PAIRING_JITTER"
+  --lc-same-initialization "$LC_SAME_INITIALIZATION"
   --slater-optimizer "$SLATER_OPTIMIZER" --slater-backflow "$SLATER_BACKFLOW"
   --slater-eval-samples "$SLATER_EVAL_SAMPLES"
   --slater-iter "$SLATER_ITER" --slater-switch1 "$SLATER_SWITCH1"

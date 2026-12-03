@@ -16,11 +16,15 @@ from hybrid_pf_schedule import DEFAULTS,point_schedule,training_phase
 from slater72_pretrain import Slater72Trial,seed_slater72,convert_to_full_pf
 from unrestricted_ansatz import FullSpaceTrial
 from geometry import make_ring3_supercell
+from supercell_ansatz import seed_bloch_blocks
 
 
 def test_three_independent_budgets_and_refine_decay():
     a=vars(workflow.parser().parse_args([]))
     assert (a['slater_iter'],a['anchor_iter'],a['cont_iter'])==(160,240,220)
+    assert a['pairing_jitter']==0 and a['lc_same_initialization']=='legacy18'
+    assert [a['anchor_lr'+s] for s in ('','_mid','_transition','_refine')]==[.005,.003,.0015,.00075]
+    assert point_schedule(a,'anchor_pf')['phase_sr_shifts']==[.05]*4
     for stage in ('slater','anchor_pf','continuation'):
         p=dict(a,**point_schedule(a,stage));bounds=[0,*p['phase_switches'],p['steps']]
         for index,parts in enumerate((1,5,5,3)):
@@ -72,6 +76,54 @@ def test_random_seeds_balanced_over_all_four_momenta_and_reproducible():
         np.testing.assert_array_equal(q,again)
         assert counts==c2 and d==d2
     assert len(set(targets))==4
+
+
+@pytest.mark.parametrize('l1,l2',[(1,1),(2,1),(2,2)])
+def test_lc_same_exact_legacy18_seed_and_shell_occupations(l1,l2):
+    g=make_ring3_supercell(2*l1,2*l2,t1=-.5,t2=.5);nf=g.Ns//4
+    old=seed_bloch_blocks(g,nf,2*l1,2*l2,'lc_same',.09)
+    # Even a nonzero requested jitter must not alter the compatibility seed.
+    q,counts,d=seed_slater72(g,nf,l1,l2,'lc_same',.09,.9,rng_seed=51)
+    np.testing.assert_allclose(q@q.conj().T,old['Q0_full']@old['Q0_full'].conj().T,atol=1e-13)
+    assert d['legacy18_occupations_per_k']==old['occupations_per_k'].tolist()
+    assert d['lc_same_initialization']=='legacy18' and d['applied_jitter']==0
+    assert d['legacy18_fold_error']<1e-12
+    folded=np.mod(2*old['total_supercell_momentum'],1)
+    folded[np.isclose(folded,1,atol=1e-10)]=0
+    np.testing.assert_allclose(d['total_k_reciprocal_fractions'],folded,atol=1e-12)
+    trial=Slater72Trial(g,nf,l1,l2,counts,backflow=True,kernel_backend='numpy')
+    np.testing.assert_allclose(trial.unpack(trial.pack(q))[0],q,atol=1e-13)
+    previous,c2,d2=seed_slater72(g,nf,l1,l2,'lc_same',.09,.01,rng_seed=51,lc_same_initialization='bloch72')
+    assert previous.shape==q.shape and sum(c2)==nf and d2['lc_same_initialization']=='bloch72'
+
+
+def test_exact_slater_pf_start_can_follow_a_pairing_gradient():
+    from unrestricted_ansatz import ExactProblem,energy_gradient
+    g=make_ring3_supercell(1,1,t1=-.5,t2=.5);nf=4
+    source=FullSpaceTrial(g,nf,'slater',backflow=False,kernel_backend='numpy')
+    rng=np.random.default_rng(67)
+    q=np.linalg.qr(rng.normal(size=(g.Ns,nf))+1j*rng.normal(size=(g.Ns,nf)))[0]
+    theta=source.pack(q)
+    target=FullSpaceTrial(g,nf,'pfaffian',backflow=False,kernel_backend='numpy')
+    exact,start,audit=convert_to_full_pf(source,theta,target)
+    np.testing.assert_array_equal(start,exact)
+    assert audit['relative_pairing_norm']==0
+    problem=ExactProblem(g,nf,3.5)
+    initial=problem.evaluate(target,start)
+    np.testing.assert_allclose(initial.energy,problem.evaluate(source,theta).energy,atol=1e-11)
+    grad,_,_=energy_gradient(target,start,initial,64)
+    projector=np.eye(g.Ns)-q@q.conj().T
+    pair=rng.normal(size=(g.Ns,g.Ns))+1j*rng.normal(size=(g.Ns,g.Ns));pair-=pair.T.copy()
+    pair=projector@pair@projector.T;pair=.5*(pair-pair.T);pair/=np.linalg.norm(pair)
+    direction=target.pack(pair)
+    force=grad@direction
+    assert abs(force)>1e-6
+    eps=1e-5
+    plus=problem.evaluate(target,start+eps*direction).energy
+    minus=problem.evaluate(target,start-eps*direction).energy
+    np.testing.assert_allclose((plus-minus)/(2*eps),force,rtol=1e-5,atol=1e-7)
+    lowered=problem.evaluate(target,start-.001*np.sign(force)*direction).energy
+    assert lowered<initial.energy
 
 
 def test_exact_conversion_with_nonzero_K_and_single_virtual_pair_kick():
@@ -153,6 +205,11 @@ def test_cli_workflow_source_reads_and_resume_without_reseeding(tmp_path):
     assert 'none beyond' in p['spatial_constraints']
     assert p['n_real_parameters']>s['n_real_parameters']
     assert c['initial_parameter_sha256']==p['final_parameter_sha256']
+    audit=load(anchor/'conversion_audit.json')
+    assert audit['exact_state_preserved'] and audit['pairing_jitter']==0
+    assert audit['source_energy']==s['E'] and audit['source_energy_error']==s['E_error']
+    np.testing.assert_array_equal(np.load(anchor/'pf_anchor_start.npz')['theta'],
+        np.load(anchor/'exact_embedded_source.npz')['theta'])
     assert log.count('[convert]')==1 and '[################]' in log
     assert not (later/'conversion_audit.json').exists()
     for path in (slater,anchor,later):
@@ -169,7 +226,7 @@ def test_cli_workflow_source_reads_and_resume_without_reseeding(tmp_path):
     execute([sys.executable,str(ROOT/'ed_benchmark/vmc_zeroT/run_slater72_fullpf_vscan.py'),
              '--output',str(original),'--resume'])
     np.testing.assert_array_equal(np.load(later/'final_params.npz')['theta'],end)
-    # New run from a saved Slater: no Slater worker, one identical pair kick.
+    # New run from a saved Slater: no Slater worker, exact state transfer.
     from_slater=tmp_path/'from_slater'
     log=execute(tiny_command(from_slater,('1.7',))+['--anchor-source',str(slater)])
     new=from_slater/'V_1p7/pfaffian/lc_same/sr'
@@ -187,9 +244,26 @@ def test_cli_workflow_source_reads_and_resume_without_reseeding(tmp_path):
     a=workflow.resolve(['--anchor-source',str(slater),'--output',str(tmp_path/'inherit')])
     assert (a['L1'],a['L2'],a['nf'],a['seeds'])==(1,1,2,['lc_same'])
     a=workflow.resolve(['--anchor-source',str(slater)])
-    assert str(a['output'])=='results/slater72_fullpf_1x1/down'
+    assert str(a['output'])=='results/slater72_fullpf_exact_1x1/down'
     with pytest.raises(ValueError,match='requires pf-only'):
         workflow.resolve(['--anchor-source',str(slater),'--workflow','slater-pf'])
+    # A separate randomized start remains available explicitly.
+    kicked=tmp_path/'optional_kick'
+    execute(tiny_command(kicked,('1.7',))+['--anchor-source',str(slater),'--pairing-jitter','.05'])
+    audit=load(kicked/'V_1p7/pfaffian/lc_same/sr/conversion_audit.json')
+    assert not audit['exact_state_preserved'] and audit['relative_pairing_norm']==pytest.approx(.05)
+
+
+def test_old_workflow_resume_inherits_old_initialization_and_schedule(tmp_path):
+    out=tmp_path/'old';out.mkdir()
+    old=workflow.resolve(['--output',str(out),'--seeds','lc_same','--random-seeds','0'])
+    old.update(workflow_format=1,pairing_jitter=.05,anchor_lr=.02,anchor_shift=.1)
+    old.pop('lc_same_initialization')
+    (out/'settings.json').write_text(json.dumps(workflow.plain(old)))
+    resumed=workflow.resolve(['--output',str(out),'--resume'])
+    assert resumed['lc_same_initialization']=='bloch72'
+    assert resumed['pairing_jitter']==.05 and resumed['anchor_lr']==.02 and resumed['anchor_shift']==.1
+    workflow.check_settings(old,{k:v for k,v in workflow.plain(resumed).items() if k!='resume'})
 
 
 def test_pause_and_resume_at_slater_and_pf_stages(tmp_path):
@@ -238,7 +312,8 @@ def test_shell_forwards_all_three_schedules_and_source(tmp_path):
         'else:\n with open(os.environ["CAPTURE"],"w") as f: json.dump(sys.argv[1:],f)\n')
     stub.chmod(0o755)
     env={k:v for k,v in os.environ.items() if not k.startswith(('SLURM_','SLATER_','ANCHOR_',
-        'CONT_','TRAIN_SAMPLES_','LR_DECAY_','REFINE_','CONDA_BASE','OUT_ROOT','WORKFLOW','V_'))}
+        'CONT_','TRAIN_SAMPLES_','LR_DECAY_','REFINE_','CONDA_BASE','OUT_ROOT','WORKFLOW','V_',
+        'PAIRING_JITTER','LC_SAME_INITIALIZATION'))}
     env.pop('V',None)
     env.update(PATH=str(bindir)+os.pathsep+env['PATH'],CAPTURE=str(capture),REPO=str(ROOT),
         PRESET_SEEDS='normal',RANDOM_SEEDS='0',SLATER_ITER='170',ANCHOR_PF_ITER='260',CONT_ITER='240',
@@ -250,3 +325,5 @@ def test_shell_forwards_all_three_schedules_and_source(tmp_path):
     assert a.refine_decay_parts==3 and a.refine_decay_factor==.8
     assert str(a.anchor_source)=='/tmp/example_anchor' and a.workflow=='pf-only'
     assert a.derivative_kernel=='auto' and a.sr_preconditioner=='auto'
+    assert a.pairing_jitter==0 and a.lc_same_initialization=='legacy18'
+    assert a.anchor_lr==.005 and a.anchor_shift==.05

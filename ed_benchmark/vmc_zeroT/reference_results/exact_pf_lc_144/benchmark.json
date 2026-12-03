@@ -1,0 +1,97 @@
+{
+  "purpose": "Functional exact-start SR smoke test, not a long-run convergence or speed comparison",
+  "geometry": {
+    "L1": 2,
+    "L2": 1,
+    "Ns": 144,
+    "Nf": 36,
+    "V": 3.5,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5
+  },
+  "seed": "lc_same",
+  "lc_same_initialization": "legacy18",
+  "backflow": "bond",
+  "pairing_jitter": 0,
+  "slater": {
+    "steps": 20,
+    "train_samples": 256,
+    "eval_samples": 1024,
+    "E": -45.49615644293674,
+    "E_error": 0.09864108844900042,
+    "four_phase_initial_lr": [
+      0.04,
+      0.021,
+      0.01,
+      0.005
+    ],
+    "four_phase_shift": [
+      0.1,
+      0.05,
+      0.05,
+      0.05
+    ]
+  },
+  "pf": {
+    "steps": 8,
+    "train_samples": 1024,
+    "eval_samples": 1024,
+    "E": -45.47202460927214,
+    "E_error": 0.08862099558433296,
+    "four_phase_initial_lr": [
+      0.005,
+      0.003,
+      0.0015,
+      0.00075
+    ],
+    "four_phase_shift": [
+      0.05,
+      0.05,
+      0.05,
+      0.05
+    ],
+    "decay_parts": 1,
+    "refine_decay_parts": 1,
+    "accepted_steps": 8,
+    "sr_regularized_steps": 0,
+    "step_seconds": [
+      16.31995715000005,
+      7.310430217999965,
+      8.191818728000044,
+      7.315174773000081,
+      7.343371057000013,
+      7.448723772999983,
+      7.587141052999982,
+      6.99892772599992
+    ],
+    "median_step_seconds_excluding_first": 7.343371057000013
+  },
+  "exact_transfer": {
+    "amplitude_ratio_error": 1.5669529953575028e-14,
+    "local_energy_error": 8.861443824680183e-14,
+    "initial_matches_exact_parameter_hash": true,
+    "legacy18_fold_error": 1.6271441430463046e-15
+  },
+  "interpretation": "Exact transfer preserves the state to floating-point accuracy. The final Slater and Pf energy estimates agree within their quoted errors; this short run establishes no statistically resolved energy improvement.",
+  "controls": {
+    "chains": 16,
+    "chunk_size": 32,
+    "burn": 16,
+    "thin": 2,
+    "sweep_size": 36,
+    "blas_threads": 3,
+    "kernel_backend": "numba",
+    "slater_switches": [
+      10,
+      14,
+      18
+    ],
+    "pf_switches": [
+      2,
+      4,
+      6
+    ],
+    "pair_samples": 0
+  }
+}

@@ -4,7 +4,7 @@ import numpy as np
 
 from unrestricted_ansatz import FullSpaceTrial
 from geometry import ring3_supercell_layout
-from supercell_ansatz import ring3_periodic_star_formfactor
+from supercell_ansatz import ring3_periodic_star_formfactor,seed_bloch_blocks
 from vmc_ansatz import one_body_seed_hamiltonian
 from ruby_did_vmc import hopping_matrix
 from quarter_sdw_vmc import local_fields
@@ -26,6 +26,40 @@ def embedding(sc,internal,k,l1,l2):
     u=np.zeros((len(sc),72),complex)
     u[np.arange(len(sc)),internal]=phase
     return u
+
+
+def legacy18_lc_same(g,nf,l1,l2,amplitude):
+    """Fold the OLD 18-site seed, including its shell choice, without re-solving."""
+    old=seed_bloch_blocks(g,nf,2*l1,2*l2,'lc_same',amplitude)
+    grid=np.array([(i,j) for i in range(l1) for j in range(l2)])
+    # Old integer k labels fold modulo the number of 72-site repeats.
+    labels=np.rint(old['kpoints']*[2*l1,2*l2]).astype(int)%[l1,l2]
+    offsets=np.r_[0,np.cumsum(old['occupations_per_k'])]
+    columns=[];counts=[]
+    for k in grid:
+        group=[col for block in np.flatnonzero(np.all(labels==k,axis=1))
+               for col in range(offsets[block],offsets[block+1])]
+        columns.extend(group);counts.append(len(group))
+    q=old['Q0_full'][:,columns]
+    sc,internal=layout(g,l1,l2)
+    offset=0;error=0.
+    for k,count in zip(grid,counts):
+        u=embedding(sc,internal,k,l1,l2);block=q[:,offset:offset+count]
+        error+=float(np.linalg.norm(block-u@(u.conj().T@block))**2);offset+=count
+    error=np.sqrt(error)
+    if error>1e-9 or sorted(columns)!=list(range(nf)):
+        raise ValueError('Legacy 18-site lc_same seed does not fold into the 72-site Bloch layout')
+    momentum=np.asarray(counts)@grid%[l1,l2]
+    levels=old['one_body_levels'];occupation_energy=float(levels[:nf].sum())
+    diagnostic=dict(seed='lc_same',slater_seed_source='lc_same',lc_same_initialization='legacy18',
+        occupations_per_k=counts,kgrid=grid.tolist(),total_k_indices=momentum.tolist(),
+        total_k_reciprocal_fractions=(momentum/[l1,l2]).tolist(),requested_k_indices=None,
+        reference_occupation_energy=occupation_energy,reference_occupation_penalty=0.,
+        legacy18_repetitions=[2*l1,2*l2],legacy18_occupations_per_k=old['occupations_per_k'].tolist(),
+        legacy18_kpoints=old['kpoints'].tolist(),legacy18_shell_gap=old['shell_gap'],
+        legacy18_fold_error=float(error),applied_jitter=0.,
+        note='Exact old 18-site lc_same occupied subspace; no extra jitter. Subsequent optimization uses 72-site blocks.')
+    return q,counts,diagnostic
 
 
 def minimum_counts(energies,nf,l1,l2,target):
@@ -53,7 +87,10 @@ def minimum_counts(energies,nf,l1,l2,target):
 
 
 def seed_slater72(g,nf,l1,l2,seed,amplitude=.09,jitter=.01,random_amplitude=.5,
-                  rng_seed=2026,random_k_mode='balanced'):
+                  rng_seed=2026,random_k_mode='balanced',lc_same_initialization='legacy18'):
+    if lc_same_initialization not in ('legacy18','bloch72'):raise ValueError('Unknown lc_same initialization')
+    if seed=='lc_same' and lc_same_initialization=='legacy18':
+        return legacy18_lc_same(g,nf,l1,l2,amplitude)
     sc,internal=layout(g,l1,l2)
     grid=[(i,j) for i in range(l1) for j in range(l2)]
     rng=np.random.default_rng(rng_seed)
@@ -102,12 +139,13 @@ def seed_slater72(g,nf,l1,l2,seed,amplitude=.09,jitter=.01,random_amplitude=.5,
     occupation_energy=sum(float(b[1][:n].sum()) for b,n in zip(blocks,counts))
     unconstrained=sum(sorted(float(e) for b in blocks for e in b[1])[:nf])
     diagnostic=dict(seed=seed,slater_seed_source=source,occupations_per_k=counts,
+        lc_same_initialization='bloch72' if seed=='lc_same' else None,
         kgrid=[list(k) for k in grid],total_k_indices=momentum.tolist(),
         total_k_reciprocal_fractions=(momentum/[l1,l2]).tolist(),
         requested_k_indices=None if target is None else list(target),random_k_mode=random_k_mode,
         shell_tie_tolerance=tolerance,reference_occupation_energy=occupation_energy,
         reference_occupation_penalty=occupation_energy-unconstrained,
-        note='Initial occupations are fixed only during Bloch Slater pretraining; full Pf has no such constraint.')
+        note='Reference determinant block counts are fixed during Bloch Slater pretraining; Jastrow/backflow can mix physical block occupations. Full Pf has no orbital block tying.')
     return q,counts,diagnostic
 
 
@@ -161,8 +199,8 @@ class Slater72Trial(FullSpaceTrial):
         return np.concatenate([z,1j*z,features*base_factor[:,None],eta,1j*eta],axis=1)
 
 
-def convert_to_full_pf(source,theta,target,pairing_jitter=.05,rng_seed=2026):
-    """Exact state transfer first; a single unconstrained virtual-pair kick next."""
+def convert_to_full_pf(source,theta,target,pairing_jitter=0.,rng_seed=2026):
+    """Exact state transfer; an optional single virtual-pair kick follows."""
     matrix,v,eta=source.unpack(theta)
     if source.nf!=target.nf or source.g.Ns!=target.g.Ns:raise ValueError('Source particle number/geometry mismatch')
     if source.jlabels!=target.jlabels or not np.allclose(source.jmats,target.jmats):
@@ -182,7 +220,8 @@ def convert_to_full_pf(source,theta,target,pairing_jitter=.05,rng_seed=2026):
         q=None;f=matrix.copy()
     exact=target.pack(f,v,transferred)
     audit=dict(source_ansatz=source.ansatz,source_parameters=source.nparam,target_parameters=target.nparam,
-        pairing_jitter=pairing_jitter if source.ansatz=='slater' else 0.,pairing_rng_seed=rng_seed)
+        pairing_jitter=pairing_jitter if source.ansatz=='slater' else 0.,pairing_rng_seed=rng_seed,
+        relative_pairing_norm=0.)
     if source.ansatz=='slater' and pairing_jitter:
         rng=np.random.default_rng(rng_seed)
         a=rng.normal(size=f.shape)+1j*rng.normal(size=f.shape);a-=a.T.copy()

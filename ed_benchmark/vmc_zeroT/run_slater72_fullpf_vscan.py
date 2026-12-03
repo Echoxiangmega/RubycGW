@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""72-site Bloch Slater anchor -> random-pair full-space Pf -> Pf V continuation."""
+"""72-site Bloch Slater anchor -> exact full-space Pf -> Pf V continuation."""
 import argparse
 import hashlib
 import json
@@ -41,7 +41,9 @@ def parser():
     p.add_argument('--slater-backflow',choices=['none','bond'],default='none')
     p.add_argument('--slater-eval-samples',type=int,default=2048)
     p.add_argument('--slater-measure-orders',action='store_true',help='Measure Slater orders too; automatic for slater-only')
-    p.add_argument('--pairing-jitter',type=float,default=.05,help='Full-space virtual-pair Frobenius norm / exact embedded F norm; one random kick per seed')
+    p.add_argument('--lc-same-initialization',choices=['legacy18','bloch72'],default='legacy18',
+        help='lc_same only: fold the exact old 18-site seed and occupations (default), or use independent 72-site initialization')
+    p.add_argument('--pairing-jitter',type=float,default=0.,help='Optional virtual-pair norm / exact embedded F norm; default 0 preserves the Slater state exactly')
     p.add_argument('--random-seeds',type=int,default=20)
     p.add_argument('--random-amplitude',type=float,default=.5)
     p.add_argument('--random-k-mode',choices=['balanced','natural'],default='balanced')
@@ -77,11 +79,12 @@ def resolve(argv=None):
     if explicit & {'steps','samples','learning_rate'}:
         raise ValueError('Use --slater-*, --anchor-pf-* and --cont-* stage controls, not constant-schedule flags')
     default_output=a['output'] is None
-    if default_output:a['output']=Path(f'results/slater72_fullpf_{a["L1"]}x{a["L2"]}')/a['direction']
+    if default_output:a['output']=Path(f'results/slater72_fullpf_exact_{a["L1"]}x{a["L2"]}')/a['direction']
     if a['resume']:
         path=a['output'].resolve()/'settings.json'
         if not path.exists():raise FileNotFoundError(f'Cannot resume: {path}')
         saved=json.loads(path.read_text())
+        saved.setdefault('lc_same_initialization','bloch72')
         if saved.get('workflow_format')!=1:raise ValueError('This is not a Slater72/full-Pf workflow directory')
         a.update({k:v for k,v in saved.items() if k not in explicit})
         a['output']=Path(a['output']);a['resume']=True
@@ -107,7 +110,7 @@ def resolve(argv=None):
             a['seeds']=[json.loads(source_config.read_text())['seed']];a['random_seeds']=0
     elif a['workflow']=='pf-only':raise ValueError('pf-only requires --anchor-source')
     if default_output and not a['resume']:
-        a['output']=Path(f'results/slater72_fullpf_{a["L1"]}x{a["L2"]}')/a['direction']
+        a['output']=Path(f'results/slater72_fullpf_exact_{a["L1"]}x{a["L2"]}')/a['direction']
     presets=a.get('preset_seeds',a['seeds']) if a['resume'] and 'seeds' not in explicit else a['seeds']
     a['preset_seeds']=presets
     candidates=seed_candidates(presets,a['random_seeds']);a['seed_candidates']=candidates
@@ -135,6 +138,7 @@ def physical_config(a,seed,V,stage):
 
 
 def check_settings(saved,current):
+    saved=dict(saved);saved.setdefault('lc_same_initialization','bloch72')
     mutable={'resume','output','worker_config','list_seeds','time_budget','log_level','progress_interval',
         'kernel_backend','derivative_kernel','cg_tol','cg_maxiter','sr_solver','sr_dual_max_rows',
         'sr_preconditioner','sr_precondition_rank','sr_regularization','sr_diagonal_floor','max_jacobian_mib'}
@@ -196,9 +200,10 @@ def prepare_pf_start(a,seed,V,target_config,source_dir):
     initial=run/'pf_anchor_start.npz';audit_path=run/'conversion_audit.json'
     path,source_config=select_source(source_dir,seed,V,a['anchor_source_kind'])
     source_theta=read_params(path/'final_params.npz')
+    source_summary={}
     if (path/'summary.json').exists():
-        saved=json.loads((path/'summary.json').read_text())
-        if saved.get('final_parameter_sha256',digest(source_theta))!=digest(source_theta):
+        source_summary=json.loads((path/'summary.json').read_text())
+        if source_summary.get('final_parameter_sha256',digest(source_theta))!=digest(source_theta):
             raise ValueError('Source parameters do not match their summary')
     provenance=dict(source_dir=str(path.resolve()),source_parameter_sha256=digest(source_theta),
                     pairing_rng_seed=branch_seed(a['rng_seed']+170003,seed),pairing_jitter_requested=a['pairing_jitter'])
@@ -236,11 +241,15 @@ def prepare_pf_start(a,seed,V,target_config,source_dir):
         raise ValueError('Exact Slater/Pf conversion check failed')
     audit.update(provenance,source_V=source_config['V'],check_states=len(states),
         amplitude_ratio_error=amplitude_error,local_energy_error=energy_error,
+        exact_state_preserved=bool(source.ansatz=='pfaffian' or a['pairing_jitter']==0),
+        source_energy=source_summary.get('E'),source_energy_error=source_summary.get('E_error'),
         exact_embedded_parameter_sha256=digest(exact),initial_parameter_sha256=digest(theta))
     save_params(run/'exact_embedded_source.npz',exact)
     runner.write_json(audit_path,audit)
     save_params(initial,theta)
-    print(f'[convert] {seed}: {source.ansatz} -> full Pf; exact check dE={energy_error:.3g}, random pairing={audit["pairing_jitter"]:g}',flush=True)
+    source_status='' if audit['source_energy'] is None else f', source E={audit["source_energy"]:.9f}'
+    if audit['source_energy_error'] is not None:source_status+=f' +/- {audit["source_energy_error"]:.3g}'
+    print(f'[convert] {seed}: {source.ansatz} -> full Pf; exact check dE={energy_error:.3g}, pairing_jitter={audit["pairing_jitter"]:g}{source_status}',flush=True)
     return initial,audit
 
 
@@ -295,7 +304,7 @@ def main(argv=None):
             else:
                 run.mkdir(parents=True,exist_ok=True)
                 q,counts,diag=seed_slater72(g,nf,a['L1'],a['L2'],seed,a['seed_amplitude'],a['jitter'],
-                    a['random_amplitude'],slater['rng_seed'],a['random_k_mode'])
+                    a['random_amplitude'],slater['rng_seed'],a['random_k_mode'],a['lc_same_initialization'])
                 slater['slater_occupations']=counts
                 trial=runner.make_trial(g,nf,slater);theta=trial.pack(q)
                 runner.write_json(run/'seed_diagnostics.json',diag);save_params(init,theta)

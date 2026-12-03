@@ -2,8 +2,9 @@
 
 **72-site Bloch Slater pretraining → unrestricted Pfaffian continuation**:
 [README_SLATER72_FULLPF_zh.md](README_SLATER72_FULLPF_zh.md).
-`run_slater72_fullpf_vscan.py` gives each seed its own Slater anchor, one random
-pairing kick, a separately budgeted full-space Pf anchor and Pf-only V continuation.
+`run_slater72_fullpf_vscan.py` gives each seed its own Slater anchor, an exact
+full-space Pf transfer (optional random kick), a separately budgeted Pf anchor
+and Pf-only V continuation. The lc_same seed folds the old 18-site initialization.
 Its independent four-stage schedule decays the middle phases in five segments
 and the final refine phase in three segments; saved Slater/Pf anchors can be reused.
 
