@@ -72,8 +72,8 @@ def read_params(path):
     with np.load(path,allow_pickle=False) as z:return z['theta'].copy()
 
 
-def resolve(argv=None):
-    argv=sys.argv[1:] if argv is None else argv;p=parser();a=vars(p.parse_args(argv))
+def resolve(argv=None, parser_factory=None):
+    argv=sys.argv[1:] if argv is None else argv;p=(parser_factory or parser)();a=vars(p.parse_args(argv))
     options={flag:x.dest for x in p._actions for flag in x.option_strings}
     explicit={options[x.split('=',1)[0]] for x in argv if x.split('=',1)[0] in options}
     if explicit & {'steps','samples','learning_rate'}:

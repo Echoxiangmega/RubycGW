@@ -16,15 +16,40 @@ from hybrid_pf_schedule import point_schedule
 from slater72_pretrain import seed_slater72
 
 
+CONTINUATION_DEFAULTS = dict(
+    iter=100, switch1=30, switch2=65, switch3=85,
+    samples_early=1024, samples_late=2048, samples_transition=4096,
+    samples_refine=8192,
+    lr=.020, lr_mid=.012, lr_transition=.007, lr_refine=.0035,
+    shift=.10, shift_mid=.05, shift_transition=.05, shift_refine=.03)
+
+
+def parser():
+    p = hybrid.parser()
+    for key, default in CONTINUATION_DEFAULTS.items():
+        p.add_argument('--slater-cont-' + key.replace('_', '-'),
+                       type=type(default), default=default)
+    return p
+
+
+def continuation_schedule(a):
+    options = dict(a)
+    for key in CONTINUATION_DEFAULTS:
+        options['slater_' + key] = a['slater_cont_' + key]
+    schedule = point_schedule(options, 'slater')
+    schedule.update(point_role='continuation', workflow_stage='slater_continuation')
+    return schedule
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not any(x == '--output' or x.startswith('--output=') for x in argv):
         # On resume, specify the same output explicitly (or preserve this default).
-        preview = hybrid.parser().parse_args(argv)
+        preview = parser().parse_args(argv)
         argv += ['--output', str(Path(f'results/slater72_only_{preview.L1}x{preview.L2}') / preview.direction)]
     if not any(x == '--workflow' or x.startswith('--workflow=') for x in argv):
         argv += ['--workflow', 'slater-only']
-    a = hybrid.resolve(argv)
+    a = hybrid.resolve(argv, parser_factory=parser)
     if a['workflow'] != 'slater-only':
         raise ValueError('This script only supports --workflow slater-only')
     if a['list_seeds']:
@@ -34,9 +59,11 @@ def main(argv=None):
     if a['scan_mode'] != 'continuation':
         raise ValueError('Only continuation scans are supported')
     if any(n % a['chains'] for n in (a['slater_eval_samples'], *(
-            a['slater_samples_'+key] for key in ('early','late','transition','refine')))):
+            a['slater_samples_'+key] for key in ('early','late','transition','refine')),
+            *(a['slater_cont_samples_'+key] for key in ('early','late','transition','refine')))):
         raise ValueError('Slater training/evaluation samples must be multiples of chains')
     point_schedule(a, 'slater')
+    continuation_schedule(a)
     values = runner.build_v_values(a)
     a['V_values'] = values
     for key in ('V_min','V_max','V_step'):
@@ -58,6 +85,7 @@ def main(argv=None):
     runner.write_json(settings_file, settings)
     print(f'[geometry] {a["L1"]}x{a["L2"]} 72-site cells, Ns={g.Ns}, Nf={nf}; Slater only', flush=True)
     print(f'[scan] direction={a["direction"]}, V={values}, chains={a["chains"]}', flush=True)
+    print(f'[schedule] anchor={a["slater_iter"]} steps; continuation={a["slater_cont_iter"]} steps/V', flush=True)
     rows = []
     total = len(a['seeds']) * len(values)
     completed = 0
@@ -68,7 +96,9 @@ def main(argv=None):
             run = out / f'V_{V:g}'.replace('.', 'p') / 'slater' / seed / a['slater_optimizer']
             config = hybrid.physical_config(a, seed, V, 'slater')
             config['run_dir'] = str(run)
-            config['point_role'] = 'anchor' if v_index == 0 else 'continuation'
+            if v_index:
+                config.update(continuation_schedule(a))
+                config['samples'] = config['phase_samples'][0]
             if v_index == 0:
                 initial = run / 'slater_start.npz'
                 diagnostics = run / 'seed_diagnostics.json'
