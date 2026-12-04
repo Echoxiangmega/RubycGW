@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH -J ruby72_slater_2x1
-#SBATCH --array=0-31
+#SBATCH --array=0-27
 #SBATCH --cpus-per-task=3
 #SBATCH --mem=48G
 #SBATCH --time=72:00:00
@@ -11,6 +11,7 @@
 
 set -euo pipefail
 # Submit at repo root after: mkdir -p logs
+# Default: 8 ordered seeds + 20 random seeds => array 0-27.
 # Each array index is one seed; each task scans all V with Slater only.
 # Slater final observables include CO, LC, density, bonds and pseudospin correlations.
 # Pair correlations are disabled by the Slater-only runner (pair_samples=0).
@@ -24,7 +25,7 @@ if [[ -n "${CONDA_BASE:-}" ]]; then
   conda activate "${CONDA_ENV:-rubycgw}"
 fi
 PROGRAM=ed_benchmark/vmc_zeroT/run_slater72_vscan.py
-PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus random_normal random_pair}"
+PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw}"
 RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
 read -r -a PRESETS <<< "$PRESET_SEEDS"
 mapfile -t SEEDS < <(python "$PROGRAM" --seeds "${PRESETS[@]}" --random-seeds "$RANDOM_SEEDS" --list-seeds | cut -f2)
