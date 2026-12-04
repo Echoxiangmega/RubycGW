@@ -574,7 +574,10 @@ def worker(a):
         order_summary = {}
         if a.get('measure_orders', False):
             from unrestricted_observables import measure_orders
-            print('[observables] density, bonds, charge/current/pseudospin correlations and pairs',flush=True)
+            label = 'density, bonds, charge/current/pseudospin correlations'
+            if a['pair_samples']:
+                label += ' and pairs'
+            print(f'[observables] {label}',flush=True)
             order_summary = measure_orders(trial,theta,final,out,chunk=a['chunk_size'],
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
                 rng_seed=a['rng_seed']+200003,accumulated=orders_accumulator,
