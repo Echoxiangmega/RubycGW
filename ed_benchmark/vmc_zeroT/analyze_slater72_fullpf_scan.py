@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare final independent VMC energies and order diagnostics across seeds.
+"""Rank final Pf states across seeds; compare separately with Slater anchors.
 
 Input: the directory containing seed_* directories from the Slater72/full-Pf
 workflow, for example results/3slater72_fullpf_2x1/continuation/down.
@@ -76,11 +76,23 @@ def check_physics(rows):
 def summarize(rows, tie_sigma):
     winners = []
     for V in sorted({r['V'] for r in rows}, reverse=True):
-        group = sorted((r for r in rows if r['V'] == V), key=lambda r: r['E'])
+        group = sorted((r for r in rows if r['V'] == V and r['ansatz'] == 'pfaffian'),
+                       key=lambda r: r['E'])
+        if not group:
+            print(f'[skip V={V:g}] no completed Pf endpoint')
+            continue
+        slaters = sorted((r for r in rows if r['V'] == V and r['ansatz'] == 'slater'),
+                         key=lambda r: r['E'])
         best = group[0]
         runner_up = group[1] if len(group) > 1 else None
         gap = runner_up['E'] - best['E'] if runner_up else math.nan
         combined = math.hypot(best['E_error'], runner_up['E_error']) if runner_up else math.nan
+        slater = slaters[0] if slaters else None
+        pf_minus_slater = best['E'] - slater['E'] if slater else math.nan
+        baseline_error = math.hypot(best['E_error'], slater['E_error']) if slater else math.nan
+        comparison = ('no_slater_reference' if not slater else
+                      'Pf_lower' if pf_minus_slater < -tie_sigma*baseline_error else
+                      'Pf_higher' if pf_minus_slater > tie_sigma*baseline_error else 'unresolved')
         w = dict(V=V, seed=best['seed'], ansatz=best['ansatz'], E=best['E'],
                  E_error=best['E_error'], E_per_site=best['E_per_site'],
                  number_of_candidates=len(group), runner_up_seed=runner_up['seed'] if runner_up else '',
@@ -88,6 +100,12 @@ def summarize(rows, tie_sigma):
                  energy_gap=gap, combined_error=combined,
                  gap_in_sigma=gap/combined if combined > 0 else math.nan,
                  energy_ranking='resolved' if runner_up and gap > tie_sigma*combined else 'unresolved',
+                 best_slater_seed=slater['seed'] if slater else '',
+                 best_slater_E=slater['E'] if slater else math.nan,
+                 best_slater_E_error=slater['E_error'] if slater else math.nan,
+                 pf_minus_best_slater=pf_minus_slater,
+                 pf_slater_combined_error=baseline_error,
+                 pf_vs_slater=comparison,
                  run_dir=best['run_dir'])
         for key in ('J_same_mean','J_same_mean_error','J_opposite_mean',
                     'J_opposite_mean_error','S_LC_same','S_LC_opposite',
@@ -150,20 +168,23 @@ def main(argv=None):
     if not rows:
         raise FileNotFoundError(f'No completed worker summary.json under {root}/seed_*')
     check_physics(rows)
-    seeds = {r['seed'] for r in rows}
+    seeds = {r['seed'] for r in rows if r['ansatz'] == 'pfaffian'}
     if args.expected_seeds is not None and len(seeds) < args.expected_seeds:
-        print(f'[incomplete seeds] found {len(seeds)} of expected {args.expected_seeds}')
+        print(f'[incomplete Pf seeds] found {len(seeds)} of expected {args.expected_seeds}')
     output = root / 'analysis'
     output.mkdir(exist_ok=True)
     rows.sort(key=lambda r: (-r['V'], r['E']))
     write_csv(output / 'all_candidates.csv', rows)
     winners = summarize(rows, args.tie_sigma)
+    if not winners:
+        raise ValueError('No completed Pf endpoints; cannot rank Pf states')
     write_csv(output / 'lowest_energy_by_V.csv', winners)
     plot(root, rows, winners)
     for w in winners:
-        print(f'V={w["V"]:g}: lowest sampled E={w["E"]:.7g} +/- {w["E_error"]:.2g} '
+        print(f'V={w["V"]:g}: lowest Pf E={w["E"]:.7g} +/- {w["E_error"]:.2g} '
               f'({w["seed"]}/{w["ansatz"]}); runner-up {w["runner_up_seed"]}/'
-              f'{w["runner_up_ansatz"]}, {w["energy_ranking"]}')
+              f'{w["runner_up_ansatz"]}, {w["energy_ranking"]}; '
+              f'vs best Slater: {w["pf_vs_slater"]}')
     print(f'[saved] {output}')
     print('[note] This ranks optimized candidates at each V; it does not prove the exact ground state or superconducting long-range order.')
 
