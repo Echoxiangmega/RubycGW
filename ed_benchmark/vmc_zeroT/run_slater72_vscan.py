@@ -50,7 +50,15 @@ def check_scan_extension(saved, current):
                 new_values[:len(old_values)] != old_values):
             raise ValueError('Resume may only append V points after the existing scan; '
                              'keep the old V list as an exact prefix')
-    hybrid.check_settings(saved, dict(current, V_values=old_values))
+    # Array listings can change between submissions. Only the selected seed
+    # (``seeds``), rather than its index or the unused candidates, determines
+    # the Slater branch. Keep checking all actual physics and schedule inputs.
+    listing_keys = ('preset_seeds', 'seed_candidates', 'seed_index')
+    comparable = dict(current, V_values=old_values)
+    for key in listing_keys:
+        if key in saved:
+            comparable[key] = saved[key]
+    hybrid.check_settings(saved, comparable)
 
 
 def main(argv=None):
