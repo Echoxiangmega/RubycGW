@@ -41,6 +41,18 @@ def continuation_schedule(a):
     return schedule
 
 
+def check_scan_extension(saved, current):
+    old_values = saved.get('V_values')
+    new_values = current['V_values']
+    if old_values != new_values:
+        if (not isinstance(old_values, list) or
+                len(new_values) <= len(old_values) or
+                new_values[:len(old_values)] != old_values):
+            raise ValueError('Resume may only append V points after the existing scan; '
+                             'keep the old V list as an exact prefix')
+    hybrid.check_settings(saved, dict(current, V_values=old_values))
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not any(x == '--output' or x.startswith('--output=') for x in argv):
@@ -81,7 +93,7 @@ def main(argv=None):
     if settings_file.exists():
         if not a['resume']:
             raise FileExistsError(f'Output exists: use --resume or another --output: {out}')
-        hybrid.check_settings(json.loads(settings_file.read_text()), settings)
+        check_scan_extension(json.loads(settings_file.read_text()), settings)
     runner.write_json(settings_file, settings)
     print(f'[geometry] {a["L1"]}x{a["L2"]} 72-site cells, Ns={g.Ns}, Nf={nf}; Slater only', flush=True)
     print(f'[scan] direction={a["direction"]}, V={values}, chains={a["chains"]}', flush=True)
