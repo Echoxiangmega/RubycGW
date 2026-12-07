@@ -390,7 +390,8 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
             samples=measured[index]
             matrices.append(samples.mean(axis=0))
             channels = []
-            for form,key in (('s','s'),('d+','dplus')):
+            for form,key in (('s','s'),('d+','dplus'),('d-','dminus'),
+                             ('dxy','dxy'),('dx2y2','dx2y2')):
                 f = form_factors(form)/np.sqrt(3)
                 values = np.einsum('i,bij,j->b',f.conj(),samples,f)
                 channels.append(values)
@@ -399,11 +400,12 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
                     real_error=block_error(values.real,pair_chains),imag_error=block_error(values.imag,pair_chains),samples=count))
             channel_samples.append(channels)
         avg = np.mean(channel_samples,axis=0)
-        for values,key in zip(avg,('s','dplus')):
+        for values,key in zip(avg,('s','dplus','dminus','dxy','dx2y2')):
             summary[f'pair_{key}_far_real'] = float(values.real.mean())
             summary[f'pair_{key}_far_imag'] = float(values.imag.mean())
             summary[f'pair_{key}_far_error'] = block_error(values.real,pair_chains)
-        summary.update(pair_samples=count,pair_origins=len(origins),pair_measurement='MC of P(a)^dag P(b); normalized 3-direction form factor')
+        summary.update(pair_samples=count,pair_origins=len(origins),
+            pair_measurement='MC of P(a)^dag P(b); unit-norm 3-direction form factors; fixed N, spinless projected E orbital')
         write_csv(out/'pair_correlations.csv',pair_rows)
         np.savez_compressed(out/'pair_correlations.npz',matrices=np.array(matrices),origins=origins,
                             channel_samples=np.asarray(channel_samples),sample_indices=ids)
@@ -419,7 +421,7 @@ def plot_maps(out,g,density,rho,jm,pm,pair_rows):
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
     from matplotlib.colors import TwoSlopeNorm
-    fig,axes = plt.subplots(1,3,figsize=(16,5))
+    fig,axes = plt.subplots(1,3 if not pair_rows else 2,figsize=(16 if not pair_rows else 11,5))
     segments = [(g.positions[e.i],g.positions[e.j]+g.B@np.asarray(e.winding)) for e in g.edges]
     currents = np.array([-2*g.t[e.kind]*rho[k].imag for k,e in enumerate(g.edges)])
     scale = max(np.max(abs(currents)),1e-12)
@@ -444,18 +446,24 @@ def plot_maps(out,g,density,rho,jm,pm,pair_rows):
                 arrowprops=dict(arrowstyle='->',color=plt.cm.RdBu_r(.5+.5*val/scale),lw=.6+abs(val)/scale))
     fig.colorbar(lines,ax=axes[1],label='i to j: -2t Im <c_i^dag c_j>')
     axes[1].set_title('All physical bond currents')
-    if pair_rows:
-        for key,color in (('s','C0'),('dplus','C1')):
-            rows = [r for r in pair_rows if r['channel']==key]
-            axes[2].errorbar([r['origin'] for r in rows],[r['real'] for r in rows],
-                yerr=[r['real_error'] for r in rows],fmt='o',label=key,color=color)
-        axes[2].set(xlabel='Primitive-cell origin',ylabel='Re <P(a)^dag P(b)>',title='Separated pair correlations')
-        axes[2].legend()
-    else:
+    if not pair_rows:
         for axis,name in enumerate('xyz'):
             axes[2].plot(pm.reshape(-1,3)[:,axis].real,label=name)
         axes[2].set(xlabel='Triangle',ylabel='Aligned pseudospin',title='Pseudospin map'); axes[2].legend()
     fig.tight_layout(); fig.savefig(out/'spatial_observables.png',dpi=170); plt.close(fig)
+    if pair_rows:
+        fig,ax = plt.subplots(figsize=(8,5))
+        for key,label in (('s','s'),('dplus','d+id'),('dminus','d-id'),
+                          ('dxy','dxy'),('dx2y2','d(x²-y²)')):
+            rows = [r for r in pair_rows if r['channel']==key]
+            if rows:
+                ax.errorbar([r['origin'] for r in rows],[r['real'] for r in rows],
+                    yerr=[r['real_error'] for r in rows],fmt='o',capsize=2,label=label)
+        ax.axhline(0,color='.5',lw=.7)
+        ax.set(xlabel='Primitive-cell origin',ylabel='Re <P(a)† P(b)>',
+               title='Long-distance pair correlations')
+        ax.legend(ncol=2,fontsize=9);fig.tight_layout()
+        fig.savefig(out/'pair_correlations.png',dpi=170);plt.close(fig)
 
 
 def plot_scan(out,rows):
@@ -477,3 +485,18 @@ def plot_scan(out,rows):
         ax.set(xlabel='V',ylabel=title); ax.grid(alpha=.2)
     axes[0].legend(fontsize=6,ncol=2)
     fig.tight_layout(); fig.savefig(out/'branch_scan.png',dpi=170); plt.close(fig)
+    channels = ('s','dplus','dminus','dxy','dx2y2')
+    if any('pair_s_far_real' in row for row in rows):
+        fig,ax = plt.subplots(figsize=(8,5))
+        for key,label in zip(channels,('s','d+id','d-id','dxy','d(x²-y²)')):
+            for seed,optimizer,direction,mode in groups:
+                rr = sorted((r for r in rows if group(r)==(seed,optimizer,direction,mode)
+                             and f'pair_{key}_far_real' in r),key=lambda r:r['V'])
+                if rr:
+                    ax.errorbar([r['V'] for r in rr],[r[f'pair_{key}_far_real'] for r in rr],
+                        yerr=[r.get(f'pair_{key}_far_error',0) for r in rr],
+                        marker='o',ms=3,label=f'{seed}: {label}')
+        ax.axhline(0,color='.5',lw=.7)
+        ax.set(xlabel='V',ylabel='Re <P(a)† P(b)>',title='Long-distance pair correlations')
+        ax.grid(alpha=.2);ax.legend(fontsize=7,ncol=2)
+        fig.tight_layout();fig.savefig(out/'pair_scan.png',dpi=170);plt.close(fig)

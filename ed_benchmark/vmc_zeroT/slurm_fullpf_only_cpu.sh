@@ -1,0 +1,98 @@
+#!/bin/bash
+#SBATCH -J fullpf
+#SBATCH --array=0-31
+#SBATCH --cpus-per-task=3
+#SBATCH --output=logs/fullpf_%A_%a.log
+#SBATCH --partition=C064M0256G
+#SBATCH --nodes=1
+#SBATCH --qos=low
+
+set -euo pipefail
+# Run from repository root after mkdir -p logs. L1=L2=4 => Ns=288.
+# Default 12 preset + 20 random branches: array 0-31.
+REPO="${REPO:-$PWD}"
+cd "$REPO"
+if [[ -n "${CONDA_BASE:-}" ]]; then
+  source "$CONDA_BASE/etc/profile.d/conda.sh"
+  conda activate "${CONDA_ENV:-rubycgw}"
+fi
+L1="${L1:-4}"; L2="${L2:-4}"
+RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
+PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus pf_dxy pf_dx2y2}"
+read -r -a PRESET_LIST <<< "$PRESET_SEEDS"
+mapfile -t SEEDS < <(python ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py \
+  --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS" --list-seeds | cut -f2)
+INDEX="${SLURM_ARRAY_TASK_ID:-0}"
+if (( INDEX < 0 || INDEX >= ${#SEEDS[@]} )); then
+  echo "Array index must be 0..$((${#SEEDS[@]}-1))" >&2; exit 2
+fi
+SEED="${SEEDS[$INDEX]}"
+if [[ -n "${NF:-}" ]]; then FILLING_ARGS=(--nf "$NF");
+else FILLING_ARGS=(--filling "${FILLING:-1/4}"); fi
+DIRECTION="${DIRECTION:-down}"
+SCAN_MODE="${SCAN_MODE:-continuation}"
+OUT_ROOT="${OUT_ROOT:-$REPO/results/fullpf_${L1}x${L2}}"
+OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
+export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
+export MKL_NUM_THREADS="$OPENBLAS_NUM_THREADS"
+if [[ -n "${V_VALUES:-}${V:-}" ]]; then
+  if [[ -n "${V_MIN:-}${V_MAX:-}${V_STEP:-}" ]]; then
+    echo 'Use V_VALUES or V_MIN/V_MAX/V_STEP, not both' >&2; exit 2
+  fi
+  read -r -a V_LIST <<< "${V_VALUES:-$V}"
+  V_ARGS=(--V-values "${V_LIST[@]}")
+else
+  V_ARGS=(--V-min "${V_MIN:-1.5}" --V-max "${V_MAX:-3.5}" --V-step "${V_STEP:-0.2}")
+fi
+CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
+  --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
+  --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
+  "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
+  --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS"
+  --random-kind "${RANDOM_KIND:-mixed}" --random-amplitude "${RANDOM_AMPLITUDE:-0.5}"
+  --seed-index "$INDEX"
+  --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
+  --optimizer "${OPTIMIZER:-sr}" --backflow "${BACKFLOW:-bond}"
+  --amplitude-kernel "${AMPLITUDE_KERNEL:-cached}"
+  --kernel-backend "${KERNEL_BACKEND:-auto}" --derivative-kernel "${DERIVATIVE_KERNEL:-auto}"
+  --sr-solver "${SR_SOLVER:-auto}" --sr-dual-max-rows "${SR_DUAL_MAX_ROWS:-4096}"
+  --sr-preconditioner "${SR_PRECONDITIONER:-auto}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}"
+  --sr-shift "${SR_SHIFT:-0.05}" --cg-tol "${CG_TOL:-1e-6}" --cg-maxiter "${CG_MAXITER:-100}"
+  --max-step-norm "${MAX_STEP_NORM:-0.5}" --max-jacobian-mib "${MAX_JACOBIAN_MIB:-32768}"
+  --wavefunction-radius "${WAVEFUNCTION_RADIUS:-0.1}"
+  --validation-fraction "${VALIDATION_FRACTION:-0.25}"
+  --validation-sigma "${VALIDATION_SIGMA:-0}" --max-backtracks "${MAX_BACKTRACKS:-12}"
+  --min-ess-fraction "${MIN_ESS_FRACTION:-0.3}"
+  --eval-samples "${EVAL_SAMPLES:-16384}" --chains "${CHAINS:-32}"
+  --burn "${BURN:-16}" --eval-burn "${EVAL_BURN:-128}" --thin "${THIN:-2}"
+  --pair-samples "${PAIR_SAMPLES:-512}" --pair-origins "${PAIR_ORIGINS:-4}"
+  --chunk-size "${CHUNK_SIZE:-32}" --progress-interval "${PROGRESS_INTERVAL:-150}"
+  --log-level "${LOG_LEVEL:-compact}" --rng-seed "${RNG_SEED:-2026}" --output "$OUT"
+  --schedule four-stage-decay --lr-decay-parts "${LR_DECAY_PARTS:-5}"
+  --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
+  --anchor-iter "${ANCHOR_ITER:-360}" --anchor-switch1 "${ANCHOR_SWITCH1:-120}"
+  --anchor-switch2 "${ANCHOR_SWITCH2:-260}" --anchor-switch3 "${ANCHOR_SWITCH3:-320}"
+  --cont-iter "${CONT_ITER:-220}" --cont-switch1 "${CONT_SWITCH1:-50}"
+  --cont-switch2 "${CONT_SWITCH2:-120}" --cont-switch3 "${CONT_SWITCH3:-180}"
+  --train-samples-early "${TRAIN_SAMPLES_EARLY:-1024}"
+  --train-samples-late "${TRAIN_SAMPLES_LATE:-2048}"
+  --train-samples-transition "${TRAIN_SAMPLES_TRANSITION:-4096}"
+  --train-samples-refine "${TRAIN_SAMPLES_REFINE:-8192}"
+  --anchor-lr "${ANCHOR_LR:-0.03}" --anchor-lr-mid "${ANCHOR_LR_MID:-0.02}"
+  --anchor-lr-transition "${ANCHOR_LR_TRANSITION:-0.01}"
+  --anchor-lr-refine "${ANCHOR_LR_REFINE:-0.005}"
+  --cont-lr "${CONT_LR:-0.015}" --cont-lr-mid "${CONT_LR_MID:-0.0075}"
+  --cont-lr-transition "${CONT_LR_TRANSITION:-0.00375}"
+  --cont-lr-refine "${CONT_LR_REFINE:-0.001875}"
+  --anchor-shift "${ANCHOR_SHIFT:-0.10}" --anchor-shift-mid "${ANCHOR_SHIFT_MID:-0.05}"
+  --anchor-shift-transition "${ANCHOR_SHIFT_TRANSITION:-0.05}"
+  --anchor-shift-refine "${ANCHOR_SHIFT_REFINE:-0.05}"
+  --cont-shift "${CONT_SHIFT:-0.10}" --cont-shift-mid "${CONT_SHIFT_MID:-0.05}"
+  --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
+  --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
+if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != 0 ]]; then CMD+=(--resume); fi
+if [[ "${SWEEP_SIZE:-auto}" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
+if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
+echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((18*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
+if [[ -n "${SLURM_JOB_ID:-}" ]]; then srun "${CMD[@]}"; else "${CMD[@]}"; fi

@@ -247,7 +247,8 @@ def make_trial(g, nf, a):
             random_amplitude=a.get('random_amplitude',.5),kernel_backend=a.get('kernel_backend','auto'))
     return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
                           amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'),
-                          derivative_kernel=a.get('derivative_kernel','auto'))
+                          derivative_kernel=a.get('derivative_kernel','auto'),
+                          random_kind=a.get('random_kind','mixed'),random_amplitude=a.get('random_amplitude',.5))
 
 
 def source_hashes(a):
@@ -260,6 +261,8 @@ def source_hashes(a):
         names.extend(['unrestricted_observables.py','unrestricted_pair_updates.py','pseudospin_co_observables.py'])
     if a.get('geometry') == 'ring3':
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
+        if a.get('trial_kind')=='fullpf_only':
+            names.extend(['run_fullpf_only_vscan.py','periodic72_decay_schedule.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
     return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
@@ -805,7 +808,7 @@ def resolve_arguments(argv=None):
             args['V_values'] = None
         args['output'] = Path(args['output'])
         args['resume'] = True
-    if args['geometry']=='periodic72':
+    if args['geometry']=='periodic72' or args.get('trial_kind')=='fullpf_only':
         from periodic72_ansatz import seed_candidates
         presets = args.get('preset_seeds',args['seeds']) if args['resume'] and 'seeds' not in explicit else args['seeds']
         args['preset_seeds'] = presets
@@ -831,7 +834,7 @@ def check_resume_settings(saved, settings):
     mutable.add('log_level')
     mutable.update({'sr_preconditioner','sr_precondition_rank'})
     mutable.update(k for k in SCHEDULE_DEFAULTS if '_shift' in k)
-    if settings.get('geometry')=='periodic72':
+    if settings.get('geometry')=='periodic72' or settings.get('trial_kind')=='fullpf_only':
         # Adding other branches does not change this branch's selected seed.
         mutable.update({'random_seeds','seed_candidates','seed_index'})
     defaults = dict(SCHEDULE_DEFAULTS,log_level='compact',sr_preconditioner='auto',sr_precondition_rank=64,
@@ -1010,7 +1013,7 @@ def main(result_name='comparison'):
                     config = dict(settings,V=V,ansatz=ansatz,optimizer=opt,seed=seed,run_dir=str(run),
                                   reference=str(reference) if reference.exists() else None,resume=a['resume'],
                                   **warm,**point_schedule(a,anchor=not bool(warm)))
-                    if a['geometry']=='periodic72':
+                    if a['geometry']=='periodic72' or a.get('trial_kind')=='fullpf_only':
                         from periodic72_ansatz import branch_rng_seed
                         config['rng_seed'] = branch_rng_seed(a['rng_seed'],seed)
                     completed = (json.loads((run/'summary.json').read_text()).get('steps_completed',0)

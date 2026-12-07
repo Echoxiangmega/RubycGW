@@ -41,7 +41,8 @@ def test_old_geometry_full_parameter_freedom_and_tiled_star():
 def test_seed_families_and_random_pairing_at_zero_jitter():
     a = config(); g,nf = geometry(a); trial = make_trial(g,nf,a)
     for seed in ('normal','sd','isd','ps_co_even','ps_co_odd','lc_same',
-                 'lc_opposite','sdw','pf_s','pf_dplus','random_normal','random_pair'):
+                 'lc_opposite','sdw','pf_s','pf_dplus','pf_dxy','pf_dx2y2',
+                 'random_normal','random_pair'):
         theta = trial.initialize(seed,jitter=0)
         assert np.all(np.isfinite(theta))
         f,_,_ = trial.unpack(theta)
@@ -58,6 +59,24 @@ def test_seed_families_and_random_pairing_at_zero_jitter():
     odd = make_ring3_supercell(1,2)
     with pytest.raises(ValueError,match='even'):
         FullSpaceTrial(odd,4).initialize('sdw')
+
+
+def test_fullpf_entry_and_real_d_channels():
+    from run_fullpf_only_vscan import production_parser, PRESETS
+    from ruby_did_vmc import form_factors
+    a = production_parser().parse_args([])
+    assert (a.geometry,a.ansatz,a.L1,a.L2,a.trial_kind)==('ring3','pfaffian',4,4,'fullpf_only')
+    assert 'pf_dxy' in PRESETS and 'pf_dx2y2' in PRESETS and not any(s.startswith('pf_f') for s in PRESETS)
+    for channel in ('s','d+','d-','dxy','dx2y2'):
+        np.testing.assert_allclose(np.linalg.norm(form_factors(channel)/np.sqrt(3)),1,atol=1e-14)
+    np.testing.assert_allclose(np.vdot(form_factors('dxy'),form_factors('dx2y2')),0,atol=1e-14)
+    g = make_ring3_supercell(1,1,t1=-.5,t2=.5)
+    trial = FullSpaceTrial(g,2,backflow=False,random_kind='mixed',random_amplitude=.4)
+    from periodic72_ansatz import branch_rng_seed
+    normal = trial.initialize('random_0000',jitter=0,rng_seed=branch_rng_seed(2026,'random_0000'))
+    paired = trial.initialize('random_0001',jitter=0,rng_seed=branch_rng_seed(2026,'random_0001'))
+    assert np.linalg.matrix_rank(trial.unpack(normal)[0],tol=1e-9)==2
+    assert np.linalg.matrix_rank(trial.unpack(paired)[0],tol=1e-9)>2
 
 
 def test_exact_correlations_pair_signs_and_nodes(tmp_path,monkeypatch):

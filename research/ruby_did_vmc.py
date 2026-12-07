@@ -46,11 +46,15 @@ def form_factors(form: str) -> np.ndarray:
         "d-": [1, omega**2, omega],
         "d1": [2, -1, -1],
         "d2": [0, 1, -1],
+        # Real E2 basis in the bond order stated above; both have norm sqrt(3),
+        # like s and d+/- after the common 1/sqrt(3) observable factor.
+        "dxy": np.sqrt(3 / 2) * np.array([1, -1, 0]),
+        "dx2y2": np.array([1, 1, -2]) / np.sqrt(2),
     }
     if form not in forms:
         raise ValueError(f"form must be one of {tuple(forms)}")
     x = np.asarray(forms[form], dtype=np.complex128)
-    return x / np.max(np.abs(x))
+    return x if form in ("dxy", "dx2y2") else x / np.max(np.abs(x))
 
 
 def orbital_pair_matrix(channel: str = "singlet") -> np.ndarray:

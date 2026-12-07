@@ -72,7 +72,8 @@ def logpf_batch(matrix):
 
 class FullSpaceTrial:
     def __init__(self, g, nf, ansatz='pfaffian', backflow=True, shells=4, star=None,
-                 amplitude_kernel='cached',kernel_backend='auto',derivative_kernel='auto'):
+                 amplitude_kernel='cached',kernel_backend='auto',derivative_kernel='auto',
+                 random_kind='mixed',random_amplitude=.5):
         if ansatz not in ('slater', 'pfaffian'):
             raise ValueError(ansatz)
         if ansatz == 'pfaffian' and nf % 2:
@@ -81,6 +82,9 @@ class FullSpaceTrial:
         if derivative_kernel not in ('auto','dense'):
             raise ValueError('derivative kernel must be auto or dense')
         self.derivative_kernel = derivative_kernel
+        if random_kind not in ('mixed','normal','pair') or not np.isfinite(random_amplitude) or random_amplitude <= 0:
+            raise ValueError('Invalid full-space random seed configuration')
+        self.random_kind,self.random_amplitude = random_kind,random_amplitude
         self.derivative_fallbacks = 0
         if amplitude_kernel not in ('cached','full'):
             raise ValueError(amplitude_kernel)
@@ -139,8 +143,15 @@ class FullSpaceTrial:
         return matrix, v, eta
 
     def initialize(self, seed='random', amplitude=.09, jitter=.01, rng_seed=2026):
+        from periodic72_ansatz import RANDOM_PATTERN
+        match = RANDOM_PATTERN.fullmatch(seed)
+        if match:
+            kind = ('normal' if int(match[1]) % 2 == 0 else 'pair') if self.random_kind == 'mixed' else self.random_kind
+            seed = 'random_'+kind
+            amplitude = self.random_amplitude
         rng = np.random.default_rng(rng_seed)
         form = {'pf_s':'s', 'pf_dplus':'d+', 'pf_dminus':'d-',
+                'pf_dxy':'dxy','pf_dx2y2':'dx2y2',
                 'pf_f_ab':'f_ab', 'pf_f_nnn':'f_nnn'}.get(seed)
         if (form or seed == 'random_pair') and self.ansatz != 'pfaffian':
             raise ValueError('pf_* initializers require --ansatz pfaffian')
