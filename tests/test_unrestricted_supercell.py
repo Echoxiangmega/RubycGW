@@ -65,7 +65,12 @@ def test_fullpf_entry_and_real_d_channels():
     from run_fullpf_only_vscan import production_parser, PRESETS
     from ruby_did_vmc import form_factors
     a = production_parser().parse_args([])
-    assert (a.geometry,a.ansatz,a.L1,a.L2,a.trial_kind)==('ring3','pfaffian',4,4,'fullpf_only')
+    assert (a.geometry,a.ansatz,a.L1,a.L2,a.trial_kind)==('fullpf72','pfaffian',2,2,'fullpf_only')
+    physical,nf=geometry(vars(a))
+    original=make_ring3_supercell(4,4,t=1.,t1=-.5,t2=.5)
+    assert (physical.Ns,nf,physical.num_cells)==(288,72,48)
+    np.testing.assert_array_equal(physical.M,original.M)
+    np.testing.assert_array_equal(physical.positions,original.positions)
     assert 'pf_dxy' in PRESETS and 'pf_dx2y2' in PRESETS and not any(s.startswith('pf_f') for s in PRESETS)
     for channel in ('s','d+','d-','dxy','dx2y2'):
         np.testing.assert_allclose(np.linalg.norm(form_factors(channel)/np.sqrt(3)),1,atol=1e-14)

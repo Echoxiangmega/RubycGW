@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Full real-space number-projected Pfaffian V scan (no supercell translations).
 
-L1 and L2 count 18-site ring3 cells; 4x4 gives the historical 288-site torus.
+L1 and L2 count 72-site geometric cells; 2x2 gives the historical 288-site torus.
+The 72-site geometry does not constrain the full physical-site pairing matrix.
 Each branch starts directly as a Pfaffian, then continues its Pf parameters in V.
 """
 import sys
@@ -29,20 +30,20 @@ def production_parser():
     p.add_argument('--lr-decay-parts',type=int,default=5)
     p.add_argument('--lr-decay-factor',type=float,default=.8409)
     p.set_defaults(**{k:v for k,v in DECAY_DEFAULTS.items() if k!='output_label'},
-                   trial_kind='fullpf_only',geometry='ring3',L1=4,L2=4,
+                   trial_kind='fullpf_only',geometry='fullpf72',L1=2,L2=2,
                    ansatz='pfaffian',optimizer='sr',seeds=PRESETS,
                    measure_orders=True,scan_mode='continuation',direction='down',
                    default_v_range=[1.5,3.5,.2],eval_samples=16384,
-                   sr_dual_max_rows=4096,output=None)
+                   sr_dual_max_rows=4096,output_label='fullpf72',progress_bar=True,output=None)
     for action in p._actions:
         if action.dest=='schedule':
             action.choices=[SCHEDULE]
         elif action.dest=='ansatz':
             action.choices=['pfaffian']
         elif action.dest=='geometry':
-            action.choices=['ring3']
+            action.choices=['fullpf72']
         elif action.dest in ('L1','L2'):
-            action.help='Number of 18-site ring3 cells; Ns=18*L1*L2'
+            action.help='Number of 72-site geometric cells; Ns=72*L1*L2'
     return p
 
 

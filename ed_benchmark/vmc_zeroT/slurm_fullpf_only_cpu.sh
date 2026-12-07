@@ -8,7 +8,7 @@
 #SBATCH --qos=low
 
 set -euo pipefail
-# Run from repository root after mkdir -p logs. L1=L2=4 => Ns=288.
+# Run from repository root after mkdir -p logs. L1=L2=2 => Ns=288.
 # Default 12 preset + 20 random branches: array 0-31.
 REPO="${REPO:-$PWD}"
 cd "$REPO"
@@ -16,7 +16,7 @@ if [[ -n "${CONDA_BASE:-}" ]]; then
   source "$CONDA_BASE/etc/profile.d/conda.sh"
   conda activate "${CONDA_ENV:-rubycgw}"
 fi
-L1="${L1:-4}"; L2="${L2:-4}"
+L1="${L1:-2}"; L2="${L2:-2}"
 RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
 PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus pf_dxy pf_dx2y2}"
 read -r -a PRESET_LIST <<< "$PRESET_SEEDS"
@@ -31,7 +31,7 @@ if [[ -n "${NF:-}" ]]; then FILLING_ARGS=(--nf "$NF");
 else FILLING_ARGS=(--filling "${FILLING:-1/4}"); fi
 DIRECTION="${DIRECTION:-down}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
-OUT_ROOT="${OUT_ROOT:-$REPO/results/fullpf_${L1}x${L2}}"
+OUT_ROOT="${OUT_ROOT:-$REPO/results/fullpf72_${L1}x${L2}}"
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
@@ -94,5 +94,5 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != 0 ]]; then CMD+=(--resume); fi
 if [[ "${SWEEP_SIZE:-auto}" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
-echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((18*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
+echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((72*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
 if [[ -n "${SLURM_JOB_ID:-}" ]]; then srun "${CMD[@]}"; else "${CMD[@]}"; fi

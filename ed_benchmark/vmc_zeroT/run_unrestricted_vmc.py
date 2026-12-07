@@ -218,9 +218,9 @@ class PeakRSS:
 
 
 def geometry(a):
-    if a.get('geometry', 'primitive') in ('ring3','periodic72'):
+    if a.get('geometry', 'primitive') in ('ring3','periodic72','fullpf72'):
         from geometry import make_ring3_supercell
-        scale = 2 if a.get('geometry')=='periodic72' else 1
+        scale = 2 if a.get('geometry') in ('periodic72','fullpf72') else 1
         g = make_ring3_supercell(scale*a['L1'],scale*a['L2'],a['t'],a['t1'],a['t2'])
     else:
         g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
@@ -229,9 +229,9 @@ def geometry(a):
 
 def make_trial(g, nf, a):
     star = None
-    if a.get('geometry') in ('ring3','periodic72'):
+    if a.get('geometry') in ('ring3','periodic72','fullpf72'):
         from supercell_ansatz import ring3_periodic_star_formfactor
-        scale = 2 if a.get('geometry')=='periodic72' else 1
+        scale = 2 if a.get('geometry') in ('periodic72','fullpf72') else 1
         star = ring3_periodic_star_formfactor(g,scale*a['L1'],scale*a['L2'])
     if a.get('trial_kind')=='slater72':
         from slater72_pretrain import Slater72Trial
@@ -259,7 +259,7 @@ def source_hashes(a):
         names.extend(['hybrid_pf_schedule.py','slater72_pretrain.py','run_slater72_fullpf_vscan.py'])
     if a.get('measure_orders'):
         names.extend(['unrestricted_observables.py','unrestricted_pair_updates.py','pseudospin_co_observables.py'])
-    if a.get('geometry') == 'ring3':
+    if a.get('geometry') in ('ring3','fullpf72'):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
         if a.get('trial_kind')=='fullpf_only':
             names.extend(['run_fullpf_only_vscan.py','periodic72_decay_schedule.py'])
@@ -702,8 +702,8 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--L1',type=int,default=2,help='Number of six-site primitive cells along a1')
     p.add_argument('--L2',type=int,default=2,help='Number of six-site primitive cells along a2')
-    p.add_argument('--geometry',choices=['primitive','ring3','periodic72'],default='primitive',
-                   help='primitive: Ns=6*L1*L2; ring3: Ns=18*L1*L2; periodic72: Ns=72*L1*L2 with encoded translations')
+    p.add_argument('--geometry',choices=['primitive','ring3','periodic72','fullpf72'],default='primitive',
+                   help='primitive: Ns=6*L1*L2; ring3: Ns=18*L1*L2; periodic72: encoded translations; fullpf72: Ns=72*L1*L2, unrestricted Pf')
     p.add_argument('--measure-orders',action='store_true',help='Final spatial maps and equal-time correlations')
     p.add_argument('--pair-samples',type=int,default=128,help='Final-chain samples for separated s/d+id pair correlators; 0 disables')
     p.add_argument('--pair-origins',type=int,default=4,help='Number of spatially distinct far-pair origins')
@@ -927,7 +927,9 @@ def main(result_name='comparison'):
     for key in ('V_min','V_max','V_step'):
         a[key] = None
     g,nf = geometry(a)
-    a['bfgs_depth'] = min(a['L1'],a['L2']) if a['bfgs_depth'] is None else a['bfgs_depth']
+    if a['bfgs_depth'] is None:
+        scale = 2 if a['geometry']=='fullpf72' else 1
+        a['bfgs_depth'] = scale*min(a['L1'],a['L2'])
     for key in ('steps','samples','eval_samples','chains','chunk_size','bfgs_depth','cg_maxiter','thin','max_exact_states','ed_eigenpairs','sr_dual_max_rows','sr_precondition_rank'):
         if a[key] < 1:
             raise ValueError(f'--{key.replace("_","-")} must be positive')
