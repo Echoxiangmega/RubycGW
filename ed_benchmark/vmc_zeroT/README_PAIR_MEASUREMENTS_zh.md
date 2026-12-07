@@ -13,6 +13,10 @@ Slater、无空间约束 Pf、periodic72 Pf 和新的 Slater→Pf 工作流均�
 `AMPLITUDE_KERNEL=cached`（现有默认）自动启用；`KERNEL_BACKEND=auto` 在安装了
 Numba 时使用编译核，未安装时仍有精确的 NumPy 低秩路径。
 原来的完整重算路径保留为独立核对方式；病态根构型也会自动回退到完整重算。
+最终关联同时测量 s、d+id、d-id、dxy、d(x²-y²)、f_ab 和 f_nnn。
+两种 f 对应跨 A–B 与同类三角形两种不同的投影配对算符；f_nnn 有 A–A 和
+B–B 两组键，因此按六个定向键归一化，f_ab 按三个键归一化。各通道共用同一批
+样本和根构型缓存；加入 f 后仍需计算额外的四算符目标，测量耗时会增加。
 
 ## 同样本计时
 
@@ -24,6 +28,7 @@ Numba 时使用编译核，未安装时仍有精确的 NumPy 低秩路径。
 | 1024 | 40.23 s | 2.994 s | 13.4× |
 
 1024 行为两次计时的中位数，按 full/cached 和 cached/full 交替执行。
+此表是加入 f 之前仅计算 s/d 的基准，不能作为新增 f 后的总耗时估计。
 计时包含根缓存构造和四个起点的全部配对测量，不含采样和首次 JIT 编译。
 两条路径使用完全相同的参数、构型和起点；逐样本比较 3×3 复配对方向矩阵，
 1024 样本的最大绝对差约 2e-12、RMS 差约 2e-14，无完整重算回退。
@@ -60,6 +65,9 @@ python ed_benchmark/vmc_zeroT/benchmark_pair_updates.py \
 ## 输出和验证
 
 `pair_correlations.csv`、`pair_correlations.npz` 和原有 s/d+id 汇总量的含义不变。
+CSV 和独立配对图新增 f_ab、f_nnn；NPZ 的 `channel_samples` 在原五通道后追加
+两种 f，并保存 `f_ab_matrices`、`f_nnn_matrices`。`observables.json` 的
+`pair_channel_names` 给出通道顺序。
 最终链中选取哪些样本、误差估计、配对起点及最远伙伴的选择均不改变。
 summary/observables 新增：
 

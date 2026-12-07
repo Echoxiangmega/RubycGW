@@ -84,24 +84,31 @@ def transition(occ, ops):
     return state, sign, valid
 
 
-def pair_bonds(g,cell):
-    m = orbital_pair_matrix()
+def pair_bonds(g,cell,form='s'):
+    if form not in ('s','f_ab','f_nnn'):
+        raise ValueError(f'Unknown pair-bond channel: {form}')
+    m = orbital_pair_matrix('singlet' if form=='s' else form)
     x,y = g.reps[cell]
     out = []
-    for dx,dy in ((0,0),(0,1),(-1,0)):
+    directions = ((1,0),(0,1),(-1,-1)) if form=='f_nnn' else ((0,0),(0,1),(-1,0))
+    for dx,dy in directions:
         c,_ = g.reduce((x+dx,y+dy))
-        out.append([(6*cell+i,6*c+3+j,m[i,j]) for i in range(3) for j in range(3)
-                    if abs(m[i,j]) > 1e-12])
+        if form=='f_nnn':
+            out.append([(6*cell+sub+i,6*c+sub+j,m[i,j]) for sub in (0,3)
+                        for i in range(3) for j in range(3) if abs(m[i,j])>1e-12])
+        else:
+            out.append([(6*cell+i,6*c+3+j,m[i,j]) for i in range(3) for j in range(3)
+                        if abs(m[i,j]) > 1e-12])
     return out
 
 
-def _pair_matrix_samples_full(trial,theta,occ,cell_a,cell_b,chunk=64):
+def _pair_matrix_samples_full(trial,theta,occ,cell_a,cell_b,chunk=64,form='s'):
     """Per-sample <P_(a,u)^dag P_(b,v)> using the historical pair convention.
 
     P_(R,u)=sum_ij M_ij c_i c_j. Apply O to the sampled ket and
     multiply by the conjugate amplitude ratio, rather than assuming O=O^dag.
     """
-    a,b = pair_bonds(trial.g,cell_a),pair_bonds(trial.g,cell_b)
+    a,b = pair_bonds(trial.g,cell_a,form),pair_bonds(trial.g,cell_b,form)
     prepared = trial.prepare(theta)
     base = prepared.logpsi(occ)
     out = np.zeros((len(occ),3,3),complex)
@@ -132,12 +139,13 @@ def _pair_matrix_samples_full(trial,theta,occ,cell_a,cell_b,chunk=64):
     return out
 
 
-def pair_matrices_samples(trial,theta,occ,cell_pairs,chunk=64,kernel=None,stats=None,progress=None):
-    """Share root inverses/projections across origins; bound storage by chunk.
+def pair_matrices_samples(trial,theta,occ,cell_pairs,chunk=64,kernel=None,stats=None,progress=None,form='s'):
+    """Share root inverses/projections across origins and pair forms.
 
     The full path is the original independent four-operator calculation.
     Cached measurements replace both particles simultaneously, including all
-    density-backflow/Jastrow changes and exact Fock/permutation signs.
+    density-backflow/Jastrow changes and exact Fock/permutation signs. A single
+    form returns its original array; multiple forms return a form-to-array dict.
     """
     from unrestricted_pair_updates import PairCache,pair_kernels,_operator_targets
     occ=np.asarray(occ,int);cell_pairs=list(cell_pairs)
@@ -146,43 +154,50 @@ def pair_matrices_samples(trial,theta,occ,cell_pairs,chunk=64,kernel=None,stats=
     kernel=trial.amplitude_kernel if kernel is None else kernel
     if kernel not in ('cached','full'):raise ValueError('Unknown pair amplitude kernel')
     if chunk<1:raise ValueError('Pair chunk must be positive')
+    forms=(form,) if isinstance(form,str) else tuple(form)
+    if not forms or len(set(forms))!=len(forms) or any(f not in ('s','f_ab','f_nnn') for f in forms):
+        raise ValueError('Pair forms must be distinct and supported')
     started=time.perf_counter()
-    out=np.zeros((len(cell_pairs),len(occ),3,3),complex)
+    out={f:np.zeros((len(cell_pairs),len(occ),3,3),complex) for f in forms}
     ratios=fallbacks=builds=0
     if kernel=='full':
-        for index,(a,b) in enumerate(cell_pairs):out[index]=_pair_matrix_samples_full(trial,theta,occ,a,b,chunk)
+        for f in forms:
+            for index,(a,b) in enumerate(cell_pairs):
+                out[f][index]=_pair_matrix_samples_full(trial,theta,occ,a,b,chunk,f)
     elif len(cell_pairs) and len(occ):
         prepared=trial.prepare(theta)
         generate=pair_kernels()[0] if trial.kernel_backend=='numba' else _operator_targets
         plans=[]
-        for cell_a,cell_b in cell_pairs:
-            terms=[];coeffs=[];us=[];vs=[]
-            for u,aa in enumerate(pair_bonds(trial.g,cell_a)):
-                for v,bb in enumerate(pair_bonds(trial.g,cell_b)):
-                    for k,l,ca in aa:
-                        for i,j,cb in bb:
-                            terms.append((k,l,i,j));coeffs.append(np.conj(ca)*cb);us.append(u);vs.append(v)
-            plans.append((np.asarray(terms,int),np.asarray(coeffs),np.asarray(us,int),np.asarray(vs,int)))
+        for f in forms:
+            for index,(cell_a,cell_b) in enumerate(cell_pairs):
+                terms=[];coeffs=[];us=[];vs=[]
+                for u,aa in enumerate(pair_bonds(trial.g,cell_a,f)):
+                    for v,bb in enumerate(pair_bonds(trial.g,cell_b,f)):
+                        for k,l,ca in aa:
+                            for i,j,cb in bb:
+                                terms.append((k,l,i,j));coeffs.append(np.conj(ca)*cb);us.append(u);vs.append(v)
+                plans.append((f,index,np.asarray(terms,int),np.asarray(coeffs),
+                              np.asarray(us,int),np.asarray(vs,int)))
         for start in range(0,len(occ),chunk):
             stop=min(start+chunk,len(occ));cache=PairCache(prepared,occ[start:stop]);builds+=stop-start
-            for index,(terms,coeffs,us,vs) in enumerate(plans):
+            for f,index,terms,coeffs,us,vs in plans:
                 target,roots,ids,phases=generate(occ[start:stop],terms,trial.g.Ns)
-                block=out[index,start:stop]
+                block=out[f][index,start:stop]
                 for offset in range(0,len(target),chunk):
                     sl=slice(offset,offset+chunk)
                     ratio=cache.ratios(roots[sl],target[sl]).conj()
                     values=coeffs[ids[sl]]*phases[sl]*ratio
                     np.add.at(block,(roots[sl],us[ids[sl]],vs[ids[sl]]),values)
             ratios+=cache.ratio_count;fallbacks+=cache.fallback_count
-            if progress:progress(stop,len(occ),f'pair correlations: {len(cell_pairs)} origins, cached two-particle updates')
+            if progress:progress(stop,len(occ),f'pair correlations: {len(cell_pairs)} origins, {len(forms)} forms')
     if stats is not None:
         stats.update(pair_measurement_kernel=kernel,pair_ratio_count=ratios,pair_full_fallbacks=fallbacks,
             pair_cache_root_builds=builds,pair_measurement_seconds=time.perf_counter()-started)
-    return out
+    return out[forms[0]] if len(forms)==1 else out
 
 
-def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64,kernel=None):
-    return pair_matrices_samples(trial,theta,occ,[(cell_a,cell_b)],chunk,kernel)[0]
+def pair_matrix_samples(trial,theta,occ,cell_a,cell_b,chunk=64,kernel=None,form='s'):
+    return pair_matrices_samples(trial,theta,occ,[(cell_a,cell_b)],chunk,kernel,form=form)[0]
 
 
 class OrderAccumulator:
@@ -383,8 +398,11 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
             cj = int(np.argmax(dist))
             partners.append(cj);distances.append(float(dist[cj]))
         pair_stats={}
-        measured=pair_matrices_samples(trial,theta,ev.occ[ids],zip(origins,partners),chunk,
-            stats=pair_stats,progress=progress)
+        cell_pairs=list(zip(origins,partners))
+        all_measured=pair_matrices_samples(trial,theta,ev.occ[ids],cell_pairs,chunk,
+            stats=pair_stats,progress=progress,form=('s','f_ab','f_nnn'))
+        measured=all_measured['s']
+        f_measured={form:all_measured[form] for form in ('f_ab','f_nnn')}
         summary.update(pair_stats)
         for index,(ci,cj,distance) in enumerate(zip(origins,partners,distances)):
             samples=measured[index]
@@ -398,17 +416,29 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
                 pair_rows.append(dict(origin=int(ci),partner=cj,distance=distance,channel=key,
                     real=float(values.real.mean()),imag=float(values.imag.mean()),
                     real_error=block_error(values.real,pair_chains),imag_error=block_error(values.imag,pair_chains),samples=count))
+            for form,normalization in (('f_ab',3.),('f_nnn',6.)):
+                # Same physical operators as pairing_source: f_nnn contains
+                # both A-A and B-B bonds, hence twice the bond normalization.
+                f_values=f_measured[form][index].sum(axis=(1,2))/normalization
+                channels.append(f_values)
+                pair_rows.append(dict(origin=int(ci),partner=cj,distance=distance,channel=form,
+                    real=float(f_values.real.mean()),imag=float(f_values.imag.mean()),
+                    real_error=block_error(f_values.real,pair_chains),
+                    imag_error=block_error(f_values.imag,pair_chains),samples=count))
             channel_samples.append(channels)
         avg = np.mean(channel_samples,axis=0)
-        for values,key in zip(avg,('s','dplus','dminus','dxy','dx2y2')):
+        channel_names=('s','dplus','dminus','dxy','dx2y2','f_ab','f_nnn')
+        for values,key in zip(avg,channel_names):
             summary[f'pair_{key}_far_real'] = float(values.real.mean())
             summary[f'pair_{key}_far_imag'] = float(values.imag.mean())
             summary[f'pair_{key}_far_error'] = block_error(values.real,pair_chains)
-        summary.update(pair_samples=count,pair_origins=len(origins),
-            pair_measurement='MC of P(a)^dag P(b); unit-norm 3-direction form factors; fixed N, spinless projected E orbital')
+        summary.update(pair_samples=count,pair_origins=len(origins),pair_channel_names=list(channel_names),
+            pair_measurement='MC of P(a)^dag P(b); s/d unit-norm 3-direction forms, f_ab /3, f_nnn /6; fixed N spinless projected E orbital')
         write_csv(out/'pair_correlations.csv',pair_rows)
         np.savez_compressed(out/'pair_correlations.npz',matrices=np.array(matrices),origins=origins,
-                            channel_samples=np.asarray(channel_samples),sample_indices=ids)
+                            channel_samples=np.asarray(channel_samples),
+                            f_ab_matrices=f_measured['f_ab'].mean(axis=1),
+                            f_nnn_matrices=f_measured['f_nnn'].mean(axis=1),sample_indices=ids)
     write_json(out/'observables.json',summary)
     plot_maps(out,g,density,rho_edge,jm,pm,pair_rows if pair_samples else [])
     if progress: progress(1,1,'observables and plots complete')
@@ -454,7 +484,8 @@ def plot_maps(out,g,density,rho,jm,pm,pair_rows):
     if pair_rows:
         fig,ax = plt.subplots(figsize=(8,5))
         for key,label in (('s','s'),('dplus','d+id'),('dminus','d-id'),
-                          ('dxy','dxy'),('dx2y2','d(x²-y²)')):
+                          ('dxy','dxy'),('dx2y2','d(x²-y²)'),
+                          ('f_ab','f A–B'),('f_nnn','f same-sublattice')):
             rows = [r for r in pair_rows if r['channel']==key]
             if rows:
                 ax.errorbar([r['origin'] for r in rows],[r['real'] for r in rows],
@@ -485,10 +516,11 @@ def plot_scan(out,rows):
         ax.set(xlabel='V',ylabel=title); ax.grid(alpha=.2)
     axes[0].legend(fontsize=6,ncol=2)
     fig.tight_layout(); fig.savefig(out/'branch_scan.png',dpi=170); plt.close(fig)
-    channels = ('s','dplus','dminus','dxy','dx2y2')
+    channels = ('s','dplus','dminus','dxy','dx2y2','f_ab','f_nnn')
     if any('pair_s_far_real' in row for row in rows):
         fig,ax = plt.subplots(figsize=(8,5))
-        for key,label in zip(channels,('s','d+id','d-id','dxy','d(x²-y²)')):
+        for key,label in zip(channels,('s','d+id','d-id','dxy','d(x²-y²)',
+                                       'f A–B','f same-sublattice')):
             for seed,optimizer,direction,mode in groups:
                 rr = sorted((r for r in rows if group(r)==(seed,optimizer,direction,mode)
                              and f'pair_{key}_far_real' in r),key=lambda r:r['V'])

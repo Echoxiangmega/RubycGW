@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT'))
 from unrestricted_ansatz import FullSpaceTrial,primitive_geometry
-from unrestricted_observables import pair_matrices_samples,pair_matrix_samples,transition
+from unrestricted_observables import pair_matrices_samples,pair_matrix_samples,pair_bonds,transition
 from unrestricted_pair_updates import PairCache,_operator_targets,pair_kernels
 
 
@@ -32,6 +32,37 @@ def test_pair_estimators_match_full_for_overlap_far_and_diagonal(backend,ansatz,
     assert stats['pair_cache_root_builds']==len(occ)
     assert stats['pair_ratio_count']>0 and stats['pair_full_fallbacks']==0
     np.testing.assert_allclose(pair_matrix_samples(t,theta,occ,0,1,4),got[1],atol=3e-10)
+
+
+@pytest.mark.parametrize('form',['f_ab','f_nnn'])
+def test_f_pair_operators_match_sources_and_exact_fock_expectations(form):
+    from geometry import make_ring3_supercell
+    from unrestricted_ansatz import ExactProblem
+    from quarter_competing_vscan import pair_bonds_for_cell
+    from observables import op_sum
+    g=make_ring3_supercell(1,1,t1=-.5,t2=.5)
+    trial=FullSpaceTrial(g,2,backflow=True,kernel_backend='numpy')
+    theta=trial.initialize('random_pair',jitter=.05)
+    for cell in range(g.num_cells):
+        assert pair_bonds(g,cell,form)==pair_bonds_for_cell(g,cell,form)
+    rng=np.random.default_rng(808)
+    occ=np.array([np.sort(rng.choice(g.Ns,2,replace=False)) for _ in range(6)])
+    fast=pair_matrix_samples(trial,theta,occ,0,1,chunk=5,kernel='cached',form=form)
+    full=pair_matrix_samples(trial,theta,occ,0,1,chunk=5,kernel='full',form=form)
+    np.testing.assert_allclose(fast,full,atol=2e-10)
+    stats={}
+    shared=pair_matrices_samples(trial,theta,occ,[(0,1)],chunk=5,kernel='cached',
+                                 stats=stats,form=('s','f_ab','f_nnn'))
+    np.testing.assert_allclose(shared[form][0],fast,atol=2e-10)
+    assert stats['pair_cache_root_builds']==len(occ)
+    exact=ExactProblem(g,2,1.5)
+    ev=exact.evaluate(trial,theta)
+    values=pair_matrix_samples(trial,theta,ev.occ,0,1,chunk=64,kernel='cached',form=form)
+    a,b=pair_bonds(g,0,form),pair_bonds(g,1,form)
+    terms=[(np.conj(ca)*cb,[('+',l),('+',k),('-',i),('-',j)])
+           for k,l,ca in a[0] for i,j,cb in b[0]]
+    reference=np.vdot(ev.psi,op_sum(ev.psi,exact.H.states,g.Ns,terms))
+    np.testing.assert_allclose(ev.weights@values[:,0,0],reference,atol=2e-10)
 
 
 @pytest.mark.parametrize('backend',['numpy','numba'])
