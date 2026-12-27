@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent pair and n(k) measurements on an existing full-space Pfaffian."""
+"""Independent energy, pair and n(k) measurements on a full-space Pfaffian."""
 import argparse
 import hashlib
 import json
@@ -33,6 +33,24 @@ def read_parameters(run,initial):
     return source,theta,digest
 
 
+def measure_energy(trial,theta,occ,v,chunk,chains):
+    """Unweighted independent draws need no overlap logs for reweighting."""
+    from unrestricted_ansatz import block_error
+    local = trial.local_energies(occ,theta,v,chunk)
+    if not np.isfinite(local).all():
+        raise FloatingPointError('Nonfinite local energy in independent measurement')
+    weights = np.full(len(occ),1./len(occ))
+    energy = float(np.dot(weights,local).real)
+    variance = float(np.dot(weights,abs(local-energy)**2))
+    result = energy_diagnostics(local,chains)
+    result.update(E=energy,E_error=block_error(local,chains),E_per_site=energy/trial.g.Ns,
+                  variance=variance,variance_per_site=variance/trial.g.Ns,
+                  energy_samples=len(occ))
+    if 'energy_chain_error' in result:
+        result['E_per_site_chain_error'] = result['energy_chain_error']/trial.g.Ns
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('run',type=Path,help='Run containing config.json and final_params.npz')
@@ -46,6 +64,8 @@ def main():
     p.add_argument('--balanced-probability',type=float,help='Weight of interaction-preserving hops')
     p.add_argument('--sweep-size',type=int,help='Default inherits the training sweep length')
     group = p.add_mutually_exclusive_group()
+    group.add_argument('--energy-only',action='store_true',
+                       help='Skip pair and one-body measurements for an energy ranking')
     group.add_argument('--mixed-q',nargs='+',help='Retain coherent mixing of gamma k kprime m1 m2 m3, fractions x,y or all')
     group.add_argument('--mixed-mode',type=Path,help='Use a saved mixed_pair_mode.npz on independent holdout chains')
     p.add_argument('--independent-mixed',action='store_true',
@@ -77,7 +97,10 @@ def main():
     if a.sweep_size is not None:
         cfg['sweep_size'] = a.sweep_size
     g,nf = runner.geometry(cfg)
-    bonds,dr,labels = layout(g,a.basis)
+    if a.energy_only:
+        cfg.update(pair_basis='off',pair_samples=0,sc_origins=0)
+    else:
+        bonds,dr,labels = layout(g,a.basis)
     mixed = None
     if a.mixed_q is not None or a.mixed_mode is not None:
         from fullpf_mixed import MixedOrder
@@ -99,19 +122,19 @@ def main():
     start = time.perf_counter()
     occ,rate = sampler.draw(theta,a.samples,a.burn,a.thin)
     sampling_seconds = time.perf_counter()-start
-    evaluation = runner.mc_evaluation(trial,theta,occ,cfg['V'],cfg['chunk_size'],chains=a.chains)
-    result = measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis,mixed=mixed)
-    result.update(energy_diagnostics(evaluation.local,a.chains))
-    if 'energy_chain_error' in result:
-        result['E_per_site_chain_error'] = result['energy_chain_error']/g.Ns
-    result.update(evaluation_rng_seed=a.rng_seed,observables_rng_seed=a.rng_seed+1)
+    result = measure_energy(trial,theta,occ,cfg['V'],cfg['chunk_size'],a.chains)
+    if a.energy_only:
+        result.update(sc_status='not_measured',sc_samples=0)
+    else:
+        result.update(measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis,mixed=mixed))
+        result['observables_rng_seed'] = a.rng_seed+1
+    result['evaluation_rng_seed'] = a.rng_seed
     result.update(final_sampling_seconds=sampling_seconds,final_sampler=sampler.last_kernel_stats,
                   global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
                   final_evaluation_seconds=time.perf_counter()-start)
     if result.get('energy_ess_estimate') is not None:
         result['energy_ess_per_sampling_second'] = result['energy_ess_estimate']/sampling_seconds
-    result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],E=evaluation.energy,
-                  E_error=evaluation.error,E_per_site=evaluation.energy/g.Ns,
+    result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],
                   final_acceptance=rate,source_parameter_file=source,source_theta_sha256=cfg['source_theta_sha256'],
                   source_sha256=runner.source_hashes(cfg))
     result['source_sha256']['measure_fullpf_order.py'] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()

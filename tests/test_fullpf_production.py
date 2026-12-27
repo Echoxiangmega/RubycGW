@@ -777,3 +777,22 @@ def test_fixed_mode_projection_keeps_independent_chains_separate(tmp_path):
     assert project(a,[a],fixed_q=(0,0))['projections'][0]['far']==pytest.approx(6.5)
     with pytest.raises(ValueError,match='reference torus'):
         project(a,[b],fixed_q=(.5,0))
+
+
+@pytest.mark.parametrize('backend',['numpy','numba'])
+def test_energy_only_matches_unweighted_evaluation_without_log_reweighting(backend):
+    from measure_fullpf_order import measure_energy
+    from fullpf_stats import energy_diagnostics
+    t,theta=trial_data(backend=backend)
+    rng=np.random.default_rng(133)
+    x=np.stack([np.sort(rng.choice(t.g.Ns,t.nf,replace=False)) for _ in range(36)])
+    expected=mc_evaluation(t,theta,x,4.,8,chains=6)
+    result=measure_energy(t,theta,x,4.,8,6)
+    assert result['energy_samples']==36
+    for key,value in energy_diagnostics(expected.local,6).items():
+        assert result[key]==pytest.approx(value,rel=1.e-13)
+    assert result['E']==pytest.approx(expected.energy,rel=1.e-13)
+    assert result['E_error']==pytest.approx(expected.error,rel=1.e-13)
+    assert result['variance']==pytest.approx(expected.variance,rel=1.e-13)
+    assert result['variance_per_site']==pytest.approx(expected.variance/t.g.Ns)
+    assert result['E_per_site_chain_error']==pytest.approx(result['energy_chain_error']/t.g.Ns)

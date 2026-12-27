@@ -177,6 +177,19 @@ OPENBLAS_NUM_THREADS=1 python "$D/measure_fullpf_order.py" "$RUN216" \
 
 默认标度比较每个尺寸独立找到的主模式。`--common-mode` 只在各尺寸共同允许的 Q 中搜索，先等权平均每个尺寸发现链的 \(C(Q)\)，再选一个固定的波矢和复本征向量，逐个尺寸在验证链上计算两项指标。`--fixed-q 1/3 1/3` 则把候选配对波矢限定为 K。两种情况下还会报告各自发现的 `discovery_q` 和 `discovery_overlap`，标度结论只针对共同投影。切勿根据验证链结果回头挑选模式或分支。
 
+### 先按能量筛选分支
+
+若有多个能量相近的末态，先单独增加能量测量的样本数。新抽取的等权样本不需重算用于重要性重加权的波函数对数。`--energy-only` 还会跳过关联矩阵、动量占据、Wick 背景及本征分解。下面的 `RUN` 指一个已完成的 `sr` 目录。
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    python ed_benchmark/vmc_zeroT/measure_fullpf_order.py "$RUN" --energy-only \
+    --threads 3 --chains 32 --burn 128 --thin 2 --samples 32768 \
+    --rng-seed 951001 --output results/check_energy_k
+```
+
+查看 `E_per_site`、`E_per_site_chain_error`、`variance_per_site`、`energy_split_rhat` 和 `energy_ess_estimate`。更换分支时使用不同的随机种子和输出目录。能量比较的误差只描述给定训练末态的抽样精度。此时 `sc_status=not_measured`，不能作为配对为零的证据。若要看配对，需要另行重测并保持物理键基底一致。
+
 ### 有限尺寸的正常传播背景
 
 设 \(G_{ki}=\langle c_k^\dagger c_i\rangle\)。对 \(P_{ij}=c_i c_j\) 和 \(P_{kl}^\dagger=c_l^\dagger c_k^\dagger\)，程序同时计算
