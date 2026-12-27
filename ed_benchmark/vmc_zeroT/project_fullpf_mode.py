@@ -20,7 +20,7 @@ def _load(path):
     if summary.get('source_theta_sha256'):
         seed = cfg['rng_seed']
     else:
-        seed = cfg['rng_seed']+99173
+        seed = summary.get('evaluation_rng_seed',cfg['rng_seed']+99173)
     model = tuple(cfg[key] for key in ('t','t1','t2','V'))+(Fraction(summary['Nf'],summary['Ns']),)
     return cfg,summary,seed,model
 

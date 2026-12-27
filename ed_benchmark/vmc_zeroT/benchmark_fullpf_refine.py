@@ -50,7 +50,7 @@ def main(argv=None):
         schedule='constant',time_budget=None,phase_names=['constant'],phase_switches=[],
         samples=a.samples,phase_samples=[a.samples],phase_learning_rates=[a.learning_rate],
         phase_sr_shifts=[a.shift],learning_rate=a.learning_rate,sr_shift=a.shift,
-        rng_seed=a.rng_seed,chains=a.chains,burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,
+        mc_seed=None,rng_seed=a.rng_seed,chains=a.chains,burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,
         eval_samples=a.eval_samples,compact_sr=True,packed_sr=a.storage!='compact',
         packed_layout='inverse' if a.storage=='inverse' else 'active',
         packed_sr_min_samples=1,sr_solver='auto',sr_preconditioner='auto',sr_regularization='absolute',

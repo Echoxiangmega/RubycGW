@@ -61,7 +61,7 @@ def main():
     source,theta,digest = read_parameters(a.run,a.initial)
     # A new measurement never needs the optimizer's temporary disk or SR layout.
     cfg.update(trial_kind='fullpf_only',pf_engine='fused',kernel_backend='numba',
-               sr_scratch_dir=None,packed_sr=False,packed_layout='active',
+               mc_seed=None,sr_scratch_dir=None,packed_sr=False,packed_layout='active',
                amplitude_kernel='cached',pf_threads=a.threads,chains=a.chains,
                rng_seed=a.rng_seed,eval_samples=a.samples,eval_burn=a.burn,thin=a.thin,
                sc_origins=a.origins,pair_basis=a.basis,pair_samples=a.samples,
@@ -99,6 +99,9 @@ def main():
     evaluation = runner.mc_evaluation(trial,theta,occ,cfg['V'],cfg['chunk_size'],chains=a.chains)
     result = measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis,mixed=mixed)
     result.update(energy_diagnostics(evaluation.local,a.chains))
+    if 'energy_chain_error' in result:
+        result['E_per_site_chain_error'] = result['energy_chain_error']/g.Ns
+    result.update(evaluation_rng_seed=a.rng_seed,observables_rng_seed=a.rng_seed+1)
     result.update(final_sampling_seconds=sampling_seconds,final_sampler=sampler.last_kernel_stats,
                   global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
                   final_evaluation_seconds=time.perf_counter()-start)

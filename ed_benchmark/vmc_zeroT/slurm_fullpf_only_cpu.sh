@@ -64,6 +64,7 @@ FILL_TAG="${NF:-${FILLING:-1/4}}"
 BG_TAG=""
 if [[ "${PAIR_BACKGROUND:-normal}" != normal ]]; then BG_TAG="_bg_${PAIR_BACKGROUND}"; fi
 OUT_ROOT="${OUT_ROOT:-$REPO/results/pf_${GEOMETRY}_${L1}x${L2}_n${FILL_TAG//\//-}_shell${SHELL_SECTOR:-auto}_${SHELL_INDEX:-0}${BG_TAG}}"
+if [[ -n "${MC_SEED:-}" ]]; then OUT_ROOT="$OUT_ROOT/mc_$MC_SEED"; fi
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 # Small inversions in the sampler are sensitive to nested BLAS threads.
 # Allocate the CPU budget across chains and tune BLAS separately for SR.
@@ -137,6 +138,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --cont-shift "${CONT_SHIFT:-0.10}" --cont-shift-mid "${CONT_SHIFT_MID:-0.05}"
   --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
   --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
+if [[ -n "${MC_SEED:-}" ]]; then CMD+=(--mc-seed "$MC_SEED"); fi
 if [[ "${PACKED_SR:-0}" == 1 ]]; then
   CMD+=(--packed-sr --packed-layout "${PACKED_LAYOUT:-active}" --packed-sr-min-samples "${PACKED_SR_MIN_SAMPLES:-1}")
 fi

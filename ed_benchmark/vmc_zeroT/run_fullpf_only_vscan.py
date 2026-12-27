@@ -50,6 +50,7 @@ def production_parser():
     p.add_argument('--random-seeds',type=int,default=20,
                    help='Additional numbered random initial Pfaffian states')
     p.add_argument('--random-kind',choices=['stratified','mixed','normal','pair'],default='stratified')
+    p.add_argument('--mc-seed',type=int,help='Separate MC stream per model, occupation and phase. Leaves initialization RNG unchanged.')
     p.add_argument('--shell-sector',choices=['auto','any','gamma','k','kprime'],default='auto',
                    help='Total momentum of the common bare determinant before adding order sources')
     p.add_argument('--shell-index', type=int, default=0, help='Shared open-shell tie breaking, stratified mode')

@@ -67,3 +67,23 @@ def test_script_maps_grid_id_to_seed_index_and_unique_root(tmp_path):
     assert p.stdout.splitlines()[9].split()==['9','1','lc_opposite','gamma','4','12']
     p=subprocess.run(cmd,cwd=ROOT,env=dict(env,SHELL_SECTOR='k'),capture_output=True,text=True)
     assert p.returncode==2
+
+
+def test_mc_substreams_separate_sampling_without_changing_initialization():
+    from run_unrestricted_vmc import sampling_stream,check_resume_settings
+    a=dict(geometry='primitive',L1=6,L2=6,rng_seed=2026,trial_kind='fullpf_only',
+           V=4.,seed='pair_e_k',shell_index=0,pair_background='lc_opposite')
+    assert sampling_stream(a)==2026
+    b=dict(a,mc_seed=198)
+    seed=sampling_stream(b)
+    assert sampling_stream(dict(b,pf_threads=3,seed_index=27,output='other'))==seed
+    assert len({sampling_stream(dict(b,**change)) for change in
+                [{},{'seed':'lc_opposite'},{'shell_index':1},{'V':3.9},{'mc_seed':199}]})==5
+    assert b['rng_seed']==a['rng_seed']
+    check_resume_settings(a,dict(a,mc_seed=None))
+    with pytest.raises(ValueError,match='mc_seed'):
+        check_resume_settings(a,b)
+    with pytest.raises(ValueError,match='mc_seed'):
+        check_resume_settings(b,dict(b,mc_seed=199))
+    with pytest.raises(ValueError,match='mc-seed'):
+        sampling_stream(dict(b,mc_seed=-1))

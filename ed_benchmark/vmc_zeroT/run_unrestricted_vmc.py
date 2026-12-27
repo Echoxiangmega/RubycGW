@@ -336,6 +336,20 @@ def load_exact(g, nf, V, a):
     return ExactProblem(g,nf,V,a['max_exact_states'])
 
 
+def sampling_stream(a):
+    """Optional branch-specific stream, independent of array order and parallelism."""
+    base = a.get('mc_seed')
+    if base is None:
+        return a['rng_seed']
+    if base<0:
+        raise ValueError('--mc-seed must be nonnegative')
+    # Separate stochastic sampling from matched shell and tensor initialization.
+    keys = ('mc_seed','geometry','L1','L2','nf','filling','t','t1','t2','V',
+            'shell_sector','shell_index','seed','pair_background','rng_seed')
+    payload = json.dumps([a.get(k) for k in keys],separators=(',',':'),allow_nan=False)
+    return int.from_bytes(hashlib.sha256(payload.encode()).digest()[:8],'big') >> 2
+
+
 def worker(a):
     out = Path(a['run_dir']); out.mkdir(parents=True,exist_ok=True)
     started = time.perf_counter()
@@ -383,7 +397,8 @@ def worker(a):
         raise ValueError('Continuation initial parameters differ from the preceding V final state')
     exact = load_exact(g,nf,a['V'],a) if a['mode']=='exact' else None
     print(f'[init] parameters ready; initializing {a["chains"]} Markov chains',flush=True)
-    sampler = Metropolis(trial,theta,a['rng_seed']+1009,a['chains'],a.get('sweep_size')) if exact is None else None
+    stream = sampling_stream(a)
+    sampler = Metropolis(trial,theta,stream+1009,a['chains'],a.get('sweep_size')) if exact is None else None
     bfgs = FiniteDepthBFGS(a['bfgs_depth'])
     bfgs.validation_fraction = a.get('validation_fraction',.25) if sampler is not None and a['optimizer']=='bfgs' else 0.
     hashes = source_hashes(a)
@@ -657,7 +672,7 @@ def worker(a):
             final_source = 'exact_fixed_N_sum'
         else:
             print(f'[final] independent sampling: {a["eval_samples"]} states',flush=True)
-            final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'],a.get('sweep_size'))
+            final_sampler = Metropolis(trial,theta,stream+99173,a['chains'],a.get('sweep_size'))
             final_sampling_start = time.perf_counter()
             occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'],
                 progress=progress('final sampling'))
@@ -679,7 +694,7 @@ def worker(a):
             print(f'[observables] {label}',flush=True)
             order_summary = measure_orders(trial,theta,final,out,chunk=a['chunk_size'],
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
-                rng_seed=a['rng_seed']+200003,accumulated=orders_accumulator,
+                rng_seed=stream+200003,accumulated=orders_accumulator,
                 progress=progress('final correlations'), pair_basis=a.get('pair_basis','off'),
                 sc_origins=a.get('sc_origins',1), legacy_pairs=a.get('legacy_pairs',True))
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
@@ -774,6 +789,10 @@ def worker(a):
     if a.get('trial_kind') == 'fullpf_only' and final.psi is None:
         from fullpf_stats import energy_diagnostics
         summary.update(energy_diagnostics(final.local, a['chains']))
+        summary.update(training_rng_seed=stream+1009,evaluation_rng_seed=stream+99173,
+                       observables_rng_seed=stream+200003,mc_seed=a.get('mc_seed'))
+        if 'energy_chain_error' in summary:
+            summary['E_per_site_chain_error'] = summary['energy_chain_error']/g.Ns
         summary.update(global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
                        final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
                        final_sampler=final_sampler.last_kernel_stats)
@@ -958,7 +977,7 @@ def check_resume_settings(saved, settings):
                     geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     if settings.get('trial_kind')=='fullpf_only':
-        defaults.update(global_probability=.05,balanced_probability=0.,shell_sector='auto',shell_index=0,pair_window=.15,
+        defaults.update(mc_seed=None,global_probability=.05,balanced_probability=0.,shell_sector='auto',shell_index=0,pair_window=.15,
                         pair_background='normal',packed_sr=False,
                         pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)
