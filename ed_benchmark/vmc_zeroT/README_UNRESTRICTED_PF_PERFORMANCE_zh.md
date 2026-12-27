@@ -1,5 +1,7 @@
 # 无超胞约束 Pf：参数、精确提速和可选 SR 尺度化
 
+独立全空间 Pfaffian 扫描、开壳层对照、采样提速及有限动量配对分析见 [README_FULLPF_zh.md](README_FULLPF_zh.md)。
+
 入口仍为 `run_unrestricted_supercell.py`。L1=L2=4 是 288-site 物理环面，
 不是 periodic72 入口的 L1=L2=2。优化中不绑定 F 的空间平移，也不固定总动量。
 

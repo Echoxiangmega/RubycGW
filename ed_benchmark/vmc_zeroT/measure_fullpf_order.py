@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import time
 from pathlib import Path
 import numpy as np
 
@@ -19,6 +20,8 @@ def main():
     for name,value in (('samples',4096),('origins',1),('burn',128),('thin',2),('chains',32),
                        ('threads',1),('rng-seed',407271)):
         p.add_argument('--'+name,type=int,default=value)
+    p.add_argument('--global-probability',type=float,help='Default inherits the training proposal mixture')
+    p.add_argument('--sweep-size',type=int,help='Default inherits the training sweep length')
     a = p.parse_args()
     if (a.chains<4 or a.samples<=0 or a.samples%a.chains or a.burn<0 or
             min(a.thin,a.threads,a.origins)<1):
@@ -35,6 +38,10 @@ def main():
                sc_origins=a.origins,pair_basis=a.basis,pair_samples=a.samples,
                source_run=str(a.run.resolve()),run_dir=str(a.output.resolve()),
                source_theta_sha256=hashlib.sha256(theta.tobytes()).hexdigest())
+    if a.global_probability is not None:
+        cfg['global_probability'] = a.global_probability
+    if a.sweep_size is not None:
+        cfg['sweep_size'] = a.sweep_size
     g,nf = runner.geometry(cfg)
     layout(g,a.basis)
     trial = runner.make_trial(g,nf,cfg)
@@ -43,10 +50,16 @@ def main():
     a.output.mkdir(parents=True,exist_ok=False)
     runner.write_json(a.output/'config.json',cfg)
     sampler = runner.Metropolis(trial,theta,a.rng_seed,a.chains,cfg.get('sweep_size'))
+    start = time.perf_counter()
     occ,rate = sampler.draw(theta,a.samples,a.burn,a.thin)
+    sampling_seconds = time.perf_counter()-start
     evaluation = runner.mc_evaluation(trial,theta,occ,cfg['V'],cfg['chunk_size'],chains=a.chains)
     result = measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis)
     result.update(energy_diagnostics(evaluation.local,a.chains))
+    result.update(final_sampling_seconds=sampling_seconds,final_sampler=sampler.last_kernel_stats,
+                  global_probability=trial.global_probability,final_evaluation_seconds=time.perf_counter()-start)
+    if result.get('energy_ess_estimate') is not None:
+        result['energy_ess_per_sampling_second'] = result['energy_ess_estimate']/sampling_seconds
     result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],E=evaluation.energy,
                   E_error=evaluation.error,E_per_site=evaluation.energy/g.Ns,
                   final_acceptance=rate,source_theta_sha256=cfg['source_theta_sha256'],

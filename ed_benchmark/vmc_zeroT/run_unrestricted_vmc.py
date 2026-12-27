@@ -255,11 +255,17 @@ def make_trial(g, nf, a):
 
     if a.get('trial_kind') == 'fullpf_only':
         trial.shell_index = a.get('shell_index', 0)
+        trial.shell_sector = a.get('shell_sector', 'auto')
+        if trial.random_kind!='stratified' and (trial.shell_index or trial.shell_sector!='auto'):
+            raise ValueError('Explicit shell controls require --random-kind stratified')
         trial.pair_window = a.get('pair_window', .15)
         if trial.shell_index < 0 or not np.isfinite(trial.pair_window) or trial.pair_window < 0:
             raise ValueError('Require nonnegative shell-index and finite nonnegative pair-window')
         trial.fused_pf = (a.get('pf_engine', 'legacy') == 'fused' and
                           trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached')
+        trial.global_probability = a.get('global_probability', .05)
+        if not 0. < trial.global_probability < 1.:
+            raise ValueError('--global-probability must lie strictly between 0 and 1')
         trial.pf_threads = a.get('pf_threads', 1)
         if trial.pf_threads < 1:
             raise ValueError('--pf-threads must be positive')
@@ -278,7 +284,7 @@ def source_hashes(a):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
     if a.get('trial_kind')=='fullpf_only':
         names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
-                      'fullpf_order.py','fullpf_measure_kernels.py','fullpf_stats.py'])
+                      'fullpf_order.py','fullpf_measure_kernels.py','fullpf_vertex.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
     return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
@@ -546,6 +552,8 @@ def worker(a):
                 direction_seconds=solve_seconds,line_search_seconds=line_seconds,
                 step_seconds=time.perf_counter()-start,elapsed_seconds=elapsed_before+time.perf_counter()-opt_start,
                 rss_bytes=rss_bytes(),**alloc,**info)
+            if a.get('trial_kind')=='fullpf_only' and exact is None:
+                row.update({'sampler_'+name:value for name,value in sampler.last_kernel_stats.items()})
             history.append(row)
             # The checkpoint owns its trace, so a crash between these writes
             # cannot mix parameters from one step with a trace from another.
@@ -706,7 +714,8 @@ def worker(a):
     if a.get('trial_kind') == 'fullpf_only' and final.psi is None:
         from fullpf_stats import energy_diagnostics
         summary.update(energy_diagnostics(final.local, a['chains']))
-        summary.update(final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
+        summary.update(global_probability=trial.global_probability,
+                       final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
                        final_sampler=final_sampler.last_kernel_stats)
     summary.update(order_summary)
     if 'sc_m2_cv' in order_summary:
@@ -888,6 +897,9 @@ def check_resume_settings(saved, settings):
                     sr_regularization='absolute',sr_diagonal_floor=1e-6,
                     geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
+    if settings.get('trial_kind')=='fullpf_only':
+        defaults.update(global_probability=.05,shell_sector='auto',shell_index=0,pair_window=.15,
+                        pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
     changed = [key for key,value in saved.items() if key not in mutable and settings.get(key)!=value]
@@ -1043,7 +1055,15 @@ def main(result_name='comparison'):
     print(f'[scan] {a["scan_mode"]}, direction={a["direction"]}, V={a["V_values"]}',flush=True)
     if a['geometry']=='periodic72' or a.get('trial_kind') == 'fullpf_only':
         from filling_diagnostics import noninteracting_filling_diagnostics
-        filling = noninteracting_filling_diagnostics(g,nf)
+        if a.get('trial_kind') == 'fullpf_only':
+            from fullpf_seeds import spectrum, shell_occupations
+            q,e,_,_ = spectrum(g)
+            _,counts = shell_occupations(q,e,nf,a.get('shell_index',0),a.get('shell_sector','auto'))
+            filling = noninteracting_filling_diagnostics(g,nf,tolerance=1.e-11)
+            filling['shell_occupation_counts'] = counts
+            print(f'[shell] distinct bare n(k) vectors by total momentum {counts}',flush=True)
+        else:
+            filling = noninteracting_filling_diagnostics(g,nf)
         write_json(out/'filling_diagnostics.json',filling)
         print(f'[filling] fixed N={nf}, n={filling["filling_exact"]}; bare PBC gap={filling["noninteracting_shell_gap"]:.6g}, '
               f'open_shell={filling["open_shell"]}, below={filling["levels_below_shell"]}, '

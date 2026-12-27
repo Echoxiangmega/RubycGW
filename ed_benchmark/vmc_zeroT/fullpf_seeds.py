@@ -59,11 +59,87 @@ def _choose(q, target, rng):
     return finite[rng.integers(len(finite))] if len(finite) else np.zeros(2)
 
 
+def shell_occupations(q, e, nf, index=0, sector='auto'):
+    """Count distinct Bloch *occupation vectors* without listing determinants.
+
+    Each k with g degenerate levels contributes choices 0..g, each once.
+    The dynamic program counts suffixes by (population, total crystal
+    momentum). Explicit sectors use exact, repeat-free unranking.
+    """
+    nc = len(q)
+    eps = e.ravel()
+    order = np.argsort(eps,kind='stable')
+    cut = eps[order[nf-1]]
+    tol = 1.e-11*max(1.,np.max(abs(eps)))
+    lower = np.flatnonzero(eps < cut-tol)
+    at = np.flatnonzero(abs(eps-cut) <= tol)
+    need = nf-len(lower)
+    capacity = np.bincount(at//6,minlength=nc)
+    groups = np.flatnonzero(capacity)
+    # Equivalently count unoccupied shell levels when the shell is nearly full.
+    holes = need > len(at)-need
+    count = len(at)-need if holes else need
+    base = np.bincount(lower//6,minlength=nc) + (capacity if holes else 0)
+    step = -1 if holes else 1
+    base_k = _key(base@q,nc)
+    shifts = [tuple(map(int,_key(step*q[k],nc))) for k in groups]
+    dp = [None]*(len(groups)+1)
+    dp[-1] = {(0,0,0):1}
+    for pos in range(len(groups)-1,-1,-1):
+        k = groups[pos]
+        target = {}
+        a,b = shifts[pos]
+        for (n,u,v),ways in dp[pos+1].items():
+            for r in range(min(capacity[k],count-n)+1):
+                key = n+r,(u+r*a)%nc,(v+r*b)%nc
+                target[key] = target.get(key,0)+ways
+        dp[pos] = target
+    options = {(int((base_k[0]+u)%nc),int((base_k[1]+v)%nc)):ways
+               for (n,u,v),ways in dp[0].items() if n == count}
+    targets = {'gamma':(0.,0.),'k':K,'kprime':KP}
+    def number(vec):
+        key = _key(vec,nc)
+        return options.get(key,0) if np.allclose(np.asarray(key)/nc,vec) else 0
+    info = {name:number(vec) for name,vec in targets.items()}
+    info['any'] = sum(options.values())
+    if sector == 'auto':
+        return _anchor(q,e,nf,index),info
+    if sector not in info or index<0 or index>=info[sector]:
+        raise ValueError(f'No shell index {index} in sector {sector}, occupation counts {info}')
+    if sector == 'any':
+        for chosen, ways in sorted(options.items()):
+            if index < ways:
+                break
+            index -= ways
+    else:
+        chosen = _key(targets[sector],nc)
+    u,v = (np.asarray(chosen)-base_k)%nc
+    left = count
+    result = base.copy()
+    for pos, k in enumerate(groups):
+        a,b = shifts[pos]
+        cap = min(left,capacity[k])
+        for r in range(cap+1) if holes else range(cap,-1,-1):
+            nxt = left-r,(u-r*a)%nc,(v-r*b)%nc
+            ways = dp[pos+1].get(nxt,0)
+            if index < ways:
+                result[k] += step*r
+                left,u,v = nxt
+                break
+            index -= ways
+    if left or u or v or result.sum()!=nf:
+        raise RuntimeError('Shell unranking failed')
+    mask = np.arange(6)[None,:] < result[:,None]
+    occupied = order[mask.ravel()[order]]
+    return occupied,info
+
+
 def _anchor(q, e, nf, shell_index):
     # Reproducible tie-breaking across all competing Gamma fields.
     order = np.argsort(np.round(e.ravel(), 11), kind='stable')
     cut = e.ravel()[order[nf-1]]
-    levels = np.flatnonzero(abs(e.ravel()[order]-cut) <= 1.e-11)
+    tol = 1.e-11*max(1.,np.max(abs(e)))
+    levels = np.flatnonzero(abs(e.ravel()[order]-cut) <= tol)
     if levels[-1] >= nf:
         if shell_index:
             # Shuffle momentum labels, then occupy the lowest bands at each k.
@@ -177,10 +253,12 @@ def stratified(trial, seed, amplitude, jitter, rng_seed, shell_index=0, window=.
     g, nf = trial.g, trial.nf
     rng = np.random.default_rng(rng_seed)
     q, e, _, psi = spectrum(g)
-    occupied = _anchor(q, e, nf, shell_index)
+    sector = getattr(trial, 'shell_sector', 'auto')
+    occupied, options = shell_occupations(q, e, nf, shell_index, sector)
     ref_counts = np.bincount(occupied//6, minlength=len(q))
     q0 = np.zeros(2)
-    metadata = dict(seed=seed, shell_index=shell_index, k_primitive=q, bare_energies=e,
+    metadata = dict(seed=seed, shell_sector=sector, shell_occupation_counts=options,
+                    shell_index=shell_index, k_primitive=q, bare_energies=e,
                     reference_n_k=ref_counts, reference_total_k=np.asarray(
                         _key(ref_counts@q, len(q)))/len(q),
                     momentum_constraint='none', diagnostic_stage='Slater component before jitter and pairing')
@@ -274,6 +352,15 @@ def stratified(trial, seed, amplitude, jitter, rng_seed, shell_index=0, window=.
             source = v@(z-z.T)@v.T
     elif label not in ('normal','one_ph','two_ph'):
         raise ValueError(f'Unknown stratified seed {seed!r}')
+    # Exact Wick reference for this uncorrelated determinant only. This also
+    # separates a shell promotion cost from interaction energy at a chosen V.
+    density = np.sum(abs(u)**2,axis=1)
+    i,j = trial.edge_i,trial.edge_j
+    rho = np.einsum('ij,ij->i',u[i].conj(),u[j])
+    tri = np.array([edge.kind=='t' for edge in g.edges])
+    wick = (density[i]*density[j]-abs(rho)**2)[tri]
+    metadata.update(determinant_kinetic=float(2*trial.edge_t@rho.real),
+                    determinant_interaction_per_V=float(wick.sum()))
     projected = psi.conj().T@u
     counts = np.sum(abs(projected.reshape(len(q),6,nf))**2, axis=(1,2))
     # Test translation invariance of the occupied projector, not just integer

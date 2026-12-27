@@ -16,7 +16,7 @@ def _ratio(s, x, r, a, inv, gt, h, safe, y, j0, src, dst):
 
 
 @jit
-def accumulate(s, samples, origins, bonds, differences):
+def accumulate(s, samples, origins, bonds, differences, spatial=None):
     """Ket P=c_i c_j, bra P^dag=c_l^dag c_k^dag.
 
     Replace particle slots i->k, j->l, keeping their original positions in
@@ -46,11 +46,16 @@ def accumulate(s, samples, origins, bonds, differences):
                     for row in range(6):
                         k = 6*c+row
                         if k == i:
-                            rho[dr, row, col] += 1.
+                            value = 1.+0j
                         elif index[k] < 0:
                             y[index[i]] = k
-                            rho[dr, row, col] += _ratio(s, x, r, a, inv, gt, h, safe, y, j0, i, k)
+                            value = _ratio(s, x, r, a, inv, gt, h, safe, y, j0, i, k)
                             y[index[i]] = i
+                        else:
+                            continue
+                        rho[dr, row, col] += value
+                        if spatial is not None:
+                            spatial[k, i] += value
                 for col in range(nb):
                     i, j = bonds[t, col]
                     if index[i] < 0 or index[j] < 0:

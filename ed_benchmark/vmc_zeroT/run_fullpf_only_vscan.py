@@ -32,11 +32,15 @@ def production_parser():
                    help='Store each holomorphic derivative once in MC SR')
     p.add_argument('--pf-engine', choices=['legacy', 'fused'], default='fused',
                    help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
+    p.add_argument('--global-probability', type=float, default=.05,
+                   help='Fraction of uniform whole-configuration proposals, in (0,1)')
     p.add_argument('--pf-threads', type=int, default=1,
                    help='Number of independent chain and energy workers')
     p.add_argument('--random-seeds',type=int,default=20,
                    help='Additional numbered random initial Pfaffian states')
     p.add_argument('--random-kind',choices=['stratified','mixed','normal','pair'],default='stratified')
+    p.add_argument('--shell-sector',choices=['auto','any','gamma','k','kprime'],default='auto',
+                   help='Total momentum of the common bare determinant before adding order sources')
     p.add_argument('--shell-index', type=int, default=0, help='Shared open-shell tie breaking, stratified mode')
     p.add_argument('--pair-window', type=float, default=.15, help='Smooth two-leg filter width in energy units, 0 disables')
     p.add_argument('--random-amplitude',type=float,default=.5)
@@ -92,7 +96,7 @@ def main():
             d = t.seed_diagnostics
             rows.append(dict(index=i,rng_seed=rng,**d))
             print(i,name,d['family'],d['determinant_total_k'],d['matched_shell'])
-        runner.write_json(out,dict(filling=noninteracting_filling_diagnostics(g,nf),seeds=rows))
+        runner.write_json(out,dict(filling=noninteracting_filling_diagnostics(g,nf,tolerance=1.e-11),seeds=rows))
         return
     if '--list-seeds' in sys.argv:
         a=production_parser().parse_args()

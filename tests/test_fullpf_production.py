@@ -154,8 +154,12 @@ def test_pair_contacts_exchange_and_hops_against_fock_actions():
     origins = np.tile(np.arange(4),(len(samples),1))
     bonds,dr,_ = layout(t.g)
     p = t.prepare(theta)
-    result = accumulate(parameters(p),samples,origins,bonds,dr)
-    expected = reference_accumulate(p,samples,origins,bonds,dr)
+    a = np.zeros((t.g.Ns,t.g.Ns),complex)
+    b = a.copy()
+    result = accumulate(parameters(p),samples,origins,bonds,dr,a)
+    expected = reference_accumulate(p,samples,origins,bonds,dr,b)
+    np.testing.assert_allclose(a,b,atol=1.e-12)
+    np.testing.assert_allclose(np.trace(a),len(samples)*t.nf)
     for x,y in zip(result,expected):
         np.testing.assert_allclose(x,y,atol=1.e-12)
     summary,tables,_ = analyze(t.g,*[np.tile(z[None],(6,1,1,1)) for z in result])
@@ -276,6 +280,10 @@ def test_all_q_observables_written_with_random_origins(tmp_path):
     with np.load(tmp_path/'pair_blocks.npz',allow_pickle=False) as z:
         assert z['pair'].shape == (8,4,27,27)
         assert z['mode'].shape == (27,)
+        np.testing.assert_allclose(np.trace(z['spatial'],axis1=1,axis2=2),t.nf)
+        np.testing.assert_allclose(z['spatial'],z['spatial'].conj().swapaxes(1,2))
+    np.testing.assert_allclose(result['sc_vertex_m2_cv']+result['sc_wick_m2_cv'],result['sc_m2_cv'])
+    assert result['sc_vertex_m2_cv_error'] is not None
 
 
 @pytest.mark.parametrize('size,nf',[(216,66),(216,78),(288,88),(288,104)])
@@ -317,3 +325,200 @@ def test_nondiagonal_pair_kinematics_near_singular_cache():
     t.fused_pf = False
     t.amplitude_kernel = 'full'
     np.testing.assert_allclose(e,t.local_energies(x,theta,1.,1),rtol=1.e-10,atol=1.e-10)
+
+
+@pytest.mark.parametrize('samples,expected',[(26,'woodbury'),(80,'compact_primal')])
+@pytest.mark.parametrize('method',[sr_direction,diagonal_scaled_direction])
+def test_auto_small_system_uses_smaller_factor_and_preserves_shift(samples,expected,method):
+    from fullpf_sr import PfDesign
+    rng = np.random.default_rng(545)
+    z = rng.normal(size=(samples,52))+1j*rng.normal(size=(samples,52))
+    z[:,1] = z[:,0]
+    j = rng.normal(size=(samples,5))
+    design = PfDesign(z,j,48)
+    dense = design.columns(np.arange(design.shape[1]))
+    force = rng.normal(size=2*samples)
+    grad = dense.T@force
+    x,info = method(design,grad,.05,solver='auto',tol=1.e-9,sample_force=force,dual_max_rows=128)
+    assert info['sr_solver_used']==expected and info['sr_regularization_retries']==0
+    metric = dense.T@dense
+    damping = np.ones(len(grad)) if method==sr_direction else np.diag(metric)
+    ref = np.linalg.solve(metric+.05*np.diag(damping),grad)
+    np.testing.assert_allclose(x,ref,atol=1.e-9,rtol=1.e-9)
+    assert info['cg_relative_residual']<1.e-9
+
+
+def test_shell_catalog_exhausts_distinct_distributions_with_fixed_momentum():
+    from fullpf_seeds import shell_occupations
+    q = np.array([[0.,0.],K,KP])
+    e = np.array([[-3.,0.,0.,1.,2.,3.],[-2.,0.,0.,1.,2.,3.],[-1.,0.,0.,1.,2.,3.]])
+    for nf in (4,5,7,8,9):
+        unique = set()
+        for subset in combinations(np.flatnonzero(e.ravel()==0.),nf-3):
+            counts = np.bincount(np.asarray(subset,dtype=int)//6,minlength=3)+1
+            unique.add(tuple(counts))
+        _, ways = shell_occupations(q,e,nf)
+        assert ways['any'] == len(unique)
+        assert ways['gamma']+ways['k']+ways['kprime'] == len(unique)
+        for sector, target in [('any',None),('gamma',(0.,0.)),('k',K),('kprime',KP)]:
+            seen = set()
+            for i in range(ways[sector]):
+                filled,_ = shell_occupations(q,e,nf,i,sector)
+                counts = np.bincount(filled//6,minlength=3)
+                if target is not None:
+                    shift = counts@q-target
+                    np.testing.assert_allclose(shift,np.rint(shift),atol=1.e-10)
+                assert tuple(counts) not in seen
+                assert tuple(counts) in unique
+                seen.add(tuple(counts))
+            with pytest.raises(ValueError,match='occupation counts'):
+                shell_occupations(q,e,nf,ways[sector],sector)
+
+
+def test_216_open_shell_gamma_controls():
+    from fullpf_seeds import shell_occupations
+    t = FullSpaceTrial(primitive_geometry(6,6),66,random_kind='stratified',kernel_backend='numpy')
+    q,e,_,_ = spectrum(t.g)
+    for nf in (66,78):
+        _, ways = shell_occupations(q,e,nf)
+        assert ways==dict(gamma=9,k=3,kprime=3,any=120)
+        selected = [shell_occupations(q,e,nf,i,'gamma')[0] for i in range(9)]
+        assert len({tuple(np.bincount(x//6,minlength=36)) for x in selected})==9
+    t.shell_sector='gamma'
+    t.shell_index=5
+    t.initialize('lc_opposite',jitter=0.)
+    lc = t.seed_diagnostics
+    t.initialize('ps_co_even',jitter=0.)
+    co = t.seed_diagnostics
+    np.testing.assert_allclose(lc['n_k'],co['n_k'],atol=1.e-10)
+    np.testing.assert_array_equal(co['determinant_total_k'],[0.,0.])
+
+
+@pytest.mark.parametrize("seed", ["normal","lc_opposite","random_0010","random_0018"])
+def test_determinant_wick_audit_against_fock_sum(seed):
+    t = FullSpaceTrial(make_ring3_supercell(1,1,t1=-.5,t2=.5),4,
+                       kernel_backend='numpy', random_kind='stratified')
+    theta = t.initialize(seed,jitter=0.,rng_seed=675)
+    d = t.seed_diagnostics
+    states = list(combinations(range(t.g.Ns),t.nf))
+    index = {state:i for i,state in enumerate(states)}
+    amp = np.exp(t.logpsi(np.array(states),theta))
+    kinetic, interaction = 0j, 0.
+    for k, state in enumerate(states):
+        for edge in t.g.edges:
+            i,j = edge.i,edge.j
+            if i in state and j in state:
+                interaction += (edge.kind=='t')*abs(amp[k])**2
+            elif (i in state)!=(j in state):
+                sign = (-1)**sum(min(i,j)<p<max(i,j) for p in state)
+                other = tuple(sorted(set(state)^{i,j}))
+                kinetic += t.g.t[edge.kind]*sign*amp[index[other]].conjugate()*amp[k]
+    np.testing.assert_allclose(np.vdot(amp,amp),1.,atol=1.e-11)
+    np.testing.assert_allclose(d['determinant_kinetic'],kinetic,atol=1.e-11)
+    np.testing.assert_allclose(d['determinant_interaction_per_V'],interaction,atol=1.e-11)
+    if 'bare_excitation_energy' in d:
+        naive = np.sort(d['bare_energies'].ravel())[:t.nf].sum()
+        np.testing.assert_allclose(kinetic-naive,d['bare_excitation_energy'],atol=1.e-11)
+
+
+def test_common_mode_uses_only_first_half_and_checks_momentum(tmp_path):
+    from analyze_fullpf_order import common_mode,load_point
+    import json
+    for n in (3, 6):
+        g = primitive_geometry(n,n)
+        _,_,labels = layout(g,'ab')
+        vec = np.eye(27)[7].astype(complex)
+        pair = np.zeros((8,n*n,27,27),complex)
+        phase = np.exp(-2j*np.pi*np.asarray(g.reps)@K)
+        pair[:4,:,7,7] = .8*phase
+        pair[4:,:,7,7] = np.array([.1,.2,.3,.4])[:,None]*phase
+        # This much larger mode on the holdout is never used for selection.
+        pair[4:,:,4,4] = 50.
+        root = tmp_path/str(n)
+        root.mkdir()
+        np.savez(root/'pair_blocks.npz',torus=g.M,reps=g.reps,labels=labels,mode=vec,pair=pair)
+        cfg = dict(t=1.,t1=-.5,t2=.5,V=4.,filling='1/3',backflow='bond',jastrow_shells=4,
+                   geometry='primitive',L1=n,L2=n,seed='test')
+        summary = dict(Ns=g.Ns,Nf=g.Ns//3,sc_basis='ab',sc_status='finite_size_only',
+                       sc_q1=K[0],sc_q2=K[1],sc_m2_cv=0.,sc_m2_cv_error=0.,sc_far_cv=None,
+                       sc_far_cv_error=None,sc_lambda_cv=0.,sc_lambda_cv_error=0.)
+        for name,value in [('config',cfg),('summary',summary)]:
+            (root/(name+'.json')).write_text(json.dumps(value))
+    points = [load_point(tmp_path/str(n)) for n in (3,6)]
+    for momentum in (None,K):
+        out = common_mode(points,momentum)
+        np.testing.assert_allclose(out['common_mode']['q'],K)
+        assert out['status']=='inconclusive'
+        for p in out['points']:
+            np.testing.assert_allclose([p['m2'],p['far']],[.25,.25])
+            np.testing.assert_allclose(p['m2_se'],np.std([.1,.2,.3,.4],ddof=1)/2)
+    with pytest.raises(ValueError,match='absent'):
+        common_mode(points,(.5,0.))
+
+
+def test_global_move_probability_and_resume_guards():
+    from run_unrestricted_vmc import make_trial,check_resume_settings
+    from run_fullpf_only_vscan import production_parser
+    g = primitive_geometry(2,2)
+    a = vars(production_parser().parse_args(['--geometry','primitive','--seeds','normal',
+                                           '--global-probability','.2','--kernel-backend','numpy']))
+    t = make_trial(g,6,a)
+    assert t.global_probability==.2
+    for prob in (0.,1.,-1.,float("nan")):
+        with pytest.raises(ValueError,match='probability'):
+            make_trial(g,6,dict(a,global_probability=prob))
+    old = dict(trial_kind='fullpf_only')
+    check_resume_settings(old,dict(old,global_probability=.05))
+    for changed in (dict(global_probability=.2),dict(shell_sector='k'),dict(pf_engine='fused')):
+        with pytest.raises(ValueError,match='incompatible'):
+            check_resume_settings(old,dict(old,**changed))
+    pytest.importorskip('numba')
+    from fullpf_kernels import proposals
+    x = proposals(np.random.default_rng(379),16,500,24,6,.2)
+    assert .18 < (x[2]>=0).mean() < .22
+    assert len(x[3])==np.sum(x[2]>=0)
+
+
+@pytest.mark.parametrize('basis',['ab','extended'])
+def test_inhomogeneous_wick_projection_cross_chain_and_jackknife(basis):
+    from fullpf_vertex import vertex
+    g = primitive_geometry(3,3)
+    bonds,dr,_ = layout(g,basis)
+    n,nb = 4,bonds.shape[1]
+    gen = np.random.default_rng(452)
+    v = gen.normal(size=nb)+1j*gen.normal(size=nb)
+    v /= np.linalg.norm(v)
+    phi = np.exp(2j*np.pi*np.asarray(g.reps)@K)
+    greens = []
+    for _ in range(n):
+        q,_ = np.linalg.qr(gen.normal(size=(g.Ns,16))+1j*gen.normal(size=(g.Ns,16)))
+        greens.append(q@q.conj().T)
+    greens = np.asarray(greens)
+    obs = gen.normal(size=(n,len(bonds)))
+    far = np.arange(len(bonds))>5
+    out,normal,conn = vertex(greens,bonds,dr,v,phi,obs,far)
+    # Direct four physical-site indices, all *distinct* replica pairs.
+    values = np.zeros((n,n,len(bonds)),complex)
+    for c, (k,l) in enumerate(bonds.transpose(0,2,1)):
+        for t, (i,j) in enumerate(bonds.transpose(0,2,1)):
+            x = greens[:,k[:,None],i]
+            y = greens[:,l[:,None],j]
+            m = greens[:,k[:,None],j]
+            z = greens[:,l[:,None],i]
+            # W(a,b) is symmetrized over a,b below.
+            value = np.einsum('i,aij,bij,j->ab',v.conj(),x,y,v,optimize=True)
+            value -= np.einsum('i,aij,bij,j->ab',v.conj(),m,z,v,optimize=True)
+            values[:,:,dr[c,t]] += value*phi[dr[c,t]]/len(bonds)
+    def corr(sub):
+        return np.mean([values[a,b].real for a in sub for b in sub if a!=b],axis=0)
+    np.testing.assert_allclose(normal,corr(range(n)),atol=1.e-12)
+    np.testing.assert_allclose(conn,obs.mean(axis=0)-normal)
+    leave = []
+    for i in range(n):
+        keep = np.delete(np.arange(n),i)
+        leave.append((obs[keep].mean(0)-corr(keep))[far].mean())
+    np.testing.assert_allclose(out['sc_vertex_far_cv_error'],np.std(leave)*np.sqrt(n-1),atol=1.e-12)
+    # A spatially inhomogeneous determinant has exactly zero vertex.
+    direct = values[0,0].real
+    out,_,_ = vertex(np.repeat(greens[:1],n,axis=0),bonds,dr,v,phi,np.tile(direct,(n,1)),far)
+    np.testing.assert_allclose([out['sc_vertex_far_cv'],out['sc_vertex_m2_cv']],0.,atol=1.e-12)

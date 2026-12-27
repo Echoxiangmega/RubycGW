@@ -41,7 +41,7 @@ DIRECTION="${DIRECTION:-down}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
 # Keep fresh launches separate from the legacy mixed/random scans.
 FILL_TAG="${NF:-${FILLING:-1/4}}"
-OUT_ROOT="${OUT_ROOT:-$REPO/results/pf_${GEOMETRY}_${L1}x${L2}_n${FILL_TAG//\//-}_shell${SHELL_INDEX:-0}}"
+OUT_ROOT="${OUT_ROOT:-$REPO/results/pf_${GEOMETRY}_${L1}x${L2}_n${FILL_TAG//\//-}_shell${SHELL_SECTOR:-auto}_${SHELL_INDEX:-0}}"
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 # Small inversions in the sampler are sensitive to nested BLAS threads.
 # Allocate the CPU budget across chains and tune BLAS separately for SR.
@@ -59,9 +59,9 @@ else
 fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
-  --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
+  --global-probability "${GLOBAL_PROBABILITY:-0.05}" --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
   --pair-basis "${PAIR_BASIS:-ab}" --sc-origins "${SC_ORIGINS:-1}"
-  --pair-window "${PAIR_WINDOW:-0.15}" --shell-index "${SHELL_INDEX:-0}"
+  --pair-window "${PAIR_WINDOW:-0.15}" --shell-sector "${SHELL_SECTOR:-auto}" --shell-index "${SHELL_INDEX:-0}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
   "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
   --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS"

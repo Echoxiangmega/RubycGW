@@ -1,5 +1,7 @@
 # 配对关联的精确低秩更新
 
+独立全空间 Pfaffian 扫描、开壳层对照、采样提速及有限动量配对分析见 [README_FULLPF_zh.md](README_FULLPF_zh.md)。
+
 `unrestricted_observables.py` 的最终配对测量现在复用根构型的逆矩阵；Pfaffian
 有密度 backflow 时还复用 F R.T。两个粒子的移动直接作一次联合低秩更新，
 不通过中间波函数，因此中间构型恰好为节点时也可以正确计算最终非零关联。

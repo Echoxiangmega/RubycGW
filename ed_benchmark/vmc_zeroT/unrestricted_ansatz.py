@@ -523,7 +523,7 @@ class Metropolis:
                 # A symmetric mixture of single hops and uniform whole-state
                 # proposals permits moves across disconnected nodal sectors.
                 for b in range(chains):
-                    if self.rng.random() < .05:
+                    if self.rng.random() < getattr(self.trial,'global_probability',.05):
                         global_move[b] = True
                         proposal[b] = np.sort(self.rng.choice(self.trial.g.Ns,self.trial.nf,replace=False))
                     else:
@@ -716,8 +716,18 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     p = len(gradient)
     real_design = not np.iscomplexobj(jac)
     rows = len(jac) if real_design else 2*len(jac)
-    use_dual = solver=='woodbury' or (solver=='auto' and rows<=dual_max_rows and 4*rows<p)
+    compact = hasattr(jac, 'primal_direction')
+    use_dual = solver=='woodbury' or (solver=='auto' and rows<=dual_max_rows
+                                      and (rows<p if compact else 4*rows<p))
     fallback_reason = None
+    if compact and solver=='auto' and p <= min(rows, 2*dual_max_rows, 8192):
+        # The holomorphic representation needs only a half-width complex
+        # factor. Avoid hundreds of badly conditioned parameter CG iterations.
+        try:
+            return jac.primal_direction(gradient,shift,tol,progress)
+        except (np.linalg.LinAlgError,FloatingPointError) as error:
+            fallback_reason = str(error)
+            if progress:progress(0,1,'Compact Cholesky guard: falling back to checked CG')
     if use_dual:
         from unrestricted_sr import woodbury_direction
         design = jac if real_design else np.concatenate([jac.real,jac.imag])

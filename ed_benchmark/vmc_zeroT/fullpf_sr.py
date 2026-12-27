@@ -84,6 +84,45 @@ class PfDesign:
     def __imul__(self, v):
         return self._scale(v, np.multiply)
 
+    def primal_direction(self, gradient, shift, tol, progress=None):
+        """Solve directly in the smaller parameter space on small lattices.
+
+        Use the complex Hermitian F/eta normal matrix and eliminate the real
+        Jastrow coordinates with a real Schur complement. The shift is exactly
+        the requested one. The full real normal equation is checked below.
+        """
+        from time import perf_counter
+        start = perf_counter()
+        if progress:
+            progress(0,1,'compact parameter-space SR Cholesky')
+        a, b, j, c, d = self._parts(gradient)
+        g = np.concatenate((a+1j*b, c+1j*d))
+        # The stored lower triangle is conjugate to Z^dagger Z.
+        gram = zherk(1., self.z.T, trans=0, lower=1)
+        gram.flat[::len(gram)+1] += shift
+        cf = cho_factor(gram, lower=True, overwrite_a=True, check_finite=False)
+        cross = (self.z.T@self.j).conj()
+        rhs = np.column_stack((g,cross))
+        sol = cho_solve(cf,rhs.conj(),check_finite=False).conj()
+        u, v = sol[:,0], sol[:,1:]
+        schur = self.j.T@self.j - (cross.conj().T@v).real
+        schur.flat[::len(schur)+1] += shift
+        cj = cho_factor(schur,lower=True,check_finite=False)
+        dv = cho_solve(cj, j-(cross.conj().T@u).real, check_finite=False)
+        x = u-v@dv
+        result = self._pack(x.real,x.imag,dv)
+        residual = self.T@(self@result)+shift*result-gradient
+        error = float(np.linalg.norm(residual)/max(1.e-30,np.linalg.norm(gradient)))
+        if not np.isfinite(error) or error > tol*(1.+1.e-3)+1.e-12:
+            raise np.linalg.LinAlgError(f'Compact primal SR residual {error:g}')
+        if progress:
+            progress(1,1,f'compact parameter-space residual={error:.3g}')
+        return result, dict(sr_solver_used='compact_primal',sr_primal_seconds=perf_counter()-start,
+            cg_iterations=0,cg_info=0,cg_solver_info=0,cg_first_info=0,cg_retried=False,
+            cg_relative_residual=error,cg_first_relative_residual=error,
+            sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,
+            sr_shift_effective=shift,sr_relative_shift=0.,sr_shift_requested=shift)
+
     def dual_solver(self, shift):
         # BLAS sees the contiguous transpose. H = conj(Z Z^dagger) + shift I.
         # The real Jastrow adds [J;0] [J;0].T to the real representation.

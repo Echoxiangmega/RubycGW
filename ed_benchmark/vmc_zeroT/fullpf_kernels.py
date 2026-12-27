@@ -286,12 +286,12 @@ def _map(fn, args, threads):
         return list(pool.map(fn, args))
 
 
-def proposals(rng, chains, steps, ns, nf):
+def proposals(rng, chains, steps, ns, nf, global_probability=.05):
     """State-independent random choices. No thread touches the RNG."""
     shape = chains, steps
     slots = rng.integers(nf, size=shape)
     empties = rng.integers(ns-nf, size=shape)
-    mask = rng.random(shape) < .05
+    mask = rng.random(shape) < global_probability
     logu = np.log(rng.random(shape))
     glob = np.full(shape, -1, dtype=np.int64)
     total = int(mask.sum())
@@ -313,7 +313,8 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
     s = parameters(trial.prepare(theta))
     if progress:
         progress(0, steps, f'compiled chains={chains}, samples={samples}, burn={burn}, thin={thin}')
-    slots, empties, glob, repl, logu = proposals(sampler.rng, chains, steps, trial.g.Ns, trial.nf)
+    slots, empties, glob, repl, logu = proposals(sampler.rng, chains, steps, trial.g.Ns, trial.nf,
+        getattr(trial, 'global_probability', .05))
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
                       sampler.sweep_size, burn, thin, frames, dense)

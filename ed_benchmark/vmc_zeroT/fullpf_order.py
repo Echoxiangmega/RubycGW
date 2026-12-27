@@ -55,7 +55,7 @@ def distances(g, bonds):
     return radial, np.asarray(far) & (radial >= .75*radial.max()-1.e-10)
 
 
-def reference_accumulate(p, samples, origins, bonds, differences):
+def reference_accumulate(p, samples, origins, bonds, differences, spatial=None):
     """Independent slow path. Use explicit sorted Fock operators and full logs."""
     from unrestricted_observables import transition
     nc, nb = bonds.shape[:2]
@@ -67,17 +67,19 @@ def reference_accumulate(p, samples, origins, bonds, differences):
         def flush():
             if targets:
                 values = np.exp((p.logpsi(np.array(targets))-base).conj())*coeff
-                for value, (out, idx) in zip(values, entries):
+                for value, (out, idx, site_indices) in zip(values, entries):
                     out[idx] += value
+                    if spatial is not None and site_indices is not None:
+                        spatial[site_indices] += value
                 targets.clear()
                 entries.clear()
                 coeff.clear()
-        def update(ops, out, idx):
+        def update(ops, out, idx, site_indices=None):
             y, sign, valid = transition(x[None], ops)
             if valid[0]:
                 targets.append(y[0])
                 coeff.append(sign[0])
-                entries.append((out, idx))
+                entries.append((out, idx, site_indices))
             if len(targets) >= 128:
                 flush()
         for t in origins[b]:
@@ -86,7 +88,7 @@ def reference_accumulate(p, samples, origins, bonds, differences):
                 for col in range(6):
                     if 6*t+col in filled:
                         for row in range(6):
-                            update([('+',6*c+row),('-',6*t+col)], rho, (d,row,col))
+                            update([('+',6*c+row),('-',6*t+col)], rho, (d,row,col), (6*c+row,6*t+col))
                 for col, (i,j) in enumerate(bonds[t]):
                     if i in filled and j in filled:
                         for row, (k,l) in enumerate(bonds[c]):
@@ -145,7 +147,7 @@ def fixed_projections(pair, phases, q, far):
             for i,k in enumerate(q) for j,(flavor,direction) in enumerate(labels)]
 
 
-def analyze(g, pair, rho, basis='ab'):
+def analyze(g, pair, rho, basis='ab', spatial=None):
     """Fit on whole independent chains, then evaluate the same (Q,v) on holdout.
 
     pair[c,d,a,b] averages over sampled ket origins T, with R=T+d. No
@@ -156,7 +158,7 @@ def analyze(g, pair, rho, basis='ab'):
         raise ValueError('Pair diagnostics need at least four independent chains')
     if not np.isfinite(pair).all() or not np.isfinite(rho).all():
         raise FloatingPointError('Nonfinite pair or one-body estimator')
-    bonds, _, labels = layout(g, basis)
+    bonds, dr, labels = layout(g, basis)
     q, e, u, _ = spectrum(g)
     nc = g.num_cells
     phases = np.exp(2j*np.pi*q@np.asarray(g.reps).T)
@@ -202,6 +204,12 @@ def analyze(g, pair, rho, basis='ab'):
                    sc_far_cv_error=None if tail_mean is None else _errors(tail_mean),
                    sc_far_displacements=int(far.sum()),sc_mode_weights=_flavors(v),
                    sc_status='finite_size_only',nk_sum=nk.sum(1).mean(),nk_sum_error=_errors(nk.sum(1)))
+    if spatial is not None:
+        from fullpf_vertex import vertex
+        values,normal,connected = vertex(spatial[split:],bonds,dr,v,phases[peak],tail,far)
+        summary.update(values)
+        for row,norm,conn in zip(radial_rows,normal,connected):
+            row.update(wick_real=norm,vertex_real=conn)
     projections = fixed_projections(pair, phases, q, far)
     return summary, dict(pair_spectrum=spectrum_rows,pair_mode=mode_rows,pair_projections=projections,
                          pair_distance=radial_rows,momentum_occupation=k_rows), v
@@ -219,33 +227,39 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     count = min(origins, g.num_cells)
     ids = np.array([rng.choice(g.num_cells,count,replace=False) for _ in occ])
     p = trial.prepare(theta)
+    # Preserve physical-site dependence before spatial averaging. These use
+    # the very same one-body transitions as n(k), with no extra Pfaffians.
+    spatial = np.zeros((chains,g.Ns,g.Ns),complex)
     if trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached':
         from fullpf_kernels import parameters, _map
         from fullpf_measure_kernels import accumulate
         s = parameters(p)
         def run(i):
-            return accumulate(s, occ[i::chains].copy(), ids[i::chains].copy(), bonds, dr)
+            return accumulate(s, occ[i::chains].copy(), ids[i::chains].copy(), bonds, dr, spatial[i])
         blocks = _map(run, list(range(chains)), trial.pf_threads)
     else:
-        blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr)
+        blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr, spatial[i])
                   for i in range(chains)]
     pair, rho = map(np.stack, zip(*blocks))
     del blocks
     # The diagonal onsite occupations are available for all origins at no
     # additional wavefunction cost. Enforce the canonical number sum rule.
     origin = g.reduce((0,0))[0]
+    spatial *= g.num_cells*chains/ids.size
     for i in range(chains):
         x = occ[i::chains]
         diag = np.bincount((x % 6).ravel(), minlength=6)/(len(x)*g.num_cells)
         np.fill_diagonal(rho[i,origin], diag)
-    summary, tables, v = analyze(g, pair, rho, basis)
+        spatial[i] = .5*(spatial[i]+spatial[i].conj().T)
+        np.fill_diagonal(spatial[i],np.bincount(x.ravel(),minlength=g.Ns)/len(x))
+    summary, tables, v = analyze(g, pair, rho, basis,spatial)
     if not np.isclose(summary['nk_sum'],trial.nf,atol=1.e-8,rtol=0.):
         raise FloatingPointError('Momentum occupation sum rule failed')
     summary.update(sc_samples=len(occ), sc_origins_per_sample=count,
                    sc_measurement_seconds=time.perf_counter()-tic)
     for name, rows in tables.items():
         write_csv(Path(out)/(name+'.csv'), rows)
-    np.savez_compressed(Path(out)/'pair_blocks.npz', pair=pair, rho=rho, reps=g.reps, mode=v,
+    np.savez_compressed(Path(out)/'pair_blocks.npz', pair=pair, rho=rho, spatial=spatial, reps=g.reps, mode=v,
                         labels=labels, basis=basis, origins=ids, torus=g.M)
     write_json(Path(out)/'pair_order.json',summary)
     if progress:

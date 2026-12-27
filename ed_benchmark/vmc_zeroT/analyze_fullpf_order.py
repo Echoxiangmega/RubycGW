@@ -27,7 +27,7 @@ def load_point(path):
                 m2=summary['sc_m2_cv'],m2_se=summary['sc_m2_cv_error'],
                 far=summary['sc_far_cv'],far_se=summary['sc_far_cv_error'],
                 eigenvalue=summary['sc_lambda_cv'],eigenvalue_se=summary['sc_lambda_cv_error'],
-                path=str(root))
+                path=str(root),**{k:x for k,x in summary.items() if k.startswith(('sc_wick_','sc_vertex_'))})
 
 
 def fit(ns, y, se, power):
@@ -87,12 +87,99 @@ def screen(points):
     return report
 
 
+def common_mode(points, fixed_q=None):
+    """Select one mode for every size using only the training chains.
+
+    Average the normalized C matrices, not eigenvectors (which carry arbitrary
+    phases). Project held-out chains independently on that one frozen mode.
+    """
+    import run_unrestricted_vmc as runner
+    from fullpf_order import layout, distances, _errors, _flavors
+    from fullpf_seeds import spectrum
+    if not points:
+        raise ValueError('No sizes')
+    points = sorted(points,key=lambda p:p['ns'])
+    bank = []
+    for item in points:
+        if any(item[k]!=points[0][k] for k in ('model','filling','basis')):
+            raise ValueError('Require identical model, density, correlations and pair basis')
+        root = Path(item['path'])
+        g,nf = runner.geometry(json.loads((root/'config.json').read_text()))
+        bonds,_,labels = layout(g,item['basis'])
+        k = spectrum(g)[0]
+        with np.load(root/'pair_blocks.npz',allow_pickle=False) as data:
+            if (not np.array_equal(data['labels'],labels) or not np.array_equal(data['reps'],g.reps)
+                    or not np.array_equal(data['torus'],g.M) or item['ns']!=g.Ns
+                    or item['filling']!=str(Fraction(nf,g.Ns))):
+                raise ValueError(f'Inconsistent geometry, filling or pair labels in {root}')
+            blocks = data['pair']
+        if (len(blocks)<4 or blocks.shape[1:]!=(g.num_cells,len(labels),len(labels))
+                or not np.isfinite(blocks).all()):
+            raise ValueError(f'Invalid independent chain blocks in {root}')
+        split = len(blocks)//2
+        bank.append((g,k,blocks[:split].mean(0),blocks[split:],distances(g,bonds)[1]))
+    q = bank[0][1] if fixed_q is None else np.asarray(fixed_q,dtype=float).reshape(1,2)%1.
+    for g,_,_,_,_ in bank:
+        winding = q@g.M
+        q = q[np.all(np.abs(winding-np.rint(winding))<1.e-9,axis=1)]
+    if not len(q):
+        raise ValueError('Requested pair momentum is absent on at least one torus')
+    def phases(g):
+        return np.exp(2j*np.pi*q@np.asarray(g.reps).T)
+    mean = sum(np.tensordot(phases(g),training,axes=1)
+               for g,_,training,_,_ in bank)/len(bank)
+    mean = .5*(mean+mean.conj().swapaxes(1,2))
+    eigen,vectors = np.linalg.eigh(mean)
+    peak = int(np.argmax(eigen[:,-1]))
+    v = vectors[peak,:,-1].copy()
+    v *= np.exp(-1j*np.angle(v[np.argmax(abs(v))]))
+    selected = []
+    for p, (g,_,_,holdout,far) in zip(points,bank):
+        values = np.einsum('i,cdij,j->cd',v.conj(),holdout,v,optimize=True)*phases(g)[peak]
+        test = values.sum(1).real
+        tail = values[:,far].mean(1).real if far.any() else None
+        # Discard the old mode's Wick projection before recomputing this one.
+        base = {k:x for k,x in p.items() if not k.startswith(('sc_wick_','sc_vertex_'))}
+        with np.load(Path(p['path'])/'pair_blocks.npz',allow_pickle=False) as archive:
+            if 'spatial' in archive.files:
+                from fullpf_vertex import vertex
+                greens = archive['spatial'][-len(holdout):]
+                bonds,dr,_ = layout(g,p['basis'])
+                extra,_,_ = vertex(greens,bonds,dr,v,phases(g)[peak],values,far)
+                base.update(extra)
+                del greens
+        selected.append(dict(base,q=q[peak],mode=v,discovery_q=p['q'].tolist(),
+             discovery_overlap=float(abs(np.vdot(p['mode'],v))),
+             m2=float(test.mean()/g.num_cells),m2_se=float(_errors(test)/g.num_cells),
+             far=None if tail is None else float(tail.mean()),
+             far_se=None if tail is None else float(_errors(tail)),
+             eigenvalue=float(test.mean()),eigenvalue_se=float(_errors(test))))
+    out = screen(selected)
+    out['common_mode'] = dict(q=q[peak].tolist(),momenta_considered=len(q),
+        selection='pooled training chains, equal weight per size, held-out estimates',
+        training_eigenvalue=float(eigen[peak,-1]),weights=_flavors(v),
+        components=[dict(a=a,b=b,dx=dx,dy=dy,real=z.real,imag=z.imag)
+                    for z,(a,b,dx,dy) in zip(v,labels)])
+    out['caveat'] += ' Conditional on one shared mode. Do not choose Q or branches from holdout results.'
+    return out
+
+
+def rational(token):
+    return float(Fraction(token))
+
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('runs', type=Path, nargs='+',help='Directories containing config.json and summary.json')
     p.add_argument('--output',type=Path)
+    p.add_argument('--common-mode',action='store_true',
+                   help='Select a shared pair eigenvector and Q on pooled discovery chains')
+    p.add_argument('--fixed-q',nargs=2,type=rational,metavar=('Q1','Q2'),
+                   help='Restrict the shared mode to a preselected pair momentum, e.g. 1/3 1/3')
     a = p.parse_args()
-    result = screen([load_point(x) for x in a.runs])
+    points = [load_point(x) for x in a.runs]
+    result = common_mode(points,a.fixed_q) if a.common_mode or a.fixed_q is not None else screen(points)
     data = json.dumps(result, indent=2, allow_nan=False)
     if a.output:
         a.output.parent.mkdir(parents=True,exist_ok=True)

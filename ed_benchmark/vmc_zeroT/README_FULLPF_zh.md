@@ -1,0 +1,152 @@
+# Ruby 全空间 Pfaffian VMC
+
+入口为 `ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py`。以下命令从仓库根目录执行。模型为无自旋费米子，三角形内有密度相互作用，固定偶数粒子数，物理边界为 PBC。支持原胞坐标和倾斜环面，保留原有的四段学习率日程、续算与独立末态测量。
+
+## 提交和检查
+
+```bash
+python -m pip install numpy scipy matplotlib 'numba>=0.59' threadpoolctl
+mkdir -p logs
+D=ed_benchmark/vmc_zeroT
+# 先检查 216 site, Nf=66 上实际可用的波矢、壳层和 32 个初态
+OPENBLAS_NUM_THREADS=1 python "$D/run_fullpf_only_vscan.py" \
+    --geometry primitive --L1 6 --L2 6 --filling 11/36 --audit-seeds results/audit216.json
+# 只算 V=4。先做两个对照初态和一个有限 Q 配对初态
+GEOMETRY=primitive L1=6 L2=6 FILLING=11/36 V_VALUES=4 \
+    sbatch --array=3,6,25 "$D/slurm_fullpf_only_cpu.sh"
+# 288 site, Nf=88，全 32 分支
+GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES=4 \
+    sbatch --array=0-31 "$D/slurm_fullpf_only_cpu.sh"
+```
+
+| 几何 | L1 × L2 | Ns | Nf，11/36 | Nf，13/36 |
+|---|---|---:|---:|---:|
+| fullpf72 | 1 × 1 | 72 | 22 | 26 |
+| fullpf72 | 2 × 1 | 144 | 44 | 52 |
+| primitive | 6 × 6 | 216 | 66 | 78 |
+| fullpf72 | 2 × 2 | 288 | 88 | 104 |
+
+`fullpf72`、`ring3`、`primitive` 每个几何单元分别有 72、18、6 个格点。前者 2 × 2 与 ring3 4 × 4 是同一物理环面。144 格点环面的长宽比不同，外推时另作形状对照。脚本沿用旧的默认填充 1/4、t=1、t1=-0.5、t2=+0.5。要用反号组合，显式给出 `T1=0.5 T2=-0.5`。连续扫描可以设 `V_VALUES="4 3.8 3.6"`，默认从大 V 往小 V。不同物理参数、种子方案、扫向和重测应使用可区分的输出目录。已有 settings.json 时脚本默认续算，修改关键参数会报错。
+
+完整波函数保留独立的复反对称矩阵 F，训练坐标数为 Ns(Ns−1) 加上关联因子。默认 Jastrow 和 backflow 仍按几何通道共享，共 15 个实坐标。全波函数没有超胞平移、固定动量、固定每个 k 的占据数或单一配对波矢约束。几何通道共享不等于逐键自由 Jastrow/backflow。288 格点共 82671 个实参数。旧的 periodic72 与 Slater 预训练入口仍然独立。
+
+## 费米面和初态
+
+`RANDOM_KIND=stratified` 时，normal、两种 LC、两种 CO 以及配对参照都从同一套原胞 Bloch 占据数出发。先按能量占据，遇到费米能简并时优先在简并子空间寻找总动量为 Γ 的组合。找不到就保留实际动量。每个 Γ 场在各自 k 内重新选轨道，保持相同的占据数。有限波矢的密度和电流场可以混合 k。可成组更换开壳层填法，检查能量次序的敏感性。
+
+默认 12 个具名种子序号 0–11 依次为 normal、SD、ISD、CO even、CO odd、LC same、LC opposite、三 M 赝自旋、s、d+、dxy、dx2−y2。SD/ISD 需要 K，三 M 需要三个 M 都存在。非兼容几何请用 `PRESET_SEEDS` 指定可用子集并核对数组长度。
+
+| 默认任务编号 | 编号随机初态的内容 |
+|---|---|
+| 12–14 | K/K′ 相关的面内 CO、LC、总密度 CDW，随机相位、AB 相对号及强度 |
+| 15–20 | 三个 M 分别给 CO 与 LC，面内轴不固定 |
+| 21 | 靠近费米能的 2p2h，保持总动量并改变壳层分布 |
+| 22–23 | 目标总动量 K、K′ 的低代价粒子空穴激发 |
+| 24–27 | Γ、K、K′、M 的三方向复 2 × 2 轨道配对源 |
+| 28–29 | 包含高能 s 轨道的 3 × 3 源、同子晶格次近邻混合源 |
+| 30–31 | 全空间随机轨道、随机虚轨道配对 |
+
+编号随机种子名从 `random_0000` 开始。超过 20 个后继续覆盖这些类型，同时抽取一般允许波矢。实密度场的 ±q 互为共轭。允许的动量满足 Mᵀq 为整数，M 是物理环面的整数矩阵。不允许的目标会在编号随机起点中改为允许波矢并记录替换。若要严格指定，使用具名 `fs_gamma fs_k fs_kprime fs_neutral`，不可实现时报错。相位约定为轨道分量 exp(+2πik·R)。起点分布不能保证遍历所有相或找到全局极小值。
+
+每个独立初始化点保存 `seed_diagnostics.json`。重点看 `reference_n_k`、`n_k`、`bare_band_weights`、`matched_shell`、`determinant_total_k`、`transfer` 与 `virtual_pair_norm`。这些量描述加配对及 jitter 前的行列式分量或明确标注的配对扰动。非零 jitter、配对和后续优化可以混合总动量。V 延续点从前一 V 的末态继续。全扫描的 `filling_diagnostics.json` 给出裸谱壳层缺口和简并数。
+
+配对扰动在全部六条裸能带中进行，每条腿乘上
+\(w_n=[1+((\epsilon_n-\mu)/\Omega)^2]^{-1/2}\)，
+\(\mu\) 取两个费米边界能量的中点。默认 `PAIR_WINDOW=0.15`，单位同 t，设成 0 可关闭。带间项保留，远离费米面的矩阵元也有非零权重。这个选择只作用于初始化，不能从中提取物理能隙。全空间噪声的尺度由 `RANDOM_AMPLITUDE` 控制。`RANDOM_KIND=mixed` 恢复历史初始化逻辑。
+
+### 开壳层对照
+
+`SHELL_SECTOR=auto` 和 `SHELL_INDEX=0` 默认优先选 Γ，非零索引沿用随机打乱简并能级的做法，可能重复或者改变总动量。要遍历不同的占据向量，请显式指定 `SHELL_SECTOR=gamma`、`k`、`kprime` 或 `any`。程序按各 k 的简并数和总动量递推计数，索引从 0 开始，超出范围直接报错。同一 k 内简并轨道的不同线性组合不单独计数。这里约束的是加入初始场之前的裸行列式，优化中没有这一约束。
+
+在 t=1、t1=−0.5、t2=0.5 下，11/36 和 13/36 的计数相同。下表同时适用于 t1、t2 一起反号的情形。
+
+| 格点 | 全部 n(k) 向量 | Γ | K | K′ |
+|---|---:|---:|---:|---:|
+| 72 | 3 | 1 | 1 | 1 |
+| 216 | 120 | 9 | 3 | 3 |
+| 288 | 90 | 6 | 0 | 0 |
+
+288 格点允许单粒子 K 点，但裸简并壳层无法凑出总动量 K 或 K′。可以用 22、23 号任务或具名 `fs_k`、`fs_kprime` 改变占据，检查 `bare_excitation_energy`，和壳层内填法分开比较。两个粒子两个空穴的搜索每边取最靠近费米能的 32 个单粒子态，编号随机种子找不到可行的激发时会记录 `fallback`。不能用这些起点的能差直接判断基态。
+
+```bash
+# 216 格点，逐个核对同一个 Γ 占据向量上的 LC / CO
+for s in {0..8}; do
+    GEOMETRY=primitive L1=6 L2=6 FILLING=11/36 V_VALUES=4 \
+        SHELL_SECTOR=gamma SHELL_INDEX="$s" sbatch --array=3-6 "$D/slurm_fullpf_only_cpu.sh"
+done
+# 只产生初态数据，不启动训练
+OPENBLAS_NUM_THREADS=1 python "$D/run_fullpf_only_vscan.py" \
+    --geometry primitive --L1 6 --L2 6 --filling 11/36 \
+    --shell-sector gamma --shell-index 1 --random-seeds 0 \
+    --seeds normal ps_co_even ps_co_odd lc_same lc_opposite --audit-seeds results/gamma1.json
+```
+
+每个审计记录给出 `determinant_kinetic` 和 `determinant_interaction_per_V`。用前者加上 V 乘以后者得到行列式的期望能。后者来自三角形内逐键的 Wick 公式 \(n_i n_j-|\langle c_i^\dagger c_j\rangle|^2\)。配对、jitter、Jastrow 和 backflow 尚未加入。用它核对裸占据与初始场造成的能差。实际能量比较请看独立末态的 `E_per_site`、`E_error/Ns`，并对训练时间、样本数和随机起点做收敛检查。
+
+
+## 怎样判断配对长程序
+
+粒子数投影后每个有限系统上 \(\langle c_i c_j\rangle=0\)。掺杂后的赝自旋 SU(2) 不能用来删掉配对分量。对有向 AB 键，E 双重态中允许任意复 2 × 2 矩阵，交换完整的轨道与格点指标仍须满足 \(F_{ij}=-F_{ji}\)。在 A 取 W、B 取 Wσy 的对齐基下，反对称分量和三个对称分量都能参与。它们是轨道分解。具体能否混合还要看剩余晶格对称性和有序背景。真实自旋模型需再引入自旋指标。
+
+用原胞 R 的有向物理键算符 \(P_{Ra}=c_i c_j\)。默认 `PAIR_BASIS=ab` 含三个 AB 方向，每个方向 3 × 3 个格点对，共 27 个通道。`extended` 再加入每个原胞 6 条三角形内键与 54 条同子晶格次近邻键，合计 87。程序拒绝小环面上重复的无向键。固定同一基底比较不同尺寸。
+
+\[
+C_{ab}(Q)=\frac{1}{N_c}\sum_{R,T} e^{2\pi i Q\cdot(R-T)}
+\langle P_{Ra}^\dagger P_{Tb}\rangle,\qquad N_c=N_s/6.
+\]
+
+每个样本均匀随机选择 `SC_ORIGINS` 个 T，默认 1，保留每个相对位移和所有允许 Q。先对独立链的前一半求最大本征值，选出 \(Q_*,v_*\)。另一半链计算同一个模式的 \(v_*^\dagger C(Q_*)v_*\)。这样可以避免从噪声里挑最大值再用同一噪声评估。误差来自独立验证链之间，条件是已选定模式。检查不同随机数、训练收敛和模式稳定性，尤其在本征值接近时。对破缺平移的态，各 Q 块给出所选子空间的投影，不含不同 Q 之间的非对角元。
+
+| summary.json 和 pair_order.json | 物理意义 |
+|---|---|
+| `sc_lambda_max` | 用所有样本搜索得到的最大本征值，有限样本向上偏 |
+| `sc_lambda_cv`、`sc_lambda_cv_error` | 独立验证链的本征模式期望值与标准误 |
+| `sc_m2_cv`、`sc_m2_cv_error` | 上项除以原胞数，主标度量 |
+| `sc_far_cv`、`sc_far_cv_error` | 对同一模式去掉 Q 振荡后，距离 ≥ 0.75 倍最大距离、支撑不重叠的位移平均值和标准误 |
+| `sc_q1, sc_q2` | 选出的对质心波矢，原胞倒格矢分数坐标 |
+| `sc_mode_weights` | AB 的四个对齐赝自旋分量、高能轨道及 AB 之外的权重 |
+
+`pair_spectrum.csv` 保留所有 Q 的本征值及独立验证结果。`pair_mode.csv` 给出所选复本征矢的格点和方向。`pair_distance.csv` 给出各相对位移的去振荡关联。`momentum_occupation.csv` 按原胞 k 输出末态的一体密度矩阵在裸带上的占据与误差。简并带内应看子空间总和。对角 onsite 项用全部原胞估计，故 ∑ₖ n(k)=Nf 是构造上的和规则。固定方向和轨道投影见 `pair_projections.csv`，其中 s、d±、dxy、dx2−y2 分别搭配四个对齐轨道分量。它们是预先定义的诊断方向，扫描表格后取最大值仍有选择偏差。每条链的矩阵存入 `pair_blocks.npz`。链间误差没有包含优化误差与波矢选择的不确定性。
+
+固定密度、晶格形状、哈密顿量和配对基底，比较多个尺寸。配对长程序要求宏观本征值随原胞数增长，`sc_m2_cv` 趋于正值，且同一模式的远距关联保持非零。普通 Slater 行列式在正交无向键子空间的本征值至多为 1。局部增强、变分 F 非零、有限尺寸本征值超过 1 或某一个远距点显著，均不足以单独宣布超导。零结果只约束测量到的子空间。若要讨论超流刚度，还需独立计算边界扭转响应。判据参考 [Yang, Rev. Mod. Phys. 34, 694 (1962)](https://doi.org/10.1103/RevModPhys.34.694)。
+
+```bash
+# 每个参数是一个包含 config.json 和 summary.json 的具体分支目录
+python "$D/analyze_fullpf_order.py" "$RUN72" "$RUN216" "$RUN288" --output results/scale.json
+# 以下两条分别检验一个共同模式和预先指定的 Γ 配对
+python "$D/analyze_fullpf_order.py" "$RUN72" "$RUN216" "$RUN288" --common-mode --output results/common.json
+python "$D/analyze_fullpf_order.py" "$RUN72" "$RUN216" "$RUN288" --fixed-q 0 0 --output results/gamma.json
+# 已保存的全空间 Pfaffian 可用独立随机数重测，无须重新优化
+OPENBLAS_NUM_THREADS=1 python "$D/measure_fullpf_order.py" "$RUN216" \
+  --output results/check216 --basis ab --samples 4096 --chains 32 --threads 3
+```
+
+单一尺寸始终输出 `finite_size_only`。标度工具在少于三个尺寸、几何不匹配、主波矢变化、与最大尺寸的模式重叠低于 0.7 或缺失远距误差时返回 `inconclusive`。其余情况分别用 1/√Nc 与 1/Nc 修正作加权拟合。两项指标在两种拟合中都超过零两个标准误才标记 `positive_pair_order_trend`，全部与零相容时标记 `compatible_with_zero`。0.7 和两个标准误是筛查选项，缺乏普适性。三个尺寸的外推很脆弱。预先按独立能量和收敛情况选分支，避免按最大配对信号挑样。
+
+`PAIR_SAMPLES=0` 关闭两类配对和伴随的 n(k) 计算。`PAIR_BASIS=off` 只关闭新诊断。`LEGACY_PAIRS=0` 只关闭历史固定投影。旧投影可用于和过去的 s、d、f 图直接对照。新诊断至少需要 4 条链和一个完整采样帧。小尺寸没有互不重叠的远壳时，远距项写为 null。
+
+默认标度比较每个尺寸独立找到的主模式。`--common-mode` 只在各尺寸共同允许的 Q 中搜索，先等权平均每个尺寸发现链的 \(C(Q)\)，再选一个固定的波矢和复本征向量，逐个尺寸在验证链上计算两项指标。`--fixed-q 1/3 1/3` 则把候选配对波矢限定为 K。两种情况下还会报告各自发现的 `discovery_q` 和 `discovery_overlap`，标度结论只针对共同投影。切勿根据验证链结果回头挑选模式或分支。
+
+### 有限尺寸的正常传播背景
+
+设 \(G_{ki}=\langle c_k^\dagger c_i\rangle\)。对 \(P_{ij}=c_i c_j\) 和 \(P_{kl}^\dagger=c_l^\dagger c_k^\dagger\)，程序同时计算
+\[
+C_{kl,ij}^{\rm vertex}=\langle P_{kl}^\dagger P_{ij}\rangle
+ -(G_{ki}G_{lj}-G_{kj}G_{li}).
+\]
+这里保留每条验证链在整个物理环面上的 \(G\)。先按格点作直接项和交换项的乘积，再投影到已选模式，这样允许 CDW、LC 或空间不均匀性。不同链的 \(G\) 在同一模式下交叉相乘，去掉同一链的自乘项。误差通过每次删除整条链的 jackknife 得到，保留了两部分之间的协方差。只用两条验证链时可以估计中心值，误差为 null。
+
+- `sc_wick_m2_cv` 和 `sc_wick_far_cv` 分别是正常传播对两个指标的贡献。
+- `sc_vertex_m2_cv` 和 `sc_vertex_far_cv` 是扣除后的结果，误差字段带 `_error`。它们可以为负。Slater 行列式的精确结果为零。相互作用可以造成短程非零，仍须看远距及尺寸趋势。
+- `pair_distance.csv` 中的 `wick_real` 和 `vertex_real` 给出逐位移的贡献。原始 `pair_blocks.npz` 中的 `spatial` 存放每条链的物理格点单粒子密度矩阵。小样本时这个估计的噪声可能很大。增加样本量或每个样本的原点数，并用独立重测复核。
+- 标度脚本以完整两粒子密度矩阵的投影为主，同时报告扣除背景的结果。使用 `--common-mode` 或 `--fixed-q` 时会根据所选的共同模式重新投影背景。旧记录缺少 `spatial` 数据时跳过这部分，可从原参数重测。
+
+
+## 速度和数值核对
+
+默认 `PF_ENGINE=fused` 和 `COMPACT_SR=1`。需安装 Numba，用 `summary.json` 中实际的 `pf_engine` 和 `kernel_backend` 确认。NumPy 或直接计算全振幅会退回原采样路径。仅用历史路径可设 `PF_ENGINE=legacy COMPACT_SR=0 RANDOM_KIND=mixed`，历史配对输出仍由 `LEGACY_PAIRS` 控制。条件允许时使用一个进程，每个任务分配三个 CPU，`PF_THREADS=3 BLAS_THREADS=1`。短小的矩阵求逆不适合在多条链中嵌套多线程 BLAS。
+
+- 预先生成各链的随机数，独立执行整条链。每次更新包括 backflow 改变的所有行。累计 32 次接受后重建矩阵，每 8 次接受核对逆矩阵残差，病态矩阵和危险的小比值切换到直接重算。相同初态和随机数下，线程数不改变采样序列。新旧算法的随机数消费顺序不同。
+- 旧全构型替换概率是 5%，默认保留。其余提议为均匀选择一个占据轨道和一个空轨道进行交换。两种提议对称。`GLOBAL_PROBABILITY` 必须在 0 和 1 之间，减小它可能降低穿越节点分隔区域的能力。查看 `history.csv` 的 `sampler_*` 列以及 `summary.json` 的 `final_sampler`。比较 `energy_ess_estimate`、`energy_split_rhat` 和独立链误差。能量有效样本数是方差比估计，不能用来代替配对统计或线搜索重加权的 ESS。
+- 利用 \(\partial_{\operatorname{Im} F}\log\Psi=i\partial_{\operatorname{Re} F}\log\Psi\) 存储复导数，复 backflow 同理，Jastrow 导数单独按实数存。保留原实数 SR 方程和正则化。设样本数为 M、实参数个数为 p，默认当 \(2M<p\) 且 \(2M\le4096\) 时用样本空间 Cholesky。小系统 \(p\le\min(2M,8192)\) 用参数空间 Cholesky。其余情况用检查残差的 CG。可调 `SR_DUAL_MAX_ROWS`。检查 `cg_relative_residual`、`sr_regularization_retries`、`sr_shift_effective`，区分固定正则化与自适应加强。内存预算参数 `MAX_JACOBIAN_MIB` 只限制导数矩阵本身。
+- `history.csv` 分开记录 `sampling_seconds`、`local_energy_seconds`、`gradient_seconds`、`direction_seconds` 和 `line_search_seconds`。末态独立采样、历史投影和新配对测量另计。要模拟高统计量重测，可先用 `PAIR_SAMPLES=512` 筛选，再对已选分支用 `measure_fullpf_order.py` 独立重测。新测量目录也能直接参与标度比较。
