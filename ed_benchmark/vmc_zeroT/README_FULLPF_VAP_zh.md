@@ -76,3 +76,14 @@ python ed_benchmark/vmc_zeroT/validate_fullpf_vap_ed.py --nf 4 --warm 16 \
 ## 固定双组分的接口
 
 `fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
+
+## 一次评估不同扇区的初始能量
+
+```bash
+python screen_fullpf_sectors.py "$RAW" --point --energy --samples 4096 \
+  --chains 32 --threads 3 --output sectors.csv
+```
+
+这是原始链上的 PAV 初筛。按完整群轨道的均方根归一化各像，动量变换后取每个表示的模平方作为投影权重。对能量分子利用投影与哈密顿量对易，估计 ⟨Pψ|Hψ⟩。同一原始局域能量可用于所有扇区，单像节点缺失的 Hψ 显式补回。原始能量用作控制变量，误差通过逐条独立链删除的 jackknife 估计。会检查每个样本对所有动量的分子求和是否还原原始局域能量。
+
+`PAV_E_per_site` 是有限样本比值估计，`PAV_chain_error` 是其误差。`PAV_overlap_check` 用未经轨道平均的重叠复核 `weight`。权重小于五倍重叠或权重误差时标为 `weak_weight`，接近零时留空。该标记用于识别高噪声，不表示物理相。表中能量需用目标扇区的独立投影链复核，不能将很多嘈杂估计中的最小值当作基态能量。若输入已经是 VAP 结果，初筛分析的是保存的基底 θ 在各扇区中的分量。

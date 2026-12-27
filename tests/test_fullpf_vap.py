@@ -341,3 +341,47 @@ def test_fixed_spin_spatial_projection(nodes):
     hist = np.bincount(index,minlength=len(x))/len(occ)
     assert .5*np.linalg.norm(hist-abs(a.ravel())**2/np.vdot(a,a).real,1)<.10
     np.testing.assert_array_equal(final,occ[-len(starts):])
+
+@pytest.mark.parametrize('nodes',[True,False])
+def test_screen_energy_all_irreps_against_ed(nodes):
+    from screen_fullpf_sectors import plan,orbit_weights
+    from fullpf_sector_energy import orbit_action
+    t,th,p = system(2,False)
+    if nodes:
+        th[:2*t.norb] = 0.
+        th[0],th[3],th[t.norb+7] = 1.,-.3,.5
+    raw = p.evaluate(t,th)
+    mask = abs(raw.psi)>0.
+    occ = p.occ[mask]
+    a = plan(t.g,True)
+    logs = image_logs(t.prepare(th),a[0],occ)
+    weights = orbit_weights(a,logs)
+    data = orbit_action(t,th,2.4,a,occ,logs,raw.local[mask])
+    for i,q in enumerate(('gamma','K','Kp')):
+        for name in ('none','A1','A2','E'):
+            vec = fock(t,p,projectors(t.g,q,name))(raw.psi)
+            norm = np.vdot(vec,vec)
+            ref = np.vdot(vec,p.H.operator@vec)
+            e,r = data[i,name]
+            wt = weights[i,name][0]
+            np.testing.assert_allclose(raw.weights[mask]@wt,norm,atol=1.e-11)
+            np.testing.assert_allclose(raw.weights[mask]@r,norm,atol=1.e-11)
+            np.testing.assert_allclose(raw.weights[mask]@e,ref,atol=1.e-11)
+
+def test_screen_noncommuting_point_and_translation():
+    from screen_fullpf_sectors import plan,orbit_weights
+    from fullpf_sector_energy import orbit_action
+    g = primitive_geometry(2,2)
+    t = FullSpaceTrial(g,2,kernel_backend='numba')
+    th = np.random.default_rng(312).normal(size=t.nparam)*.05
+    p = ExactProblem(g,2,1.7)
+    raw = p.evaluate(t,th)
+    a = plan(g,True)
+    logs = image_logs(t.prepare(th),a[0],p.occ)
+    data = orbit_action(t,th,1.7,a,p.occ,logs,raw.local)
+    for (i,name),(w,_) in orbit_weights(a,logs).items():
+        q = ','.join(map(str,a[2][i]))
+        vec = fock(t,p,projectors(g,q,name))(raw.psi)
+        np.testing.assert_allclose(raw.weights@w,np.vdot(vec,vec),atol=1.e-11)
+        np.testing.assert_allclose(raw.weights@data[i,name][0],
+                                   np.vdot(vec,p.H.operator@vec),atol=1.e-11)

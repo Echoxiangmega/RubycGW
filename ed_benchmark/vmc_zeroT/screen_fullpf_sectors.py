@@ -2,7 +2,7 @@
 
 Every sample uses all orbit amplitudes once. Conditioning on the orbit
 makes the individual probabilities nonnegative and bounded even for a
-small sector. No local energy or derivative for any symmetry image is needed.
+small sector. --energy adds shared raw local energies and exact node terms.
 """
 import argparse
 from pathlib import Path
@@ -58,7 +58,7 @@ def orbit_weights(analysis,logs):
     return data
 
 
-def report(analysis,logs,chains):
+def report(analysis,logs,chains,energy=None):
     q = analysis[2]
     rows = []
     for (i,point),(w,amp) in orbit_weights(analysis,logs).items():
@@ -68,6 +68,10 @@ def report(analysis,logs,chains):
             # Maximize ||Re(exp(i phase) P psi)||^2 over the global phase.
             b = np.mean(amp**2)
             row.update(tr_phase=-.5*np.angle(b),tr_weight_max=.5*(w.mean()+abs(b)))
+        if energy is not None:
+            from fullpf_sector_energy import ratio_report
+            values,local,sites = energy
+            row.update(ratio_report(w,values[i,point],local,chains,sites))
         rows.append(row)
     return sorted(rows,key=lambda a:-a['weight'])
 
@@ -77,6 +81,7 @@ def main(argv=None):
     p.add_argument('run',type=Path)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--initial',action='store_true')
+    p.add_argument('--energy',action='store_true',help='Estimate all PAV energies with chain jackknife errors')
     p.add_argument('--point',action='store_true',help='Include C3v at compatible q')
     for name,value in (('samples',1024),('burn',96),('thin',2),('threads',1),
                        ('chains',16),('seed',704211)):
@@ -92,7 +97,12 @@ def main(argv=None):
     x,rate = sampler.draw(theta,a.samples,a.burn,a.thin)
     split = perf_counter()
     logs = image_logs(t.prepare(theta),analysis[0],x)
-    rows = report(analysis,logs,a.chains)
+    energy = None
+    if a.energy:
+        from fullpf_sector_energy import orbit_action
+        local = t.local_energies(x,theta,cfg['V'],32)
+        energy = (orbit_action(t,theta,cfg['V'],analysis,x,logs,local),local,t.g.Ns)
+    rows = report(analysis,logs,a.chains,energy)
     elapsed = perf_counter()-split
     for row in rows:
         row.update(Ns=t.g.Ns,Nf=t.nf,V=cfg['V'],samples=a.samples,chains=a.chains,
@@ -100,8 +110,12 @@ def main(argv=None):
     runner.write_csv(a.output,rows)
     print(f"raw {split-start:.2f}s, acceptance {rate:.3g}, images + reduction {elapsed:.2f}s")
     for r in rows[:8]:
+        detail = ''
+        if r.get('PAV_E_per_site') is not None:
+            detail = (f"  E/N {r['PAV_E_per_site']:.7g} +/- {r['PAV_chain_error']:.3g}"
+                      f"  {r['PAV_status']}")
         print(f"({r['q1']:.6g},{r['q2']:.6g}) {r['point']:<5s}  "
-              f"{r['weight']:.6g} +/- {r['chain_error']:.3g}",flush=True)
+              f"{r['weight']:.6g} +/- {r['chain_error']:.3g}"+detail,flush=True)
 
 
 if __name__ == '__main__':
