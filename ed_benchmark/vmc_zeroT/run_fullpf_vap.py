@@ -1,0 +1,259 @@
+"""PAV (zero steps) or VAP from an unrestricted Pfaffian training directory."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from time import perf_counter
+import numpy as np
+import run_unrestricted_vmc as runner
+from fullpf_symmetry import projectors, POINTS
+from fullpf_projected_sampler import ProjectedSampler
+from fullpf_projected import ProjectedPool, evaluate, sr_system
+from fullpf_stats import energy_diagnostics
+from measure_fullpf_order import read_parameters
+from unrestricted_ansatz import block_error, sr_direction
+
+
+def read_start(run, threads, initial=False):
+    cfg = json.loads((run/'config.json').read_text())
+    if (cfg.get('ansatz') != 'pfaffian' or cfg.get('geometry') not in ('primitive','ring3','fullpf72')
+            or cfg.get('trial_kind') in ('slater72','periodic72')):
+        raise ValueError('Need an unrestricted spinless Pfaffian run')
+    _,theta,digest = read_parameters(run,initial)
+    cfg.update(trial_kind='fullpf_only',pf_engine='fused',kernel_backend='numba',
+               mc_seed=None,sr_scratch_dir=None,packed_sr=False,packed_layout='active',
+               amplitude_kernel='cached',pf_threads=threads,derivative_kernel='auto')
+    g,nf = runner.geometry(cfg)
+    t = runner.make_trial(g,nf,cfg)
+    if theta.shape != (t.nparam,) or not np.isfinite(cfg['V']):
+        raise ValueError('Incompatible parameter layout or Hamiltonian')
+    return t,theta,cfg,digest
+
+
+def sampler(t, sec, a, stream):
+    seed = np.random.SeedSequence([a.seed,stream])
+    return ProjectedSampler(t,sec,seed,a.chains,a.micro,False,a.global_probability,
+                            a.balanced_probability)
+
+
+def energy_report(t,theta,sec,v,a,stream):
+    start = perf_counter()
+    chain = sampler(t,sec,a,stream)
+    occ,logs,stats = chain.draw(theta,a.eval_samples,a.eval_burn,a.eval_thin)
+    split = perf_counter()
+    pool = ProjectedPool(sec,occ,logs)
+    local,_,_ = evaluate(t,theta,sec,pool.occ,pool.logs,v,batch=a.batch)
+    values = local[pool.index]
+    mean = values.mean()
+    result = energy_diagnostics(values,a.chains)
+    result.update(E=mean.real,E_imag=mean.imag,E_per_site=mean.real/t.g.Ns,
+                  variance_per_site=np.mean(abs(values-mean.real)**2)/t.g.Ns,
+                  block_error_per_site=block_error(values,a.chains)/t.g.Ns,
+                  samples=len(values),unique=len(pool.occ),sampler=stats,
+                  sampling_seconds=split-start,evaluation_seconds=perf_counter()-split,
+                  seed_stream=stream)
+    if 'energy_chain_error' in result:
+        result['chain_error_per_site'] = result['energy_chain_error']/t.g.Ns
+    return result
+
+
+def step(t,theta,chain,v,a,burn):
+    start = perf_counter()
+    occ,logs,stats = chain.draw(theta,a.samples,burn,a.thin)
+    drawn = perf_counter()
+    sector = chain.sector
+    pool = ProjectedPool(sector,occ,logs)
+    el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib)
+    evaluated = perf_counter()
+    design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib)
+    del z,j
+    d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
+                          solver='auto',dual_max_rows=a.dual_rows,sample_force=f)
+    if not np.isfinite(d).all() or g@d < 0:
+        raise FloatingPointError('Invalid projected SR direction')
+    delta = -a.lr*d
+    delta *= min(1.,a.max_norm/max(np.linalg.norm(delta),1.e-300),
+                 a.radius/max(np.linalg.norm(design@delta),1.e-300))
+    del design
+    solved = perf_counter()
+    energy = float((pool.weights@el).real)
+    accepted = False
+    candidate = None
+    ess = 0.
+    for attempt in range(a.max_backtracks+1):
+        new = theta+delta
+        try:
+            candidate_logs,w,ess = pool.reweight(t.prepare(new))
+        except (ValueError,FloatingPointError):
+            ess = 0.
+        if ess >= a.min_ess:
+            if a.control == 'energy':
+                mask = w > 0
+                test,_,_ = evaluate(t,new,sector,pool.occ[mask],candidate_logs[mask],v,
+                                     batch=a.batch)
+                candidate = float((w[mask]@test).real)
+                accepted = candidate <= energy+1.e-4*(g@delta)
+            else:
+                accepted = True
+        if accepted:
+            theta = new
+            break
+        delta *= .5
+    end = perf_counter()
+    row = dict(E_per_site=energy/t.g.Ns,
+               reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
+               **stats,unique=len(pool.occ),samples=a.samples,accepted=accepted,
+               step_norm=np.linalg.norm(delta) if accepted else 0.,
+               gradient_norm=np.linalg.norm(g),ess_fraction=ess,backtracks=attempt,
+               sampling_seconds=drawn-start,energy_gradient_seconds=evaluated-drawn,
+               sr_seconds=solved-evaluated,control_seconds=end-solved,total_seconds=end-start,
+               **info)
+    return theta,row
+
+
+def digest(theta):
+    return hashlib.sha256(theta.tobytes()).hexdigest()
+
+
+def save_npz(path,**data):
+    tmp = path.with_suffix('.npz.tmp')
+    with tmp.open('wb') as f:
+        np.savez(f,**data)
+    tmp.replace(path)
+
+
+def save(out,theta,chain,history,key):
+    # A single atomic file owns parameters, chain configurations, RNG and trace.
+    save_npz(out/'checkpoint.npz',theta=theta,step=len(history),key=key,
+             history=json.dumps(history,default=lambda x:x.item(),allow_nan=False),
+             rng=json.dumps(chain.rng.bit_generator.state),occ=chain.occ)
+    runner.write_csv(out/'trace.csv',history)
+
+
+def restore(out,theta,chain,key):
+    with np.load(out/'checkpoint.npz',allow_pickle=False) as data:
+        if data['key'].item()!=key:
+            raise ValueError('Cannot resume with different input state, model, sector or sampler')
+        hist = json.loads(data['history'].item())
+        u = data['theta']
+        x = data['occ']
+        if (len(hist) != int(data['step']) or u.shape != theta.shape or not np.isfinite(u).all()
+                or x.shape != (chain.chains,chain.trial.nf) or x.dtype.kind!='i'
+                or x.min()<0 or x.max()>=chain.trial.g.Ns or (np.diff(x,axis=1)<=0).any()):
+            raise ValueError('Invalid VAP checkpoint')
+        chain.occ = x
+        chain.rng.bit_generator.state = json.loads(data['rng'].item())
+    return u,hist
+
+
+def run(a):
+    t,theta,cfg,initial_hash = read_start(a.run,a.threads,a.initial)
+    sector = projectors(t.g,a.momentum,a.point,a.tr,a.phase)
+    v = cfg['V']
+    chain = sampler(t,sector,a,0)
+    out = a.output
+    if out.resolve()==a.run.resolve():
+        raise ValueError('Use a new output directory for projected states')
+    options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
+    signature = {k:x for k,x in options.items() if k not in
+                 ('resume','output','steps','max_mib','run','eval_samples','eval_burn',
+                  'eval_thin','skip_before')}
+    model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells')}
+    model.update(Ns=t.g.Ns,Nf=t.nf)
+    key = hashlib.sha256(json.dumps([model,initial_hash,signature],
+                                     sort_keys=True).encode()).hexdigest()
+    files = ('fullpf_projected.py','fullpf_projected_sampler.py','fullpf_symmetry.py',
+             'run_fullpf_vap.py','measure_fullpf_order.py','../native_ed/geometry.py')
+    hashes = runner.source_hashes(cfg)
+    hashes.update({name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
+                   for name in files})
+    # The incoming theta is always an unrestricted base vector. The new
+    # projector replaces the preceding one when chaining stages.
+    previous = cfg.get('projection')
+    cfg.update(trial_kind='fullpf_vap',projection=sector.description(),vap=options,
+               source_run=str(a.run.resolve()),source_theta_sha256=initial_hash,
+               source_projection=previous,run_dir=str(out.resolve()),steps=a.steps,
+               samples=a.samples,eval_samples=a.eval_samples,chains=a.chains,
+               burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,rng_seed=a.seed,
+               global_probability=a.global_probability,balanced_probability=a.balanced_probability,
+               measure_orders=False,pair_basis='off',pair_samples=0,mode='mc',optimizer='sr')
+    history = []
+    first = None
+    if a.resume:
+        theta,history = restore(out,theta,chain,key)
+        if len(history)>a.steps:
+            raise ValueError('Requested total steps precede checkpoint')
+        if (out/'before.json').is_file():
+            first = json.loads((out/'before.json').read_text())
+    else:
+        out.mkdir(parents=True,exist_ok=False)
+        save_npz(out/'initial_params.npz',theta=theta)
+    runner.write_json(out/'config.json',cfg)
+    print('VAP' if a.steps else 'PAV',model,sector.description(),flush=True)
+    if a.steps and not a.skip_before and first is None:
+        with np.load(out/'initial_params.npz',allow_pickle=False) as data:
+            initial = data['theta']
+        if digest(initial) != initial_hash:
+            raise ValueError('Corrupt initial state')
+        first = energy_report(t,initial,sector,v,a,1)
+        runner.write_json(out/'before.json',first)
+        print('PAV E/N',first['E_per_site'],flush=True)
+    for i in range(len(history),a.steps):
+        theta,row = step(t,theta,chain,v,a,a.burn if i else a.eval_burn)
+        history.append(dict(step=i+1,**row))
+        save(out,theta,chain,history,key)
+        print(f"{i+1}/{a.steps} E/N={row['E_per_site']:.9f} moved={row['moved']:.3f} "
+              f"ESS={row['ess_fraction']:.3f} update={row['accepted']} "
+              f"{row['total_seconds']:.2f}s",flush=True)
+    # Fresh streams for validation. PAV-only runs use the same stream as
+    # a VAP run's before.json, allowing like-for-like comparisons.
+    result = energy_report(t,theta,sector,v,a,2 if a.steps else 1)
+    summary = dict(**model,**result,projection=sector.description(),source_hashes=hashes,
+                   steps_completed=len(history),updates=sum(r['accepted'] for r in history),
+                   initial_parameter_sha256=initial_hash,final_parameter_sha256=digest(theta),
+                   before=first)
+    if first is not None:
+        summary['change_per_site'] = result['E_per_site']-first['E_per_site']
+        if 'chain_error_per_site' in result and 'chain_error_per_site' in first:
+            summary['change_chain_error_per_site'] = np.hypot(result['chain_error_per_site'],
+                                                              first['chain_error_per_site'])
+    save_npz(out/'final_params.npz',theta=theta)
+    runner.write_json(out/'summary.json',summary)
+    print('E/N',result['E_per_site'],'chain error',result.get('chain_error_per_site'),
+          'split Rhat',result.get('energy_split_rhat'),flush=True)
+    return summary
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('run',type=Path,help='Directory with config.json and final_params.npz')
+    p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--momentum',default='gamma',help='gamma, K, Kp, M, q1,q2 or off')
+    p.add_argument('--point',choices=POINTS,default='none')
+    p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
+    p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
+    p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
+    p.add_argument('--resume',action='store_true',help='Resume VAP to --steps total updates attempted')
+    p.add_argument('--skip-before',action='store_true',help='Skip independent initial PAV evaluation')
+    p.add_argument('--control',choices=('overlap','energy'),default='overlap')
+    for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
+                       ('burn',4),('thin',2),('eval-burn',64),('eval-thin',2),
+                       ('micro',None),('seed',93011),('threads',1),('max-mib',3072),
+                       ('batch',16),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5)):
+        p.add_argument('--'+name,type=int,default=value)
+    for name,value in (('shift',.05),('lr',.01),('max-norm',.25),('radius',.1),
+                       ('cg-tol',1.e-6),('min-ess',.6),('global-probability',.01),
+                       ('balanced-probability',0.)):
+        p.add_argument('--'+name,type=float,default=value)
+    a = p.parse_args(argv)
+    if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or min(a.burn,a.eval_burn)<0
+            or min(a.batch,a.threads,a.cg_maxiter,a.max_mib,a.thin,a.eval_thin,a.samples)<1
+            or a.chains<2 or a.eval_samples<4*a.chains or a.eval_samples%a.chains or a.samples%a.chains
+            or not 0 < a.min_ess <= 1 or (a.resume and not a.steps)
+            or not all(np.isfinite(x) and x>0 for x in (a.shift,a.lr,a.max_norm,a.radius,a.cg_tol))):
+        p.error('Check step, sample, chain and SR controls. Use complete frames and >=4 evaluation frames')
+    return run(a)
+
+
+if __name__ == '__main__':
+    main()

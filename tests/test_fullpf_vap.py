@@ -1,0 +1,165 @@
+"""Signed Fock-space and sampler tests for unrestricted Pfaffian VAP."""
+from pathlib import Path
+import sys
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'ed_benchmark/vmc_zeroT'))
+from unrestricted_ansatz import FullSpaceTrial, ExactProblem, primitive_geometry
+from geometry import make_ring3_supercell
+from symmetry_projection import second_quantize_site_map
+from fullpf_symmetry import projectors
+from fullpf_projected_sampler import ProjectedSampler, image_logs, coherent_logs
+from fullpf_projected import evaluate, sr_system, ProjectedPool
+
+
+def system(nf=4, backflow=True):
+    g = make_ring3_supercell(1,1,1.,-.5,.5)
+    t = FullSpaceTrial(g,nf,backflow=backflow,kernel_backend='numba')
+    th = np.random.default_rng(601).normal(size=t.nparam)*.11
+    return t,th,ExactProblem(g,nf,2.4)
+
+
+def fock(t,problem,sec):
+    ops = [second_quantize_site_map(problem.H.states,t.g.Ns,p) for p in sec.forward]
+    def project(v):
+        a = sum(c*u.apply(v) for c,u in zip(sec.coeff,ops))
+        return a.real if sec.real else a
+    return project
+
+
+@pytest.mark.parametrize('q,point,tr', [
+    ('gamma','A1',False), ('gamma','A2',True), ('gamma','E',False),
+    ('K','c3+',False), ('Kp','A2',False), ('off','none',True)])
+def test_projected_fock_energy_and_gradient(q,point,tr):
+    t,th,p = system()
+    sec = projectors(t.g,q,point,tr,.37 if tr else 0.)
+    project = fock(t,p,sec)
+    def state(u):
+        return project(np.exp(t.logpsi(p.occ,u)))
+    raw = np.exp(t.logpsi(p.occ,th))
+    a = project(raw)
+    h = p.H.operator
+    np.testing.assert_allclose(h@a,project(h@raw),atol=1.e-12)
+    if not tr:
+        np.testing.assert_allclose(project(a),a,atol=1.e-12)
+    if q != 'off':
+        tr1 = second_quantize_site_map(p.H.states,t.g.Ns,t.g.translate((1,0)))
+        np.testing.assert_allclose(tr1.apply(a),np.exp(-2j*np.pi*sec.q[0])*a,atol=1.e-12)
+    logs = image_logs(t.prepare(th),sec,p.occ)
+    np.testing.assert_allclose(np.exp(coherent_logs(logs,sec)),a,atol=1.e-12)
+    keep = np.flatnonzero(abs(a)>1.e-7)[::23]
+    el,z,j = evaluate(t,th,sec,p.occ[keep],logs[keep],2.4,True,batch=5)
+    np.testing.assert_allclose(el*a[keep],(h@a)[keep],atol=1.e-11)
+    w = abs(a[keep])**2
+    w /= w.sum()
+    design,grad,force = sr_system(t,sec,w,el,z,j)
+    direction = np.random.default_rng(1).normal(size=len(th))
+    eps = 1.e-6
+    dl = (state(th+eps*direction)-state(th-eps*direction))[keep]/(2*eps*a[keep])
+    dl = np.sqrt(w)*(dl-w@dl)
+    ref = dl.real if tr else np.r_[dl.real,dl.imag]
+    np.testing.assert_allclose(design@direction,ref,rtol=5.e-7,atol=2.e-8)
+    np.testing.assert_allclose(grad@direction,ref@force,rtol=5.e-7,atol=2.e-8)
+
+
+def test_raw_image_nodes_have_nonzero_hpsi_and_cofactors():
+    t,th,p = system(2,False)
+    th[:2*t.norb] = 0.
+    th[0],th[3],th[t.norb+7] = 1.,-.3,.5
+    s = projectors(t.g,'K')
+    project = fock(t,p,s)
+    def state(x):
+        return project(np.exp(t.logpsi(p.occ,x)))
+    a = state(th)
+    keep = abs(a)>1.e-8
+    logs = image_logs(t.prepare(th),s,p.occ[keep])
+    assert np.any(~np.isfinite(logs.real))
+    el,z,j = evaluate(t,th,s,p.occ[keep],logs,2.4,True)
+    np.testing.assert_allclose(el*a[keep],(p.H.operator@a)[keep],atol=1.e-11)
+    d = np.random.default_rng(31).normal(size=len(th))
+    der = (state(th+1.e-6*d)-state(th-1.e-6*d))/2.e-6
+    np.testing.assert_allclose(np.hstack([z,1j*z,j])@d*a[keep],der[keep],atol=1.e-9)
+
+
+def test_forbidden_combinations():
+    g = primitive_geometry(2,2)
+    for args in [('K','none'),('M','c3'),('gamma','c3+',True)]:
+        with pytest.raises(ValueError):
+            projectors(g,*args)
+    with pytest.raises(ValueError,match='Time reversal'):
+        projectors(make_ring3_supercell(1,1),'K','none',True)
+    assert len(projectors(make_ring3_supercell(2,2),'gamma','A1').coeff) == 72
+    assert len(projectors(primitive_geometry(6,6),'gamma','A2').coeff) == 216
+
+
+@pytest.mark.parametrize('direct',[True,False])
+def test_projected_markov_distribution(direct):
+    t,th,p = system(2)
+    sec = projectors(t.g,'K','c3+')
+    a = fock(t,p,sec)(np.exp(t.logpsi(p.occ,th)))
+    prob = abs(a)**2/np.vdot(a,a).real
+    sampler = ProjectedSampler(t,sec,313,8,5,direct,global_probability=.15)
+    occ,logs,stats = sampler.draw(th,32000,128,2)
+    assert 0 < stats['moved'] <= stats['acceptance'] <= 1
+    pool = ProjectedPool(sec,occ,logs)
+    np.testing.assert_array_equal(pool.occ[pool.index],occ)
+    np.testing.assert_allclose(logs[:10],image_logs(t.prepare(th),sec,occ[:10]))
+    ids = np.searchsorted(p.H.states,(1 << (t.g.Ns-1-occ)).sum(1))
+    hist = np.bincount(ids,minlength=len(prob))/len(occ)
+    assert .5*np.abs(hist-prob).sum() < .065
+    assert hist[prob<1.e-24].sum() == 0.
+
+
+def test_raw_screening_orbit_identity_and_tr_phase():
+    from screen_fullpf_sectors import plan,orbit_weights
+    t,th,p = system(2)
+    analysis = plan(t.g,True)
+    prob = p.evaluate(t,th)
+    logs = image_logs(t.prepare(th),analysis[0],p.occ)
+    data = orbit_weights(analysis,logs)
+    for i,name in enumerate(['gamma','K','Kp']):
+        w = data[(i,'none')][0]
+        np.testing.assert_allclose(sum(data[i,r][0] for r in ('A1','A2','E')),w,atol=1.e-12)
+        for r in ('none','A1','A2','E'):
+            x,amp = data[i,r]
+            vec = fock(t,p,projectors(t.g,name,r))(prob.psi)
+            np.testing.assert_allclose(prob.weights@x,np.linalg.norm(vec)**2,atol=1.e-12)
+            if i==0 and amp is not None:
+                tr = fock(t,p,projectors(t.g,name,r,True,.31))(prob.psi)
+                proj = np.real(np.exp(.31j)*amp)
+                np.testing.assert_allclose(prob.weights@(proj**2),tr@tr,atol=1.e-12)
+
+
+def test_vap_warmstart_and_resume(tmp_path):
+    from run_fullpf_vap import main
+    from measure_fullpf_order import read_parameters
+    import json
+    raw = tmp_path/'raw'
+    raw.mkdir()
+    model = dict(geometry='ring3',L1=1,L2=1,nf=4,t=1.,t1=-.5,t2=.5,
+                 filling='2/9',V=2.4,ansatz='pfaffian',backflow='bond',
+                 jastrow_shells=4,trial_kind='fullpf_only')
+    (raw/'config.json').write_text(json.dumps(model))
+    _,theta,_ = system()
+    np.savez(raw/'final_params.npz',theta=theta)
+    def train(src,dst,steps,*extra):
+        return main([str(src),'--output',str(dst),'--steps',str(steps),'--samples','48',
+                     '--chains','4','--burn','3','--eval-samples','64','--eval-burn','8',
+                     '--point','A2','--lr','.005',*extra])
+    root = tmp_path/'first'
+    second = tmp_path/'second'
+    train(raw,root,1)
+    summary = train(raw,root,3,'--resume')
+    whole = train(raw,second,3)
+    assert summary['updates']==3
+    assert summary['E_per_site']==whole['E_per_site']
+    assert summary['final_parameter_sha256']==whole['final_parameter_sha256']
+    assert not np.array_equal(theta,read_parameters(root,False)[1])
+    with pytest.raises(ValueError,match='Cannot resume'):
+        train(raw,root,4,'--resume','--tr')
+    pav = train(root,tmp_path/'pav',0,'--tr')
+    assert pav['final_parameter_sha256']==summary['final_parameter_sha256']
+    assert pav['E_imag']==0.
+    np.testing.assert_array_equal(np.load(raw/'final_params.npz')['theta'],theta)

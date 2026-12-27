@@ -78,6 +78,8 @@ def main():
     if a.independent_mixed and a.mixed_mode is None:
         p.error('--independent-mixed requires --mixed-mode and fresh independent chains')
     cfg = json.loads((a.run/'config.json').read_text())
+    if cfg.get('trial_kind') == 'fullpf_vap':
+        p.error('Projected state: use run_fullpf_vap.py with its target sector for projected energy')
     if (cfg['ansatz']!='pfaffian' or cfg.get('geometry') not in ('primitive','ring3','fullpf72')
             or cfg.get('trial_kind') in ('slater72','periodic72')):
         p.error('Only full-space spinless Pfaffian runs are supported')

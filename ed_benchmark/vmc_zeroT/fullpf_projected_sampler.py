@@ -1,0 +1,202 @@
+"""Sampling a coherent projection without updating a full group at every hop.
+
+Let a_g=c_g <g^-1 x|psi>, M=sum |a_g|^2, Phi=sum a_g (or its
+real part). Choose g with probability |a_g|^2/M. Any fixed power of
+the raw Metropolis kernel in that image, mapped back, gives a proposal
+reversible w.r.t. M after summing over g. One outer accept/reject with
+target/M therefore samples the coherent law, including interference.
+"""
+import numpy as np
+from fullpf_kernels import (jit, _map, _root_logs, _chain, parameters,
+                            proposals, balance_choices, _empty_site)
+
+
+@jit
+def _parts(logs, coeff, real):
+    scale = -np.inf
+    for v in logs:
+        if np.isnan(v.real) or not np.isfinite(v.imag) or v.real == np.inf:
+            raise FloatingPointError('Nonfinite image amplitude')
+        scale = max(scale, v.real)
+    a = np.zeros(len(logs), np.complex128)
+    if scale == -np.inf:
+        return a, 0j, scale, -np.inf
+    total, norm, size = 0j, 0., 0.
+    for i, v in enumerate(logs):
+        z = coeff[i]*np.exp(v-scale)
+        a[i] = z
+        total += z
+        norm += abs(z)**2
+        size += abs(z)
+    if real:
+        total = complex(total.real, 0.)
+    # Resolve exact symmetry nodes to floating-point precision relative
+    # to the sum of moduli. Do not floor or regularize MH probabilities.
+    if abs(total) <= 64*np.finfo(np.float64).eps*size:
+        return a, 0j, scale, -np.inf
+    return a, total, scale, 2*np.log(abs(total)) - np.log(norm)
+
+
+@jit
+def _pick(a, u):
+    w = np.abs(a)**2
+    threshold = u*w.sum()
+    last = -1
+    for i, v in enumerate(w):
+        if v > 0:
+            last = i
+            threshold -= v
+            if threshold < 0.:
+                break
+    return last
+
+
+@jit
+def _pull(inverse, x):
+    out = np.empty((len(inverse), len(x)), np.int64)
+    for i, p in enumerate(inverse):
+        for j, site in enumerate(x):
+            out[i,j] = p[site]
+    return out
+
+
+@jit
+def _images(s, constant, inverse, rows):
+    out = np.empty((len(rows), len(inverse)), np.complex128)
+    for i,x in enumerate(rows):
+        out[i] = _root_logs(s, _pull(inverse,x), constant)
+    return out
+
+
+def image_logs(prepared, sector, occ):
+    trial = prepared.trial
+    s = parameters(prepared)
+    def run(x):
+        return _images(s, prepared.jconstant, sector.inverse, x)
+    rows = np.ascontiguousarray(occ, np.int64)
+    if rows.ndim != 2 or rows.shape[1] != trial.nf or not len(rows):
+        raise ValueError('Invalid image roots')
+    blocks = np.array_split(rows, min(trial.pf_threads, len(rows)))
+    return np.vstack(_map(run, blocks, trial.pf_threads))
+
+
+@jit
+def _project_logs(logs, coeff, real):
+    result = np.empty(len(logs), np.complex128)
+    for i, row in enumerate(logs):
+        _, den, scale, _ = _parts(row, coeff, real)
+        result[i] = scale+np.log(den) if den != 0 else complex(-np.inf,0.)
+    return result
+
+
+def coherent_logs(logs, sector):
+    return _project_logs(logs, sector.coeff, sector.real)
+
+
+@jit
+def _walk(s, constant, inverse, forward, coeff, real, start, logs,
+          slots, empties, glob, repl, logu, balance, pick, outer,
+          micro, burn, thin, frames, direct):
+    x = start.copy()
+    a, den, scale, corr = _parts(logs, coeff, real)
+    if den == 0:
+        raise ValueError('Chain starts at a projected node')
+    saved = np.empty((frames,len(x)), np.int64)
+    amplitudes = np.empty((frames,len(coeff)), np.complex128)
+    accepted = moved = inner = nodes = cost = 0
+    filled = np.empty(len(s[0]), np.bool_)
+    for step in range(len(outer)):
+        if direct:
+            if glob[step] >= 0:
+                y = repl[glob[step]].copy()
+            else:
+                y = x.copy()
+                y[slots[step]] = _empty_site(x,filled,empties[step])
+                y.sort()
+        else:
+            idx = _pick(a,pick[step])
+            sl = slice(step*micro,(step+1)*micro)
+            result = _chain(s, inverse[idx,x], slots[sl], empties[sl], glob[sl], repl,
+                            logu[sl], micro, 0, 1, 1, False, balance[sl])
+            inner += result[2]
+            y = np.sort(forward[idx,result[1]])
+        if np.array_equal(y,x):
+            accepted += 1
+        else:
+            cost += 1
+            ly = _root_logs(s, _pull(inverse,y), constant)
+            b, dy, sy, cy = _parts(ly, coeff, real)
+            nodes += int(dy == 0)
+            delta = cy-corr
+            if direct and dy != 0:
+                delta = 2*((sy-scale)+np.log(abs(dy))-np.log(abs(den)))
+            if outer[step] < delta:
+                x, logs, a, den, scale, corr = y, ly, b, dy, sy, cy
+                accepted += 1
+                moved += 1
+        if step >= burn and (step+1-burn) % thin == 0:
+            k = (step+1-burn)//thin - 1
+            saved[k], amplitudes[k] = x, logs
+    return saved, amplitudes, (accepted, moved, inner, nodes, cost)
+
+
+class ProjectedSampler:
+    """All random choices are generated on the caller thread."""
+    def __init__(self, trial, sector, seed, chains, micro=None, direct=False,
+                 global_probability=.01, balanced_probability=0.):
+        self.trial, self.sector, self.direct = trial, sector, direct
+        self.micro = (trial.nf if micro is None else micro)
+        self.chains = chains
+        if chains < 1 or self.micro < 1 or not 0 <= global_probability < 1:
+            raise ValueError('Invalid chain count, micro-steps or global proposal weight')
+        if not 0 <= balanced_probability < 1-global_probability or (direct and balanced_probability):
+            raise ValueError('Invalid balanced proposal weight or direct sampler')
+        self.rng = np.random.default_rng(seed)
+        self.global_probability = global_probability
+        self.balanced_probability = balanced_probability
+        self.occ = None
+
+    def _initialize(self, prep):
+        ns, nf = self.trial.g.Ns, self.trial.nf
+        if self.occ is None:
+            self.occ = np.stack([np.sort(self.rng.choice(ns,nf,replace=False))
+                                 for i in range(self.chains)])
+        logs = image_logs(prep, self.sector, self.occ)
+        for attempt in range(128):
+            bad = np.flatnonzero(~np.isfinite(coherent_logs(logs,self.sector).real))
+            if not len(bad):
+                return logs
+            for i in bad:
+                self.occ[i] = np.sort(self.rng.choice(ns,nf,replace=False))
+            logs[bad] = image_logs(prep,self.sector,self.occ[bad])
+        raise ValueError('No nonzero projected starts. Check sector, TR phase or seed symmetry')
+
+    def draw(self, theta, samples, burn, thin):
+        if samples % self.chains or samples < self.chains or burn < 0 or thin < 1:
+            raise ValueError('Use complete frames of chains, nonnegative burn and positive thin')
+        prep = self.trial.prepare(theta)
+        s, sec = parameters(prep), self.sector
+        logs = self._initialize(prep)
+        frames = samples//self.chains
+        steps = burn+frames*thin
+        micro = 1 if self.direct else self.micro
+        rng = self.rng
+        slots, empty, glob, repl, logu = proposals(rng,self.chains,steps*micro,
+            self.trial.g.Ns,self.trial.nf,self.global_probability)
+        bal = balance_choices(rng,slots.shape,self.balanced_probability,self.global_probability)
+        pick = rng.random((self.chains,steps))
+        outer = np.log(rng.random((self.chains,steps)))
+        def run(i):
+            return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
+                         self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
+                         logu[i],bal[i],pick[i],outer[i],micro,burn,thin,frames,self.direct)
+        results = _map(run,list(range(self.chains)),self.trial.pf_threads)
+        occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
+        self.occ = occ[-self.chains:].copy()
+        images = np.stack([v[1] for v in results],axis=1).reshape(samples,-1)
+        acc, moved, inner, nodes, cost = np.sum([v[2] for v in results],axis=0).tolist()
+        total = self.chains*steps
+        stats = dict(outer_steps=total, acceptance=acc/total, moved=moved/total,
+                     proposed_nodes=nodes, projected_endpoints=cost,
+                     inner_acceptance=None if self.direct else inner/(total*micro))
+        return occ, images, stats
