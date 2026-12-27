@@ -1,0 +1,2 @@
+seed,Ns,raw_burn,eval_burn,eval_thin,theta_sha256,samples,E_per_site,chain_error_per_site,energy_split_rhat,energy_ess_estimate,energy_independent_chains,sampling_seconds,evaluation_seconds,variance_per_site
+296180,288,96,192,6,bc7558c07e1ca499d47abed2e72cc81cd1cf99711e999b307fff9e720bbb85bb,2048,-0.262972810376189,0.0007095073841373867,1.0106120390739035,943.5215158651988,32,550.7898149309985,397.2945166330028,0.14726923359111008
