@@ -122,3 +122,39 @@ def test_nearly_degenerate_fermi_group_is_anchored_at_occupied_edge():
     metadata,_,_=_group_rows(np.zeros((1,2)),e,np.zeros((3,1,6)),3)
     assert metadata['nk_boundary_capacity']==3
     assert metadata['nk_boundary_bare_particles']==2
+
+
+@pytest.mark.parametrize('tilted',[False,True])
+def test_fermi_streaming_cross_chain_errors(tilted):
+    from geometry import make_ring3_supercell
+    g = (make_ring3_supercell(1,2,t=1.,t1=-.5,t2=.5)
+         if tilted else primitive_geometry(3,2))
+    q,_,_,_ = spectrum(g)
+    rng = np.random.default_rng(4388)
+    nf = 8
+    # Distinct projectors mix momenta. Errors of different Q are correlated.
+    states = []
+    for _ in range(7):
+        a = rng.normal(size=(g.Ns,nf))+1j*rng.normal(size=(g.Ns,nf))
+        basis,_ = np.linalg.qr(a)
+        states.append(basis.conj()@basis.T)
+    states = np.asarray(states)
+    out,tables = characterize(g,nf,states)
+    purity,error = _cross_power(states)
+    assert out['nk_one_body_purity']==pytest.approx(purity/nf)
+    assert out['nk_one_body_purity_error']==pytest.approx(error/nf)
+    f = np.kron(np.exp(2j*np.pi*q@np.asarray(g.reps).T)/np.sqrt(len(q)),np.eye(6))
+    z = f@states@f.conj().T
+    for k,row in zip(q,tables['momentum_coherence']):
+        diff = q[None,:,:]-q[:,None,:]-k
+        mask = np.all(np.isclose(diff,np.rint(diff),atol=1.e-10),axis=2)
+        mask = np.repeat(np.repeat(mask,6,axis=0),6,axis=1)
+        p,se = _cross_power(z[:,mask])
+        assert row['coherence']==pytest.approx(p/nf)
+        assert row['error']==pytest.approx(se/nf)
+    off = np.repeat(np.repeat(~np.eye(len(q),dtype=bool),6,axis=0),6,axis=1)
+    p,se = _cross_power(z[:,off])
+    assert out['nk_nonzero_q_coherence']==pytest.approx(p/nf)
+    assert out['nk_nonzero_q_coherence_error']==pytest.approx(se/nf)
+    with pytest.raises(ValueError,match='three'):
+        _cross_power(states[:2])

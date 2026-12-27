@@ -387,7 +387,7 @@ python ed_benchmark/vmc_zeroT/fullpf_fermi.py "$RUN" --output results/fermi_rech
 - `momentum_subspaces.csv` 对每个原胞动量内简并的裸能带求占据之和。先按链求和再计算误差，结果不随简并子空间内部的幺正变换改变。
 - `fermi_shells.csv` 对整个环面上相同裸能量的所有态求和。`nk_boundary_bare_particles` 与 `nk_boundary_capacity` 给出裸费米边界壳的填入数和容量。`nk_boundary_occupation` 是相互作用波函数在这个子空间的期望粒子数。
 - `nk_contrast` 取裸谱最后一个全满壳与第一个空壳的每轨道平均占据之差，跳过部分填充壳。两壳的能量间隔记为 `nk_contrast_delta_e`。若缺少一边则写 null。这个差跨越有限能量区间，不能当作热力学极限中的准粒子权重。
-- `momentum_coherence.csv` 给出 \(W_Q=\sum_{k,a,b}|\langle c^\dagger_{ka}c_{k+Q,b}\rangle|^2/N_f\)，a、b 是六个原胞轨道。用不同链的内积消除自乘偏差，用整链 jackknife 估计误差。所有波矢之和为 \(\mathrm{Tr}(G^2)/N_f\)。非零 Q 的信号可提示一体密度矩阵是否混合了不同动量。它与配对质心动量、行列式总动量是三个不同概念。统计涨落允许个别估计为负。平移对称的有限尺寸态即便存在强密度关联也可能完全没有这类一体信号。
+- `momentum_coherence.csv` 给出 \(W_Q=\sum_{k,a,b}|\langle c^\dagger_{ka}c_{k+Q,b}\rangle|^2/N_f\)，a、b 是六个原胞轨道。用不同链的内积消除自乘偏差，用整链 jackknife 估计误差。所有波矢之和为 \(\mathrm{Tr}(G^2)/N_f\)。非零 Q 的信号可提示一体密度矩阵是否混合了不同动量。它与配对质心动量、行列式总动量是三个不同概念。总和及其误差输出为 `nk_one_body_purity` 和 `nk_one_body_purity_error`，只对非零 Q 求和则看 `nk_nonzero_q_coherence` 和 `nk_nonzero_q_coherence_error`。先对每次删链结果求和，再算误差，保留不同 Q 间的协方差。有限样本可能给出负的相干权重或略大于 1 的归一化纯度，程序原样输出，需结合误差和独立复测判断。平移对称的有限尺寸态即便存在强密度关联也可能完全没有这类一体信号。
 
 所有表都对应实际环面允许的离散 k，没有连续费米面插值。应结合开壳层对照以及多尺寸结果判断。复测脚本只读旧目录，输出新的表和 `fermi_summary.json`。
 

@@ -80,17 +80,34 @@ def _group_rows(q,e,band,nf):
     return out,rows,local
 
 
+def _jack_error(deleted):
+    """Delete one whole chain. Sum correlated channels before this call."""
+    return np.std(deleted,axis=0)*np.sqrt(len(deleted)-1)
+
+
+def _cross_stats(incident):
+    """incident[i] sums Re <chain i, chain j> over all j != i."""
+    m = len(incident)
+    if m<3:
+        raise ValueError('Need at least three chains for the jackknife')
+    total = incident.sum(axis=0)
+    deleted = (total-2.*incident)/((m-1)*(m-2))
+    return total/(m*(m-1)),deleted
+
+
 def _cross_power(samples):
     """Unbiased norm squared of the mean via cross-chain inner products."""
-    m = len(samples)
-    z = samples.reshape(m,-1)
-    s = z.sum(0)
-    total = np.vdot(s,s).real
+    z = samples.reshape(len(samples),-1)
     diag = np.einsum('ij,ij->i',z.real,z.real)+np.einsum('ij,ij->i',z.imag,z.imag)
-    power = (total-diag.sum())/(m*(m-1))
-    inner = (z@s.conj()).real
-    jack = (total-diag.sum()-2.*(inner-diag))/((m-1)*(m-2))
-    return float(power),float(np.sqrt((m-1)/m*np.sum((jack-jack.mean())**2)))
+    power,deleted = _cross_stats((z@z.sum(0).conj()).real-diag)
+    return float(power),float(_jack_error(deleted))
+
+
+def _transform(site,phase):
+    """Transform the two cell indices, leaving both orbital indices intact."""
+    nc = len(phase)
+    first = (phase@site.reshape(nc,-1)).reshape(nc,6,nc,6)
+    return np.einsum('iajb,kj->iakb',first,phase.conj(),optimize=True)
 
 
 def characterize(g,nf,spatial):
@@ -98,35 +115,43 @@ def characterize(g,nf,spatial):
     m,nc = len(spatial),g.num_cells
     if m<3 or spatial.shape!=(m,g.Ns,g.Ns) or not 0<nf<g.Ns:
         raise ValueError('Need at least three one-body chain matrices and 0 < Nf < Ns')
-    if not np.isfinite(spatial).all() or not np.allclose(
-            spatial.trace(axis1=1,axis2=2),nf,atol=1.e-8,rtol=0.):
+    if not np.allclose(spatial.trace(axis1=1,axis2=2),nf,atol=1.e-8,rtol=0.):
         raise ValueError('Invalid one-body matrix or fixed-particle-number trace')
     from fullpf_seeds import spectrum
     q,e,u,_ = spectrum(g)
     phase = np.exp(2j*np.pi*q@np.asarray(g.reps).T)/np.sqrt(nc)
-    # Use two transforms on the cell indices, avoiding a dense Ns x Ns unitary.
-    blocks = np.empty((m,nc,6,nc,6),complex)
-    for c in range(m):
-        site = spatial[c]
+    keys = np.rint(q*nc).astype(int)%nc
+    index = {tuple(x):i for i,x in enumerate(keys)}
+    targets = np.array([[index[tuple(y)] for y in (keys+key)%nc] for key in keys])
+    # Transform the chain sum once. Only a single chain matrix, its diagonal
+    # k blocks and the cross-chain sums for each Q are needed at a time.
+    summed = _transform(spatial.sum(0,dtype=np.complex128),phase)
+    diagonal = np.empty((m,nc,6,6),complex)
+    incident = np.empty((m,nc))
+    for i,site in enumerate(spatial):
+        if not np.isfinite(site).all():
+            raise ValueError('Invalid one-body matrix or fixed-particle-number trace')
         if not np.allclose(site,site.conj().T,atol=1.e-10,rtol=1.e-10):
             raise ValueError('Non-Hermitian one-body matrix')
-        first = (phase@site.reshape(nc,-1)).reshape(nc,6,nc,6)
-        blocks[c] = np.einsum('iajb,kj->iakb',first,phase.conj(),optimize=True)
-    diagonal = np.einsum('ckikj->ckij',blocks)
+        block = _transform(site,phase)
+        diagonal[i] = np.einsum('kikj->kij',block)
+        other = summed-block
+        by_pair = (np.einsum('iajb,iajb->ij',block.real,other.real)
+                   +np.einsum('iajb,iajb->ij',block.imag,other.imag))
+        incident[i] = by_pair[np.arange(nc),targets].sum(1)
     band = np.einsum('kib,ckij,kjb->ckb',u,diagonal,u.conj(),optimize=True).real
     if not np.allclose(band.sum((1,2)),nf,atol=1.e-8,rtol=0.):
         raise FloatingPointError('Band trace failed')
     out,rows,local = _group_rows(q,e,band,nf)
-    keys = np.rint(q*nc).astype(int)%nc
-    index = {tuple(x):i for i,x in enumerate(keys)}
-    transfers = []
-    for k,key in zip(q,keys):
-        target = [index[tuple(y)] for y in (keys+key)%nc]
-        # Advanced indexing places the paired k indices first.
-        z = blocks[:,np.arange(nc),:,target,:].swapaxes(0,1)
-        power,error = _cross_power(z)
-        transfers.append(dict(q1=k[0],q2=k[1],coherence=power/nf,error=error/nf))
-    out.update(nk_one_body_purity=float(sum(row['coherence'] for row in transfers)),
+    power,deleted = _cross_stats(incident/nf)
+    errors = _jack_error(deleted)
+    transfers = [dict(q1=k[0],q2=k[1],coherence=float(value),error=float(error))
+                 for k,value,error in zip(q,power,errors)]
+    nonzero = np.any(keys!=0,axis=1)
+    out.update(nk_one_body_purity=float(power.sum()),
+               nk_one_body_purity_error=float(_jack_error(deleted.sum(1))),
+               nk_nonzero_q_coherence=float(power[nonzero].sum()),
+               nk_nonzero_q_coherence_error=float(_jack_error(deleted[:,nonzero].sum(1))),
                nk_status='finite_size_only')
     return out,dict(fermi_shells=rows,momentum_subspaces=local,momentum_coherence=transfers)
 
