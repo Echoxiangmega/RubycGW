@@ -82,10 +82,12 @@ class FullSpaceTrial:
         if derivative_kernel not in ('auto','dense'):
             raise ValueError('derivative kernel must be auto or dense')
         self.derivative_kernel = derivative_kernel
-        if random_kind not in ('mixed','normal','pair') or not np.isfinite(random_amplitude) or random_amplitude <= 0:
+        if random_kind not in ('mixed','normal','pair','stratified') or not np.isfinite(random_amplitude) or random_amplitude <= 0:
             raise ValueError('Invalid full-space random seed configuration')
         self.random_kind,self.random_amplitude = random_kind,random_amplitude
         self.derivative_fallbacks = 0
+        self.fused_pf = False
+        self.pf_threads = 1
         if amplitude_kernel not in ('cached','full'):
             raise ValueError(amplitude_kernel)
         self.amplitude_kernel = amplitude_kernel
@@ -143,6 +145,13 @@ class FullSpaceTrial:
         return matrix, v, eta
 
     def initialize(self, seed='random', amplitude=.09, jitter=.01, rng_seed=2026):
+        if self.random_kind == 'stratified':
+            if self.ansatz != 'pfaffian':
+                raise ValueError('Stratified starts require the full Pfaffian ansatz')
+            from fullpf_seeds import stratified
+            theta,self.seed_diagnostics = stratified(self, seed, amplitude, jitter, rng_seed,
+                getattr(self,'shell_index',0), getattr(self,'pair_window',.15))
+            return theta
         from periodic72_ansatz import RANDOM_PATTERN
         match = RANDOM_PATTERN.fullmatch(seed)
         if match:
@@ -243,7 +252,13 @@ class FullSpaceTrial:
             eta[:,k] = np.einsum('bij,bij->b',c,da)
         return np.concatenate([z,1j*z,features*base_factor[:,None],eta,1j*eta],axis=1)
 
-    def logderivatives(self, occ, theta):
+    def logderivatives(self, occ, theta, compact=False):
+        def dense():
+            out = self.dense_logderivatives(occ, theta)
+            if not compact:
+                return out
+            j = 2*self.norb
+            return out[:, :self.norb], out[:, j:j+self.nj], out[:, j+self.nj:j+self.nj+self.nb]
         if (type(self) is FullSpaceTrial and self.ansatz=='pfaffian'
                 and self.kernel_backend=='numba' and self.derivative_kernel!='dense'):
             from unrestricted_compiled import kernels
@@ -256,23 +271,28 @@ class FullSpaceTrial:
                 c = np.linalg.inv(a).swapaxes(1,2)
             except np.linalg.LinAlgError:
                 self.derivative_fallbacks += len(occ)
-                return self.dense_logderivatives(occ,theta)
+                return dense()
             # Reordered contractions can amplify roundoff near nodes. Use
             # the same conservative condition threshold as the ratio cache.
             condition = abs(a).sum(axis=2).max(axis=1)*abs(c).sum(axis=1).max(axis=1)
             bad = ~np.all(np.isfinite(c),axis=(1,2)) | (condition>1e10)
             if np.all(bad):
                 self.derivative_fallbacks += len(occ)
-                return self.dense_logderivatives(occ,theta)
+                return dense()
             c[bad] = 0.
             z,features,eta = kernels()[6](c,projected,occ,self.btargets,bweights,prepared.nu,
                 self.bmats,self.jmats,self.jrows,self.jconstants)
+            if compact:
+                if np.any(bad):
+                    self.derivative_fallbacks += int(bad.sum())
+                    return dense()
+                return z, features, eta
             result = np.concatenate([z,1j*z,features,eta,1j*eta],axis=1)
             if np.any(bad):
                 self.derivative_fallbacks += int(bad.sum())
                 result[bad] = self.dense_logderivatives(occ[bad],theta)
             return result
-        return self.dense_logderivatives(occ,theta)
+        return dense()
 
     def dense_logderivatives(self, occ, theta):
         """Independent dense reference, also used for Slater/tied subclasses."""
@@ -325,6 +345,9 @@ class FullSpaceTrial:
     def local_energies(self, occ, theta, V, chunk=64, hop_observer=None, progress=None):
         """Exact cached low-rank hops, including all changed backflow rows."""
         occ = np.asarray(occ,int)
+        if self.fused_pf:
+            from fullpf_kernels import local_energies
+            return local_energies(self, theta, occ, V, chunk, hop_observer, progress)
         prepared = self.prepare(theta)
         out = np.empty(len(occ),complex)
         if progress: progress(0,len(occ),'local energy / hopping ratios')
@@ -479,6 +502,9 @@ class Metropolis:
             raise ValueError('Could not find nonzero initial Markov states')
 
     def draw(self, theta, samples, burn=32, thin=2, progress=None):
+        if getattr(self.trial, 'fused_pf', False):
+            from fullpf_kernels import draw
+            return draw(self, theta, samples, burn, thin, progress)
         chains = len(self.occ)
         frames = (samples+chains-1)//chains
         prepared = self.trial.prepare(theta)
@@ -681,7 +707,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     regularizes the corresponding correlation matrix without a dense metric.
     Every change is reported; the requested CG tolerance is never relaxed.
     """
-    if not np.all(np.isfinite(jac)) or not np.all(np.isfinite(gradient)):
+    finite = jac.finite() if hasattr(jac, 'finite') else np.all(np.isfinite(jac))
+    if not finite or not np.all(np.isfinite(gradient)):
         raise FloatingPointError('Nonfinite SR derivatives/force; checkpoint is preserved')
     if solver not in ('cg','auto','woodbury'):raise ValueError(solver)
     if preconditioner not in ('auto','diagonal','sample-lowrank') or precondition_rank < 1:
@@ -716,8 +743,11 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     def callback(_):
         count[0] += 1
         if progress:progress(count[0],float('inf'),f'SR CG iterations={count[0]}')
-    metric_diagonal = np.einsum('ij,ij->j',jac,jac) if real_design else (
-        np.einsum('ij,ij->j',jac.real,jac.real)+np.einsum('ij,ij->j',jac.imag,jac.imag))
+    if hasattr(jac, 'norms'):
+        metric_diagonal = jac.norms(0)
+    else:
+        metric_diagonal = np.einsum('ij,ij->j',jac,jac) if real_design else (
+            np.einsum('ij,ij->j',jac.real,jac.real)+np.einsum('ij,ij->j',jac.imag,jac.imag))
     if not np.all(np.isfinite(metric_diagonal)):
         raise FloatingPointError('SR metric diagonal overflow; checkpoint is preserved')
     target = tol*(1+1e-3)+1e-12

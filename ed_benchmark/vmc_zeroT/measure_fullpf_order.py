@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Independent pair and n(k) measurements on an existing full-space Pfaffian."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+
+import run_unrestricted_vmc as runner
+from fullpf_order import layout, measure
+from fullpf_stats import energy_diagnostics
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('run',type=Path,help='Run containing config.json and final_params.npz')
+    p.add_argument('--output',type=Path,required=True,help='New directory, never the training directory')
+    p.add_argument('--basis',choices=['ab','extended'],default='ab')
+    for name,value in (('samples',4096),('origins',1),('burn',128),('thin',2),('chains',32),
+                       ('threads',1),('rng-seed',407271)):
+        p.add_argument('--'+name,type=int,default=value)
+    a = p.parse_args()
+    if (a.chains<4 or a.samples<=0 or a.samples%a.chains or a.burn<0 or
+            min(a.thin,a.threads,a.origins)<1):
+        p.error('Require at least four chains, positive whole frames, origins, thin and threads')
+    cfg = json.loads((a.run/'config.json').read_text())
+    if (cfg['ansatz']!='pfaffian' or cfg.get('geometry') not in ('primitive','ring3','fullpf72')
+            or cfg.get('trial_kind') in ('slater72','periodic72')):
+        p.error('Only full-space spinless Pfaffian runs are supported')
+    with np.load(a.run/'final_params.npz',allow_pickle=False) as z:
+        theta = z['theta'].copy()
+    cfg.update(trial_kind='fullpf_only',pf_engine='fused',kernel_backend='numba',
+               amplitude_kernel='cached',pf_threads=a.threads,chains=a.chains,
+               rng_seed=a.rng_seed,eval_samples=a.samples,eval_burn=a.burn,thin=a.thin,
+               sc_origins=a.origins,pair_basis=a.basis,pair_samples=a.samples,
+               source_run=str(a.run.resolve()),run_dir=str(a.output.resolve()),
+               source_theta_sha256=hashlib.sha256(theta.tobytes()).hexdigest())
+    g,nf = runner.geometry(cfg)
+    layout(g,a.basis)
+    trial = runner.make_trial(g,nf,cfg)
+    if theta.shape!=(trial.nparam,) or not np.isfinite(theta).all():
+        p.error('Incompatible or nonfinite parameter vector')
+    a.output.mkdir(parents=True,exist_ok=False)
+    runner.write_json(a.output/'config.json',cfg)
+    sampler = runner.Metropolis(trial,theta,a.rng_seed,a.chains,cfg.get('sweep_size'))
+    occ,rate = sampler.draw(theta,a.samples,a.burn,a.thin)
+    evaluation = runner.mc_evaluation(trial,theta,occ,cfg['V'],cfg['chunk_size'],chains=a.chains)
+    result = measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis)
+    result.update(energy_diagnostics(evaluation.local,a.chains))
+    result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],E=evaluation.energy,
+                  E_error=evaluation.error,E_per_site=evaluation.energy/g.Ns,
+                  final_acceptance=rate,source_theta_sha256=cfg['source_theta_sha256'],
+                  source_sha256=runner.source_hashes(cfg))
+    runner.write_json(a.output/'summary.json',result)
+    print((a.output/'summary.json').read_text())
+
+
+if __name__=='__main__':
+    main()

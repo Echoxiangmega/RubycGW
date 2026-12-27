@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Full real-space number-projected Pfaffian V scan (no supercell translations).
 
-L1 and L2 count 72-site geometric cells; 2x2 gives the historical 288-site torus.
-The 72-site geometry does not constrain the full physical-site pairing matrix.
+In the default geometry L1 and L2 count 72-site cells. 2x2 gives 288 sites.
+Use --geometry primitive --L1 6 --L2 6 for a 216-site physical torus.
+Neither geometry constrains the full physical-site pairing matrix.
 Each branch starts directly as a Pfaffian, then continues its Pf parameters in V.
 """
+import argparse
 import sys
 
 import run_unrestricted_vmc as runner
@@ -21,11 +23,26 @@ PRESETS = ['normal','sd','isd','ps_co_even','ps_co_odd','lc_same',
 def production_parser():
     p = BASE_PARSER()
     p.description = __doc__
+    p.add_argument('--pair-basis', choices=['ab','extended','off'], default='ab',
+                   help='All-Q number-conserving bond-pair diagnostic and n(k)')
+    p.add_argument('--sc-origins', type=int, default=1, help='Uniform origins per sample, all displacements')
+    p.add_argument('--legacy-pairs', action=argparse.BooleanOptionalAction, default=True,
+                   help='Also measure historical far s/d/f projections')
+    p.add_argument('--compact-sr', action=argparse.BooleanOptionalAction, default=True,
+                   help='Store each holomorphic derivative once in MC SR')
+    p.add_argument('--pf-engine', choices=['legacy', 'fused'], default='fused',
+                   help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
+    p.add_argument('--pf-threads', type=int, default=1,
+                   help='Number of independent chain and energy workers')
     p.add_argument('--random-seeds',type=int,default=20,
                    help='Additional numbered random initial Pfaffian states')
-    p.add_argument('--random-kind',choices=['mixed','normal','pair'],default='mixed')
+    p.add_argument('--random-kind',choices=['stratified','mixed','normal','pair'],default='stratified')
+    p.add_argument('--shell-index', type=int, default=0, help='Shared open-shell tie breaking, stratified mode')
+    p.add_argument('--pair-window', type=float, default=.15, help='Smooth two-leg filter width in energy units, 0 disables')
     p.add_argument('--random-amplitude',type=float,default=.5)
     p.add_argument('--seed-index',type=int,help='Zero-based index in --list-seeds')
+    p.add_argument('--audit-seeds', type=str, metavar='JSON',
+                   help='Inspect all starting shells and random families without running MC')
     p.add_argument('--list-seeds',action='store_true',help='Print branch indices and exit')
     p.add_argument('--lr-decay-parts',type=int,default=5)
     p.add_argument('--lr-decay-factor',type=float,default=.8409)
@@ -41,9 +58,9 @@ def production_parser():
         elif action.dest=='ansatz':
             action.choices=['pfaffian']
         elif action.dest=='geometry':
-            action.choices=['fullpf72']
+            action.choices=['fullpf72','primitive','ring3']
         elif action.dest in ('L1','L2'):
-            action.help='Number of 72-site geometric cells; Ns=72*L1*L2'
+            action.help='Number of geometry units (fullpf72=72, primitive=6, ring3=18 sites)'
     return p
 
 
@@ -55,6 +72,28 @@ def resolve_fullpf_arguments(argv=None):
 
 
 def main():
+    if any(x.split('=',1)[0]=='--audit-seeds' for x in sys.argv):
+        from pathlib import Path
+        from periodic72_ansatz import branch_rng_seed
+        from filling_diagnostics import noninteracting_filling_diagnostics
+        a = production_parser().parse_args()
+        if a.random_kind != 'stratified':
+            raise ValueError('--audit-seeds uses the stratified initializer')
+        out = Path(a.audit_seeds)
+        if out.exists():
+            raise FileExistsError(out)
+        out.parent.mkdir(parents=True,exist_ok=True)
+        g,nf = runner.geometry(vars(a))
+        t = runner.make_trial(g,nf,vars(a))
+        rows = []
+        for i,name in enumerate(seed_candidates(a.seeds,a.random_seeds)):
+            rng = branch_rng_seed(a.rng_seed,name)
+            t.initialize(name,a.seed_amplitude,a.jitter,rng)
+            d = t.seed_diagnostics
+            rows.append(dict(index=i,rng_seed=rng,**d))
+            print(i,name,d['family'],d['determinant_total_k'],d['matched_shell'])
+        runner.write_json(out,dict(filling=noninteracting_filling_diagnostics(g,nf),seeds=rows))
+        return
     if '--list-seeds' in sys.argv:
         a=production_parser().parse_args()
         for i,name in enumerate(seed_candidates(a.seeds,a.random_seeds)):

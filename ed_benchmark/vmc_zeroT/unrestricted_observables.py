@@ -237,7 +237,8 @@ class OrderAccumulator:
 
 
 def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
-                   pair_origins=4,rng_seed=2026,accumulated=None,progress=None):
+                   pair_origins=4,rng_seed=2026,accumulated=None,progress=None,
+                   pair_basis='off',sc_origins=1,legacy_pairs=True):
     from run_unrestricted_vmc import write_csv, write_json
     from order_diagnostics import _peak
     g,nf = trial.g,trial.nf
@@ -388,7 +389,14 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
             chosen = np.linspace(0,frames-1,count//chains,dtype=int)
             ids = (chosen[:,None]*chains+np.arange(chains)).ravel()
             pair_chains = chains
-        pair_rows,matrices,channel_samples = [],[],[]
+        if pair_basis != 'off':
+            from fullpf_order import measure
+            keep = len(ids)//chains*chains
+            summary.update(measure(trial,theta,ev.occ[ids[:keep]],out,chains,sc_origins,
+                                   rng_seed+1,pair_basis,progress))
+        pair_rows = []
+    if pair_samples and legacy_pairs:
+        matrices,channel_samples = [],[]
         origins = np.linspace(0,g.num_cells-1,min(pair_origins,g.num_cells),dtype=int)
         shifts = np.array([g.B@np.array([i,j]) for i in range(-2,3) for j in range(-2,3)])
         centers = g.positions.reshape(-1,6,2)[:,:3].mean(axis=1)

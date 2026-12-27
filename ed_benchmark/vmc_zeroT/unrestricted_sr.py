@@ -16,9 +16,10 @@ def diagonal_scaled_direction(design,gradient,shift,tol=1e-6,maxiter=100,
     """
     if np.iscomplexobj(design) or not 0 < diagonal_floor <= 1:
         raise ValueError('Diagonal SR requires a real design and floor in (0,1]')
-    if not np.all(np.isfinite(design)) or not np.all(np.isfinite(gradient)):
+    finite = design.finite() if hasattr(design, 'finite') else np.all(np.isfinite(design))
+    if not finite or not np.all(np.isfinite(gradient)):
         raise FloatingPointError('Nonfinite SR derivatives/force')
-    diagonal = np.einsum('ij,ij->j',design,design)
+    diagonal = design.norms(0) if hasattr(design, 'norms') else np.einsum('ij,ij->j',design,design)
     metric_scale = max(float(diagonal.max()),np.finfo(float).tiny)
     damping = np.maximum(diagonal,max(metric_scale*diagonal_floor,np.finfo(float).tiny))
     root = np.sqrt(damping)
@@ -66,11 +67,15 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     if mismatch > max(1e-12,tol*.01):
         raise ValueError('Sample force does not reproduce the full SR gradient')
     start = time.perf_counter()
-    norms = np.einsum('ij,ij->j',design,design)
+    norms = design.norms(0) if hasattr(design, 'norms') else np.einsum('ij,ij->j',design,design)
     k = min(rank,design.shape[1],design.shape[0])
     columns = np.argsort(norms,kind='stable')[-k:]
-    selected = design[:,columns].copy()
-    row_diagonal = np.einsum('ij,ij->i',design,design)
+    if hasattr(design, 'columns'):
+        selected = design.columns(columns)
+        row_diagonal = design.norms(1)
+    else:
+        selected = design[:,columns].copy()
+        row_diagonal = np.einsum('ij,ij->i',design,design)
     row_diagonal -= np.einsum('ij,ij->i',selected,selected)
     inverse_root = 1/np.sqrt(np.maximum(row_diagonal,0.)+shift)
     selected *= inverse_root[:,None]
@@ -143,19 +148,24 @@ def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force
         raise ValueError('Woodbury SR requires a real design and positive shift')
     if progress:progress(0,1,f'Woodbury Gram {design.shape[0]} x {design.shape[0]}')
     start = time.perf_counter()
-    gram = design@design.T
-    gram.flat[::len(gram)+1] += shift
-    factor = cho_factor(gram,lower=True,overwrite_a=True,check_finite=False)
+    if hasattr(design, 'dual_solver'):
+        solve = design.dual_solver(shift)
+    else:
+        gram = design@design.T
+        gram.flat[::len(gram)+1] += shift
+        factor = cho_factor(gram,lower=True,overwrite_a=True,check_finite=False)
+        def solve(v):
+            return cho_solve(factor,v,check_finite=False)
     gram_seconds = time.perf_counter()-start
     def apply(rhs):
-        dual = cho_solve(factor,design@rhs,check_finite=False)
+        dual = solve(design@rhs)
         return (rhs-design.T@dual)/shift
     scale = max(1e-30,float(np.linalg.norm(gradient)))
     compatible_force = (sample_force is not None and len(sample_force)==len(design)
         and np.linalg.norm(design.T@sample_force-gradient)<=max(1e-12,tol*.01)*scale)
     # For an explicitly centered force, minSR avoids subtracting two large
     # parameter vectors. Arbitrary RHS/null components still use general Woodbury.
-    direction = (design.T@cho_solve(factor,sample_force,check_finite=False)
+    direction = (design.T@solve(sample_force)
                  if compatible_force else apply(gradient))
     residual = float('inf')
     for iteration in range(4):
@@ -163,7 +173,7 @@ def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force
         residual = float(np.linalg.norm(remainder)/scale)
         if np.isfinite(residual) and residual<=tol*(1+1e-3)+1e-12:
             if progress:progress(1,1,f'Woodbury residual={residual:.3g}, refinements={iteration}')
-            return direction,dict(sr_solver_used='woodbury',sr_woodbury_rows=len(gram),
+            return direction,dict(sr_solver_used='woodbury',sr_woodbury_rows=len(design),
                 sr_woodbury_sample_force=bool(compatible_force),
                 sr_woodbury_gram_seconds=gram_seconds,sr_woodbury_refinements=iteration,
                 cg_iterations=0,cg_info=0,cg_solver_info=0,cg_first_info=0,cg_retried=False,

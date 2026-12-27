@@ -9,7 +9,8 @@
 
 set -euo pipefail
 # Run from repository root after mkdir -p logs. L1=L2=2 => Ns=288.
-# Default 12 preset + 20 random branches: array 0-31.
+# Default 12 preset + 20 stratified branches: array 0-31.
+# GEOMETRY=primitive L1=6 L2=6 FILLING=11/36 selects 216 sites, 66 particles.
 REPO="${REPO:-$PWD}"
 cd "$REPO"
 if [[ -n "${CONDA_BASE:-}" ]]; then
@@ -17,6 +18,13 @@ if [[ -n "${CONDA_BASE:-}" ]]; then
   conda activate "${CONDA_ENV:-rubycgw}"
 fi
 L1="${L1:-2}"; L2="${L2:-2}"
+GEOMETRY="${GEOMETRY:-fullpf72}"
+case "$GEOMETRY" in
+  fullpf72) UNIT=72 ;;
+  primitive) UNIT=6 ;;
+  ring3) UNIT=18 ;;
+  *) echo "Invalid GEOMETRY=$GEOMETRY" >&2; exit 2 ;;
+esac
 RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
 PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus pf_dxy pf_dx2y2}"
 read -r -a PRESET_LIST <<< "$PRESET_SEEDS"
@@ -31,9 +39,13 @@ if [[ -n "${NF:-}" ]]; then FILLING_ARGS=(--nf "$NF");
 else FILLING_ARGS=(--filling "${FILLING:-1/4}"); fi
 DIRECTION="${DIRECTION:-down}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
-OUT_ROOT="${OUT_ROOT:-$REPO/results/fullpf72_${L1}x${L2}}"
+# Keep fresh launches separate from the legacy mixed/random scans.
+FILL_TAG="${NF:-${FILLING:-1/4}}"
+OUT_ROOT="${OUT_ROOT:-$REPO/results/pf_${GEOMETRY}_${L1}x${L2}_n${FILL_TAG//\//-}_shell${SHELL_INDEX:-0}}"
 OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
-export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-3}"
+# Small inversions in the sampler are sensitive to nested BLAS threads.
+# Allocate the CPU budget across chains and tune BLAS separately for SR.
+export OPENBLAS_NUM_THREADS="${BLAS_THREADS:-1}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
 export MKL_NUM_THREADS="$OPENBLAS_NUM_THREADS"
 if [[ -n "${V_VALUES:-}${V:-}" ]]; then
@@ -46,11 +58,14 @@ else
   V_ARGS=(--V-min "${V_MIN:-1.5}" --V-max "${V_MAX:-3.5}" --V-step "${V_STEP:-0.2}")
 fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
-  --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
+  --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
+  --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
+  --pair-basis "${PAIR_BASIS:-ab}" --sc-origins "${SC_ORIGINS:-1}"
+  --pair-window "${PAIR_WINDOW:-0.15}" --shell-index "${SHELL_INDEX:-0}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
   "${V_ARGS[@]}" --direction "$DIRECTION" --scan-mode "$SCAN_MODE"
   --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS"
-  --random-kind "${RANDOM_KIND:-mixed}" --random-amplitude "${RANDOM_AMPLITUDE:-0.5}"
+  --random-kind "${RANDOM_KIND:-stratified}" --random-amplitude "${RANDOM_AMPLITUDE:-0.5}"
   --seed-index "$INDEX"
   --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
   --optimizer "${OPTIMIZER:-sr}" --backflow "${BACKFLOW:-bond}"
@@ -91,8 +106,10 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --cont-shift "${CONT_SHIFT:-0.10}" --cont-shift-mid "${CONT_SHIFT_MID:-0.05}"
   --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
   --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
+if [[ "${COMPACT_SR:-1}" == 0 ]]; then CMD+=(--no-compact-sr); fi
+if [[ "${LEGACY_PAIRS:-1}" == 0 ]]; then CMD+=(--no-legacy-pairs); fi
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != 0 ]]; then CMD+=(--resume); fi
 if [[ "${SWEEP_SIZE:-auto}" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
-echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((72*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
+echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((UNIT*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
 if [[ -n "${SLURM_JOB_ID:-}" ]]; then srun "${CMD[@]}"; else "${CMD[@]}"; fi

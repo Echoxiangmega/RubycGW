@@ -233,6 +233,9 @@ def make_trial(g, nf, a):
         from supercell_ansatz import ring3_periodic_star_formfactor
         scale = 2 if a.get('geometry') in ('periodic72','fullpf72') else 1
         star = ring3_periodic_star_formfactor(g,scale*a['L1'],scale*a['L2'])
+    if a.get('trial_kind') == 'fullpf_only' and a.get('geometry') == 'primitive':
+        from fullpf_seeds import periodic_star
+        star = periodic_star(g)
     if a.get('trial_kind')=='slater72':
         from slater72_pretrain import Slater72Trial
         return Slater72Trial(g,nf,a['slater_L1'],a['slater_L2'],a['slater_occupations'],
@@ -245,10 +248,22 @@ def make_trial(g, nf, a):
         return Periodic72Trial(g,nf,a['L1'],a['L2'],a['backflow']=='bond',a['jastrow_shells'],
             star=star,amplitude_kernel=a.get('amplitude_kernel','cached'),random_kind=a.get('random_kind','mixed'),
             random_amplitude=a.get('random_amplitude',.5),kernel_backend=a.get('kernel_backend','auto'))
-    return FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
+    trial = FullSpaceTrial(g,nf,a['ansatz'],a['backflow']=='bond',a['jastrow_shells'],star=star,
                           amplitude_kernel=a.get('amplitude_kernel','cached'),kernel_backend=a.get('kernel_backend','auto'),
                           derivative_kernel=a.get('derivative_kernel','auto'),
                           random_kind=a.get('random_kind','mixed'),random_amplitude=a.get('random_amplitude',.5))
+
+    if a.get('trial_kind') == 'fullpf_only':
+        trial.shell_index = a.get('shell_index', 0)
+        trial.pair_window = a.get('pair_window', .15)
+        if trial.shell_index < 0 or not np.isfinite(trial.pair_window) or trial.pair_window < 0:
+            raise ValueError('Require nonnegative shell-index and finite nonnegative pair-window')
+        trial.fused_pf = (a.get('pf_engine', 'legacy') == 'fused' and
+                          trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached')
+        trial.pf_threads = a.get('pf_threads', 1)
+        if trial.pf_threads < 1:
+            raise ValueError('--pf-threads must be positive')
+    return trial
 
 
 def source_hashes(a):
@@ -261,8 +276,9 @@ def source_hashes(a):
         names.extend(['unrestricted_observables.py','unrestricted_pair_updates.py','pseudospin_co_observables.py'])
     if a.get('geometry') in ('ring3','fullpf72'):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
-        if a.get('trial_kind')=='fullpf_only':
-            names.extend(['run_fullpf_only_vscan.py','periodic72_decay_schedule.py'])
+    if a.get('trial_kind')=='fullpf_only':
+        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
+                      'fullpf_order.py','fullpf_measure_kernels.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
     return {name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest() for name in names}
@@ -378,11 +394,13 @@ def worker(a):
                 print(f'[stage] {phase["stage"]}: samples={phase["train_samples"]}, '
                       f'lr={phase["learning_rate"]:g}, shift={phase["sr_shift"]:g}',flush=True)
             t0 = time.perf_counter()
+            sampling_seconds = 0.
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
             else:
                 occ,acceptance = sampler.draw(theta,phase['train_samples'],a['burn'],a['thin'],
                     progress=progress('sampling '+label))
+                sampling_seconds = time.perf_counter()-t0
                 ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
                     progress=progress('energy '+label))
             eval_seconds = time.perf_counter()-t0
@@ -395,9 +413,16 @@ def worker(a):
             if ev.energy < best_score:
                 best_score,best_theta = ev.energy,theta.copy()
             t0 = time.perf_counter()
-            grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
-                store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
-                progress=progress('gradient '+label),real_jacobian=a['optimizer']=='sr')
+            compact_sr = (a.get('trial_kind') == 'fullpf_only' and a.get('compact_sr', False)
+                          and exact is None and a['optimizer'] == 'sr')
+            if compact_sr:
+                from fullpf_sr import compact_gradient
+                grad,jac,alloc = compact_gradient(trial,theta,fit_ev,a['chunk_size'],
+                    a['max_jacobian_mib'],progress('gradient '+label))
+            else:
+                grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
+                    store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
+                    progress=progress('gradient '+label),real_jacobian=a['optimizer']=='sr')
             gradient_seconds = time.perf_counter()-t0
             t0 = time.perf_counter()
             info = {}
@@ -517,6 +542,7 @@ def worker(a):
                 fit_samples=len(fit_ev.occ),validation_samples=0 if validation_ev is None else len(validation_ev.occ),
                 line_search_trials=trials,step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
                 acceptance=acceptance,sampling_local_seconds=eval_seconds,gradient_seconds=gradient_seconds,
+                compact_sr=compact_sr,sampling_seconds=sampling_seconds,local_energy_seconds=eval_seconds-sampling_seconds,
                 direction_seconds=solve_seconds,line_search_seconds=line_seconds,
                 step_seconds=time.perf_counter()-start,elapsed_seconds=elapsed_before+time.perf_counter()-opt_start,
                 rss_bytes=rss_bytes(),**alloc,**info)
@@ -564,8 +590,10 @@ def worker(a):
         else:
             print(f'[final] independent sampling: {a["eval_samples"]} states',flush=True)
             final_sampler = Metropolis(trial,theta,a['rng_seed']+99173,a['chains'],a.get('sweep_size'))
+            final_sampling_start = time.perf_counter()
             occ,final_acceptance = final_sampler.draw(theta,a['eval_samples'],a['eval_burn'],a['thin'],
                 progress=progress('final sampling'))
+            final_sampling_seconds = time.perf_counter()-final_sampling_start
             if a.get('measure_orders',False):
                 from unrestricted_observables import OrderAccumulator
                 orders_accumulator = OrderAccumulator(trial,np.full(len(occ),1/len(occ)))
@@ -584,9 +612,14 @@ def worker(a):
             order_summary = measure_orders(trial,theta,final,out,chunk=a['chunk_size'],
                 chains=a['chains'],pair_samples=a['pair_samples'],pair_origins=a['pair_origins'],
                 rng_seed=a['rng_seed']+200003,accumulated=orders_accumulator,
-                progress=progress('final correlations'))
+                progress=progress('final correlations'), pair_basis=a.get('pair_basis','off'),
+                sc_origins=a.get('sc_origins',1), legacy_pairs=a.get('legacy_pairs',True))
     summary = dict(ansatz=a['ansatz'],optimizer=a['optimizer'],seed=a['seed'],V=a['V'],
         rng_seed=a['rng_seed'],
+        pf_engine='fused' if getattr(trial,'fused_pf',False) else 'legacy',
+        pf_threads=getattr(trial,'pf_threads',1),
+        sampling_seconds=sum(r.get('sampling_seconds',0.) for r in history),
+        local_energy_seconds=sum(r.get('local_energy_seconds',0.) for r in history),
         kernel_backend=trial.kernel_backend,kernel_backend_requested=a.get('kernel_backend','auto'),
         derivative_kernel=a.get('derivative_kernel','auto'),
         derivative_fallbacks=trial.derivative_fallbacks,
@@ -670,7 +703,17 @@ def worker(a):
         summary.update(spatial_constraints='72-site Bloch Slater; fixed occupations per k during pretraining',
             variational_cell_sites=72,slater_occupations=a['slater_occupations'],
             slater_total_k_indices=a.get('slater_total_k_indices'))
+    if a.get('trial_kind') == 'fullpf_only' and final.psi is None:
+        from fullpf_stats import energy_diagnostics
+        summary.update(energy_diagnostics(final.local, a['chains']))
+        summary.update(final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
+                       final_sampler=final_sampler.last_kernel_stats)
     summary.update(order_summary)
+    if 'sc_m2_cv' in order_summary:
+        print(f'[pair] Q=({summary["sc_q1"]:.5g},{summary["sc_q2"]:.5g}) '
+              f'held-out lambda/Ncell={summary["sc_m2_cv"]:.6g} +/- {summary["sc_m2_cv_error"]:.3g}, '
+              f'far={summary["sc_far_cv"]} +/- {summary["sc_far_cv_error"]}, '
+              'finite size only', flush=True)
     write_json(out/'summary.json',summary)
 
 
@@ -799,6 +842,10 @@ def resolve_arguments(argv=None):
         if not settings_path.exists():
             raise FileNotFoundError(f'Cannot resume: {settings_path} does not exist')
         saved = json.loads(settings_path.read_text())
+        if saved.get('trial_kind') == 'fullpf_only':
+            saved.setdefault('pf_engine', 'legacy')
+            saved.setdefault('compact_sr', False)
+            saved.setdefault('pair_basis','off')
         # Runs created before directional scans were independent at every V.
         saved.setdefault('scan_mode','independent')
         saved.setdefault('direction','up')
@@ -828,7 +875,7 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
-    mutable.add('kernel_backend')
+    mutable.update({'kernel_backend','pf_threads'})
     mutable.add('derivative_kernel')
     mutable.update({'sr_regularization','sr_diagonal_floor'})
     mutable.add('log_level')
@@ -946,6 +993,11 @@ def main(result_name='comparison'):
             and np.isfinite(a['validation_fraction']) and 0<=a['validation_fraction']<1
             and np.isfinite(a['validation_sigma']) and a['validation_sigma']>=0):
         raise ValueError('Require radius>=0, 0<=validation-fraction<1, validation-sigma>=0, all finite')
+    if a.get('pair_basis','off') != 'off' and a['pair_samples']:
+        if a['chains'] < 4 or a['pair_samples'] < a['chains'] or a.get('sc_origins',1) < 1:
+            raise ValueError('All-Q pairs require chains>=4, pair-samples>=chains and sc-origins>=1')
+        from fullpf_order import layout
+        layout(g, a['pair_basis'])
     if a['pair_samples'] < 0 or a['pair_origins'] < 1:
         raise ValueError('Require pair-samples >= 0 and pair-origins >= 1')
     if (a['schedule']=='constant' and a['samples'] % a['chains']) or a['eval_samples'] % a['chains']:
@@ -989,7 +1041,7 @@ def main(result_name='comparison'):
     print(f'[geometry] {a["geometry"]} {a["L1"]}x{a["L2"]}, primitive cells={g.num_cells}, Ns={g.Ns}, Nf={nf}; '
           f'{spatial}, optimizer={a["optimizer"]}, BFGS depth={a["bfgs_depth"]}',flush=True)
     print(f'[scan] {a["scan_mode"]}, direction={a["direction"]}, V={a["V_values"]}',flush=True)
-    if a['geometry']=='periodic72':
+    if a['geometry']=='periodic72' or a.get('trial_kind') == 'fullpf_only':
         from filling_diagnostics import noninteracting_filling_diagnostics
         filling = noninteracting_filling_diagnostics(g,nf)
         write_json(out/'filling_diagnostics.json',filling)
