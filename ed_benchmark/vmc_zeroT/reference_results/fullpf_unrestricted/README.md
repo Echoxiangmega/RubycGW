@@ -1,6 +1,8 @@
 # 无超胞约束 Pfaffian VMC 的运行记录
 
-入口、物理约定和作业数组见 [使用说明](../../README_FULLPF_zh.md)。以下记录用于代码验证和估算资源。哈密顿量采用 t=1，t1=−0.5，t2=0.5，三角形内 V=4，除壳层审计外填充为 11/36。均为固定粒子数的无自旋 PBC。测试机为共享 AMD EPYC 9V45，NumPy 2.3.5、SciPy 1.17.0、Numba 0.68.1。墙钟时间受其他负载和编译缓存影响。
+入口、物理约定和作业数组见 [使用说明](../../README_FULLPF_zh.md)。以下记录用于代码验证和估算资源。哈密顿量采用 t=1，t1=−0.5，t2=0.5，三角形内 V=4，空穴掺杂为 11/36，电子掺杂为 13/36。各节另有注明。均为固定粒子数的无自旋 PBC。测试机为共享 AMD EPYC 9V45，NumPy 2.3.5、SciPy 1.17.0、Numba 0.68.1。墙钟时间受其他负载和编译缓存影响。
+
+[电子掺杂长训练与配对图](#电子掺杂的-96-步与-160-步对照) · [空穴掺杂短训练图](hole_mixed_q.png) · [训练命令](#如何复现电子掺杂对照)
 
 ## 1024 个样本的对照
 
@@ -137,7 +139,7 @@ OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 \
     tests/test_slater72_fullpf_workflow.py tests/test_periodic72*py
 ```
 
-本次分两次通过了 225 项工作流与数值测试，以及单独新增的固定模式测试。另外实际核对了 `--initial` 重测的参数哈希、两点 V 延续和续算、在指定样本阈值切换求解路径。
+本次完整执行以上命令，298 项测试通过，另有一条来自 anyio 插件的 pytest 兼容性警告。另外实际核对了 `--initial` 重测的参数哈希、两点 V 延续和续算、在指定样本阈值切换求解路径。
 
 ## 1024 样本的独立复测
 
@@ -195,3 +197,83 @@ python "$D/benchmark_fullpf_refine.py" "$RUN" --samples 2048 --storage compact \
 | 288 | 0.406 ± 0.027 | 0.00846 ± 0.00056 | 0.00061 ± 0.00119 | 0.00037 ± 0.00119 |
 
 这个固定模式的 λ 没有随原胞数成比例增长。远距关联均在两倍标准误内与零相容。探索性标度脚本给出 `inconclusive`。负的外推截距不符合配对矩阵的正性，不应据此宣称负序参量或排除其他通道。这是短训练的程序验证，物理结论仍需更充分优化和不同分支的比较。
+
+## 电子掺杂的 96 步与 160 步对照
+
+在 13/36、V=4、t=1、t1=−0.5、t2=0.5 下，使用同一裸费米壳填法（总动量 Γ，索引 0）和同一 LC opposite 背景。仅改变叠加的配对源。训练没有固定配对源、质心动量或电流。简写 K、Γ、LC 表示起点 `pair_e_k`、`pair_e_gamma`、`lc_opposite`。LC 起点同样可以在训练中产生配对。
+
+![216 格点三种起点的能量、固定模式配对关联和尺寸对照](electron_matched.png)
+
+[作图数据、误差与末态校验值](electron_matched.json) 含 15 次独立测量。每次用 4096 个样本、32 条链、burn=96、thin=2，每个样本一个随机原点。图中按链均值计算标准误，未计入训练和选择模式的不确定性。24 步短训练和 96 步训练从相同初始参数出发，采用不同的学习率和样本日程。160 步从 96 步继续。没有补造 Γ 起点的 24 步数据。
+
+图 B、C 分别使用[初态 K 模式](initial_K_reference.json)和[初态 Γ 模式](initial_Gamma_reference.json)。模式的复系数来自另外一批初态测量，同一面板内不随时间、分支或尺寸变化。上文 24 步表格冻结的是短训练末态选出的向量，两处远距数值会有差别。上表使用能量分块误差，图中统一用独立链误差。
+
+| 216 格点 | K 起点的每格点能量 | Γ 起点的每格点能量 | LC 起点的每格点能量 |
+|---|---:|---:|---:|
+| 初态 | −0.12399 ± 0.00076 | −0.12525 ± 0.00091 | −0.14115 ± 0.00098 |
+| 24 步 | −0.15890 ± 0.00061 | 未运行 | −0.16751 ± 0.00089 |
+| 96 步 | −0.24790 ± 0.00050 | −0.24939 ± 0.00050 | −0.23994 ± 0.00058 |
+| 160 步 | −0.27220 ± 0.00049 | −0.27251 ± 0.00056 | −0.26563 ± 0.00060 |
+
+24 步时 LC 起点占优。96 步和 160 步时两种配对起点的能量都更低。160 步时 Γ 减 K 的每格点能量差约 −0.00031 ± 0.00074。每条分支仅训练了一次，且优化还在降低能量。不能据此决定基态配对动量。
+
+### 更换测量随机数与原点数
+
+[216 格点独立重测](electron_216_repeat.json) 使用各自相同的 160 步末态参数，各 8192 个新样本、32 条链、burn=128、thin=2、每个样本四个原点。下表两个远距投影沿用图 B、C 的同一模式，括号内为扣除正常传播贡献的结果。列出的是关联函数，无需再对它取模平方。
+
+| 起点 | 每格点能量 | 固定 K 的远距关联 | 固定 Γ 的远距关联 |
+|---|---:|---:|---:|
+| K | −0.27230 ± 0.00026 | 0.00294 ± 0.00026（0.00251 ± 0.00026） | 0.00077 ± 0.00032（0.00011 ± 0.00031） |
+| Γ | −0.27314 ± 0.00037 | 0.00028 ± 0.00028（−0.00022 ± 0.00027） | 0.00328 ± 0.00029（0.00270 ± 0.00029） |
+| LC | −0.26504 ± 0.00033 | 0.00034 ± 0.00029（−0.00047 ± 0.00029） | 0.00156 ± 0.00032（0.00064 ± 0.00033） |
+
+在这批重复测量里，Γ 减 K 的每格点能量差为 −0.00085 ± 0.00045。两种起点在各自注入的模式上都有非零远距信号，但初始关联更大，优化时信号在衰减。LC 起点的 Γ 投影在扣除正常项后明显减弱。训练随附的 4096 样本评估还给出 K、Γ、LC 三个起点的 `S_LC_opposite_intertriangle` 分别为 0.10083、0.10162、0.09309，均比 96 步时大。能量降低时电流和配对可同时改变，分支能差不能直接作为超导凝聚能。
+
+### 固定模式的选择与尺寸效应
+
+- 对同一个 K 动量，在三个尺寸的 96 步 K 起点末态上先用前半链分别学习[完整矩阵的模式](K_full_reference.json)和[只取不重叠远壳的模式](K_far_reference.json)，尺寸等权。再把两组系数冻结，使用 [160 步的独立测量](electron_frozen_K_160.json) 比较。288 格点在两种投影下的远距关联分别为 0.00095 ± 0.00051 和 0.00495 ± 0.00092。完整矩阵的主模式可含较大的短程贡献。这两个选择用来检查对模式的敏感性。
+- 保留 Γ、K、K′ 之间的非对角块时，以 [216 格点 96 步的混合模式](electron_mode_216.npz) 为统一参考。[96 步](electron_mixed_96.json)和 [160 步](electron_mixed_160.json) 的标度筛查都给出 `inconclusive`。160 步在 72、216、288 格点的 λ/Nc 依次为 0.05767、0.01796、0.01318，同一模式下三个远距投影都在两倍标准误内与零相容。
+- 再用[全部允许动量的实空间矩阵](electron_all_q_160.json)，每个尺寸分别选择最优方向。AB 的矩阵维数为 324、972、1296。在每个尺寸 4096 样本、每样本一个原点的条件下，前半链最大本征值依次为 1.64、6.19、31.48。后半链在对应方向的投影仅为 0.413 ± 0.031、0.403 ± 0.041、0.251 ± 0.039。增加到 8192 样本、四原点后，216 格点 K 起点的发现值变为 1.83，验证值为 0.460 ± 0.015。矩阵越大越要防止在高噪声中选出虚高本征值。三个方向不同，不能把这三个验证值当成同一方向的标度。
+
+即使优化步数相同，各尺寸的优化程度也不同。72、216、288 格点 K 起点在 96 到 160 步间的每格点能量分别下降约 0.0010、0.0243、0.0268。160 步的末态局域能方差除以格点数分别为 0.035、0.110、0.172。在进一步提高样本数与训练步数、比较多种壳层和独立优化之前，不能从大格点较强的配对遗留信号外推热力学极限。
+
+### 如何复现电子掺杂对照
+
+从仓库根目录执行。这里给出数组命令，本页的运行用本机 CPU。96 步后先归档训练目录，再对原目录设 `ANCHOR_ITER=160 RESUME=1` 并重新提交同一数组，保留参数、链、随机数和更新历史。72 和 288 格点各只做 K 起点，分别用 `GEOMETRY=fullpf72` 的 1×1 和 2×2，任务编号 0。288 格点本次从 115 步检查点起改为 `PACKED_SR=1 PACKED_LAYOUT=inverse PACKED_SR_MIN_SAMPLES=2048`。其余使用紧凑导数。不同尺寸训练时的代码修订号有差别，记录中附了源文件摘要。修正费米壳日志后，重新生成的五组初态与归档参数逐字节相同。
+
+```bash
+D=ed_benchmark/vmc_zeroT
+mkdir -p logs
+export GEOMETRY=primitive L1=6 L2=6 FILLING=13/36 V_VALUES=4 T1=-0.5 T2=0.5
+export PRESET_SEEDS="pair_e_k lc_opposite pair_e_gamma" RANDOM_SEEDS=0
+export PAIR_BACKGROUND=lc_opposite SHELL_SECTOR=gamma SHELL_INDEX=0 RNG_SEED=2026
+export ANCHOR_ITER=96 ANCHOR_SWITCH1=32 ANCHOR_SWITCH2=64 ANCHOR_SWITCH3=88 LR_DECAY_PARTS=4
+export TRAIN_SAMPLES_EARLY=512 TRAIN_SAMPLES_LATE=768 TRAIN_SAMPLES_TRANSITION=1024 TRAIN_SAMPLES_REFINE=2048
+export EVAL_SAMPLES=4096 CHAINS=32 BURN=16 EVAL_BURN=96 THIN=2 PAIR_SAMPLES=2048 SC_ORIGINS=1 LEGACY_PAIRS=0
+export PF_THREADS=3 BLAS_THREADS=1 SR_BLAS_THREADS=3 SR_DUAL_MAX_ROWS=2048 GLOBAL_PROBABILITY=.05
+sbatch --array=0-2 "$D/slurm_fullpf_only_cpu.sh"
+```
+
+训练中使用同一基础随机数 2026。新的独立实验可额外更换 `MC_SEED`，保持初始化不变。下例假设 `RUN_K`、`RUN_LC`、`RUN_G` 是训练完成后的三个 `sr` 目录。小矩阵 BLAS 限制为单线程。
+
+```bash
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+R="$D/reference_results/fullpf_unrestricted"
+for key in K LC G; do
+    case "$key" in
+        K) run="$RUN_K" ; seed=923001 ;;
+        LC) run="$RUN_LC" ; seed=923002 ;;
+        G) run="$RUN_G" ; seed=923003 ;;
+    esac
+    python "$D/measure_fullpf_order.py" "$run" --samples 8192 --chains 32 --burn 128 \
+        --thin 2 --threads 3 --origins 4 --mixed-q all --rng-seed "$seed" --output "results/verify_$key"
+done
+for name in initial_K initial_Gamma K_full K_far; do
+    python "$D/project_fullpf_mode.py" "$R/${name}_reference.json" \
+        results/verify_K results/verify_LC results/verify_G --independent \
+        --output "results/project_$name.json"
+done
+python "$R/plot_electron.py" results/electron_matched.pdf
+```
+
+两份初态参考分别在 216 格点的 K 和 Γ 起点用 `measure_fullpf_order.py --initial` 测得，各用 4096 个样本、32 条链、burn=96、thin=2 和两个原点，随机数种子为 871201 和 871202。再用 `analyze_fullpf_order.py --fixed-q 1/3 1/3` 或 `--fixed-q 0 0` 提取前半链选出的系数。使用本页保存的参考时无须重复这一步。相同填充和相互作用下的新测量可以直接投影到这些模式。
