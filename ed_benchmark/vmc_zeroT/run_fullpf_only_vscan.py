@@ -89,7 +89,67 @@ def resolve_fullpf_arguments(argv=None):
     return BASE_RESOLVE(argv)
 
 
+def shell_grid(argv):
+    """Enumerate a Cartesian product of occupations and matched phase starts.
+
+    A private generator per sector keeps the shell plan independent of the
+    training RNG, the requested sector order and the number of phase starts.
+    An individual array task needs neither the full TSV nor an orbital matrix
+    for every possible initial state.
+    """
+    import random
+    from fullpf_seeds import spectrum,shell_occupations
+    p = production_parser()
+    p.add_argument('--list-shell-grid',action='store_true')
+    p.add_argument('--grid-sectors',nargs='+',choices=('gamma','k','kprime','any'),required=True)
+    p.add_argument('--grid-draws',type=int,default=1,help='Shells per sector, 0 selects every occupation vector')
+    p.add_argument('--grid-seed',type=int,default=2026)
+    p.add_argument('--grid-index',type=int)
+    a = p.parse_args(argv)
+    sectors = a.grid_sectors
+    if a.random_kind!='stratified':
+        p.error('Shell scans require stratified starts')
+    if a.grid_draws<0 or len(set(sectors))!=len(sectors) or ('any' in sectors and len(sectors)>1):
+        p.error('Use distinct sectors or any alone, with nonnegative draws')
+    g,nf = runner.geometry(vars(a))
+    q,e,_,_ = spectrum(g)
+    _,available = shell_occupations(q,e,nf,0,'any')
+    seeds = seed_candidates(a.seeds,a.random_seeds)
+    counts = {s:min(available[s],a.grid_draws or available[s]) for s in sectors}
+    total = len(seeds)*sum(counts.values())
+    if not total:
+        p.error(f'No requested bare shell occupations. Available counts {available}')
+    print(f'Available occupations {available}. Selected per sector {counts}. '
+          f'{total} tasks, array 0-{total-1}.',file=sys.stderr)
+    if a.grid_index is not None and not 0<=a.grid_index<total:
+        p.error(f'Array index must be between 0 and {total-1}')
+    offset = 0
+    for sector,count in counts.items():
+        stop = offset+count*len(seeds)
+        if not count:
+            print(f'Skipping unavailable bare sector {sector}',file=sys.stderr)
+        elif a.grid_index is None or offset<=a.grid_index<stop:
+            number = available[sector]
+            if count==number:
+                shell_ids = range(number)
+            else:
+                # Floyd sampling also works when the DP count exceeds int64.
+                rng = random.Random(f'fullpf:{a.grid_seed}:{sector}')
+                chosen = set()
+                for upper in range(number-count,number):
+                    pick = rng.randrange(upper+1)
+                    chosen.add(upper if pick in chosen else pick)
+                shell_ids = sorted(chosen)
+            tasks = range(offset,stop) if a.grid_index is None else [a.grid_index]
+            for task in tasks:
+                draw,i = divmod(task-offset,len(seeds))
+                print(task,i,seeds[i],sector,shell_ids[draw],total,sep='\t')
+        offset = stop
+
+
 def main():
+    if '--list-shell-grid' in sys.argv:
+        return shell_grid(sys.argv[1:])
     if any(x.split('=',1)[0]=='--audit-seeds' for x in sys.argv):
         from pathlib import Path
         from periodic72_ansatz import branch_rng_seed

@@ -28,15 +28,35 @@ esac
 RANDOM_SEEDS="${RANDOM_SEEDS:-20}"
 PRESET_SEEDS="${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw pf_s pf_dplus pf_dxy pf_dx2y2}"
 read -r -a PRESET_LIST <<< "$PRESET_SEEDS"
-mapfile -t SEEDS < <(python ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py \
-  --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS" --list-seeds | cut -f2)
-INDEX="${SLURM_ARRAY_TASK_ID:-0}"
-if (( INDEX < 0 || INDEX >= ${#SEEDS[@]} )); then
-  echo "Array index must be 0..$((${#SEEDS[@]}-1))" >&2; exit 2
-fi
-SEED="${SEEDS[$INDEX]}"
 if [[ -n "${NF:-}" ]]; then FILLING_ARGS=(--nf "$NF");
 else FILLING_ARGS=(--filling "${FILLING:-1/4}"); fi
+ARRAY_ID="${SLURM_ARRAY_TASK_ID:-0}"
+LOOKUP=(python ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
+  --seeds "${PRESET_LIST[@]}" --random-seeds "$RANDOM_SEEDS")
+if [[ -n "${SHELL_GRID:-}" ]]; then
+  if [[ -n "${SHELL_INDEX:-}${SHELL_SECTOR:-}" ]]; then
+    echo 'Choose SHELL_GRID or a single SHELL_SECTOR/SHELL_INDEX' >&2; exit 2
+  fi
+  read -r -a SECTORS <<< "$SHELL_GRID"
+  LOOKUP+=(--list-shell-grid --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
+    --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}" --random-kind "${RANDOM_KIND:-stratified}"
+    --grid-sectors "${SECTORS[@]}" --grid-draws "${SHELL_DRAWS:-1}" --grid-seed "${GRID_SEED:-2026}")
+  if [[ "${PLAN_ONLY:-0}" == 1 ]]; then "${LOOKUP[@]}"; exit; fi
+  ROW=$("${LOOKUP[@]}" --grid-index "$ARRAY_ID")
+  IFS=$'\t' read -r TASK INDEX SEED SHELL_SECTOR SHELL_INDEX TASKS <<< "$ROW"
+  [[ "$TASK" == "$ARRAY_ID" && -n "$TASKS" ]] || { echo 'Invalid shell plan' >&2; exit 2; }
+  if [[ -n "${OUT_ROOT:-}" ]]; then OUT_ROOT="$OUT_ROOT/shell${SHELL_SECTOR}_${SHELL_INDEX}"; fi
+else
+  if [[ "${PLAN_ONLY:-0}" == 1 ]]; then "${LOOKUP[@]}" --list-seeds; exit; fi
+  LIST=$("${LOOKUP[@]}" --list-seeds)
+  mapfile -t SEEDS < <(cut -f2 <<< "$LIST")
+  INDEX=$ARRAY_ID
+  TASKS=${#SEEDS[@]}
+  if (( INDEX < 0 || INDEX >= TASKS )); then
+    echo "Array index must be 0..$((TASKS-1))" >&2; exit 2
+  fi
+  SEED="${SEEDS[$INDEX]}"
+fi
 DIRECTION="${DIRECTION:-down}"
 SCAN_MODE="${SCAN_MODE:-continuation}"
 # Keep fresh launches separate from the legacy mixed/random scans.
@@ -126,5 +146,5 @@ if [[ "${LEGACY_PAIRS:-1}" == 0 ]]; then CMD+=(--no-legacy-pairs); fi
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != 0 ]]; then CMD+=(--resume); fi
 if [[ "${SWEEP_SIZE:-auto}" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
-echo "[array] seed=$SEED, index=$INDEX/${#SEEDS[@]}, Ns=$((UNIT*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
+echo "[array] seed=$SEED, index=$ARRAY_ID/$TASKS, shell=${SHELL_SECTOR:-auto}/${SHELL_INDEX:-0}, Ns=$((UNIT*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
 if [[ -n "${SLURM_JOB_ID:-}" ]]; then srun "${CMD[@]}"; else "${CMD[@]}"; fi

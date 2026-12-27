@@ -86,6 +86,28 @@ OPENBLAS_NUM_THREADS=1 python "$D/run_fullpf_only_vscan.py" \
 每个审计记录给出 `determinant_kinetic` 和 `determinant_interaction_per_V`。用前者加上 V 乘以后者得到行列式的期望能。后者来自三角形内逐键的 Wick 公式 \(n_i n_j-|\langle c_i^\dagger c_j\rangle|^2\)。配对、jitter、Jastrow 和 backflow 尚未加入。用它核对裸占据与初始场造成的能差。实际能量比较请看独立末态的 `E_per_site`、`E_error/Ns`，并对训练时间、样本数和随机起点做收敛检查。
 
 
+### 把相同开壳层分配给一组相互竞争的初态
+
+CPU 脚本支持 `SHELL_GRID`。每抽到一个不同的裸占据向量，都会为它完整运行一遍所选的 LC、CO、配对等初态。各扇区独立、无放回抽样。默认 `SHELL_DRAWS=1`，设成 0 枚举该扇区全部占据向量。每个扇区最多取到实际可用的数目。只想从所有允许总动量中抽取时用 `SHELL_GRID=any`，不可与指定扇区混用。壳层抽样用 `GRID_SEED`，与优化和初态随机数分开。不要再同时指定 `SHELL_INDEX` 或 `SHELL_SECTOR`。
+
+```bash
+D=ed_benchmark/vmc_zeroT
+mkdir -p logs
+(
+    export GEOMETRY=primitive L1=6 L2=6 FILLING=13/36 V_VALUES=4
+    export PRESET_SEEDS="lc_opposite ps_co_even ps_co_odd pair_e_gamma pair_e_k pair_e_kprime"
+    export PAIR_BACKGROUND=lc_opposite RANDOM_SEEDS=0
+    export SHELL_GRID="gamma k kprime" SHELL_DRAWS=2 GRID_SEED=2026
+    PLAN_ONLY=1 bash "$D/slurm_fullpf_only_cpu.sh" > logs/shell_plan.tsv || exit 1
+    count=$(wc -l < logs/shell_plan.tsv)
+    if (( count > 0 )); then
+        sbatch --array="0-$((count-1))" "$D/slurm_fullpf_only_cpu.sh"
+    fi
+)
+```
+
+计划表按列给出数组编号、分支编号、分支名称、壳层扇区、扇区内编号、任务总数。只执行 `PLAN_ONLY=1` 不会训练或提交作业。上例 216 格点有 36 个任务。改用 288 格点时，这个裸费米壳只能实现 Γ，脚本提示跳过 K 和 K′，剩余 12 项，仍包含有限质心动量的配对源。如果一个目标扇区都无法实现，脚本报错。完整枚举前请检查任务数量。在自定义 `OUT_ROOT` 下会追加壳层子目录，防止不同占据相互覆盖。更换模型参数或配对背景时使用独立的输出根目录。已有命令省略 `SHELL_GRID` 时保持原数组映射。
+
 ### 共存与有限动量配对
 
 `PAIR_BACKGROUND` 可选 `normal`、`lc_same`、`lc_opposite`、`ps_co_even`、`ps_co_odd`。可以在相同的壳层占据上先加入 Γ 处的 LC 或 CO 场，再加入同一配对扰动。此选项只影响 `pf_*`、`pair_e_*` 和编号随机的有结构配对源，不改变其他种子或训练自由度。使用默认输出路径时，不同背景的目录会自动分开。自设 `OUT_ROOT` 时请自行区分。
