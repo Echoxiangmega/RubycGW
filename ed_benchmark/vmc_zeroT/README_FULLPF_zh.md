@@ -160,6 +160,28 @@ C_{kl,ij}^{\rm vertex}=\langle P_{kl}^\dagger P_{ij}\rangle
 - 标度脚本以完整两粒子密度矩阵的投影为主，同时报告扣除背景的结果。使用 `--common-mode` 或 `--fixed-q` 时会根据所选的共同模式重新投影背景。旧记录缺少 `spatial` 数据时跳过这部分，可从原参数重测。
 
 
+### 区分起点遗留的配对信号
+
+对优化前后和不同种子重新测量时，可以只用一个发现集选定模式，把完全相同的 Q 与复向量用于其他状态。以下命令中，`RUN_K` 指加 K 配对源的训练分支，`RUN_LC` 指壳层一致的 LC 对照分支。每个参数都是具体的 `sr` 目录。
+
+```bash
+export OPENBLAS_NUM_THREADS=1
+for name in k0 k lc0 lc; do
+    case "$name" in
+        k0) run="$RUN_K"; opts=(--initial); seed=772112 ;;
+        k) run="$RUN_K"; opts=(); seed=772111 ;;
+        lc0) run="$RUN_LC"; opts=(--initial); seed=772114 ;;
+        lc) run="$RUN_LC"; opts=(); seed=772113 ;;
+    esac
+    python "$D/measure_fullpf_order.py" "$run" "${opts[@]}" --samples 4096 --chains 32 \
+        --burn 96 --thin 2 --origins 1 --rng-seed "$seed" --threads 3 --output "results/check_$name"
+done
+python "$D/project_fullpf_mode.py" "$RUN_K" results/check_{k0,k,lc0,lc} \
+    --independent --output results/frozen_mode.json
+```
+
+`project_fullpf_mode.py` 使用参考目录内的发现链所选的模式。默认对目标取验证链，可投影回原始训练结果核对。只有对独立采样、使用不同随机数的重测目录才加 `--independent`，这时使用全部目标链。此脚本允许同尺寸多个分支，要求 t、t1、t2、V、填充与算符基匹配，且同一 Q 在目标环面可用。检查初态和优化态的 `m2`、`far`、`sc_vertex_m2_cv`、`sc_vertex_far_cv` 和各自误差。同时检查独立能量，不凭某一个强配对起点保留的信号推断基态。
+
 ## 速度和数值核对
 
 默认 `PF_ENGINE=fused` 和 `COMPACT_SR=1`。需安装 Numba，用 `summary.json` 中实际的 `pf_engine` 和 `kernel_backend` 确认。NumPy 或直接计算全振幅会退回原采样路径。仅用历史路径可设 `PF_ENGINE=legacy COMPACT_SR=0 RANDOM_KIND=mixed`，历史配对输出仍由 `LEGACY_PAIRS` 控制。条件允许时使用一个进程，每个任务分配三个 CPU，`PF_THREADS=3 BLAS_THREADS=1`。短小的矩阵求逆不适合在多条链中嵌套多线程 BLAS。

@@ -688,3 +688,35 @@ def test_macroscopic_dimer_mode_or_localized_slater_at_equal_density(size):
     result,_,_ = analyze(g,pair,r,spatial=np.tile(np.diag(diag)[None],(4,1,1)))
     np.testing.assert_allclose(result['sc_lambda_cv'],m/n,atol=1.e-12)
     np.testing.assert_allclose([result['sc_vertex_m2_cv'],result['sc_far_cv']],0.,atol=1.e-12)
+
+
+def test_fixed_mode_projection_keeps_independent_chains_separate(tmp_path):
+    from project_fullpf_mode import project
+    import json
+    g = primitive_geometry(3,3)
+    _,_,labels = layout(g)
+    phase = np.exp(-2j*np.pi*np.asarray(g.reps)@K)
+    v = np.eye(27)[2].astype(complex)
+    for name,rng in [('training',42),('measurement',43)]:
+        cfg = dict(t=1.,t1=-.5,t2=.5,V=4.,filling='1/3',geometry='primitive',L1=3,L2=3,
+                   rng_seed=rng)
+        summary = dict(seed='pair_e_k',Ns=54,Nf=18,sc_status='finite_size_only',sc_q1=K[0],
+                       sc_q2=K[1],sc_basis='ab',sc_discovery_chains=4)
+        pair = np.zeros((8,9,27,27),complex)
+        pair[:,:,2,2] = np.arange(8)[:,None]*phase
+        if name=='measurement':
+            summary['source_theta_sha256']='test'
+            pair[:,:,3,3] = 200. # Larger target mode must not affect a fixed projection.
+        root=tmp_path/name
+        root.mkdir()
+        for file,content in [('config',cfg),('summary',summary)]:
+            (root/(file+'.json')).write_text(json.dumps(content))
+        np.savez(root/'pair_blocks.npz',torus=g.M,reps=g.reps,labels=labels,mode=v,pair=pair)
+    a,b = tmp_path/'training',tmp_path/'measurement'
+    for independent,value in ((False,5.5),(True,3.5)):
+        out = project(a,[b],independent)['projections'][0]
+        np.testing.assert_allclose([out['m2'],out['far']],[value,value])
+    with pytest.raises(ValueError,match='fresh'):
+        project(a,[a],True)
+    with pytest.raises(ValueError,match='fresh'):
+        project(a,[b,b],True)

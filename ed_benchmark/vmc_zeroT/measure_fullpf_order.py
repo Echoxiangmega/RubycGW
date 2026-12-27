@@ -15,6 +15,7 @@ from fullpf_stats import energy_diagnostics
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('run',type=Path,help='Run containing config.json and final_params.npz')
+    p.add_argument('--initial',action='store_true',help='Measure initial_params.npz before any updates')
     p.add_argument('--output',type=Path,required=True,help='New directory, never the training directory')
     p.add_argument('--basis',choices=['ab','extended'],default='ab')
     for name,value in (('samples',4096),('origins',1),('burn',128),('thin',2),('chains',32),
@@ -30,13 +31,14 @@ def main():
     if (cfg['ansatz']!='pfaffian' or cfg.get('geometry') not in ('primitive','ring3','fullpf72')
             or cfg.get('trial_kind') in ('slater72','periodic72')):
         p.error('Only full-space spinless Pfaffian runs are supported')
-    with np.load(a.run/'final_params.npz',allow_pickle=False) as z:
+    source = 'initial_params.npz' if a.initial else 'final_params.npz'
+    with np.load(a.run/source,allow_pickle=False) as z:
         theta = z['theta'].copy()
     cfg.update(trial_kind='fullpf_only',pf_engine='fused',kernel_backend='numba',
                amplitude_kernel='cached',pf_threads=a.threads,chains=a.chains,
                rng_seed=a.rng_seed,eval_samples=a.samples,eval_burn=a.burn,thin=a.thin,
                sc_origins=a.origins,pair_basis=a.basis,pair_samples=a.samples,
-               source_run=str(a.run.resolve()),run_dir=str(a.output.resolve()),
+               source_run=str(a.run.resolve()),source_parameter_file=source,run_dir=str(a.output.resolve()),
                source_theta_sha256=hashlib.sha256(theta.tobytes()).hexdigest())
     if a.global_probability is not None:
         cfg['global_probability'] = a.global_probability
@@ -62,7 +64,7 @@ def main():
         result['energy_ess_per_sampling_second'] = result['energy_ess_estimate']/sampling_seconds
     result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],E=evaluation.energy,
                   E_error=evaluation.error,E_per_site=evaluation.energy/g.Ns,
-                  final_acceptance=rate,source_theta_sha256=cfg['source_theta_sha256'],
+                  final_acceptance=rate,source_parameter_file=source,source_theta_sha256=cfg['source_theta_sha256'],
                   source_sha256=runner.source_hashes(cfg))
     runner.write_json(a.output/'summary.json',result)
     print((a.output/'summary.json').read_text())
