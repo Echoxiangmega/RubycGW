@@ -438,8 +438,9 @@ def test_common_mode_uses_only_first_half_and_checks_momentum(tmp_path):
         root.mkdir()
         np.savez(root/'pair_blocks.npz',torus=g.M,reps=g.reps,labels=labels,mode=vec,pair=pair)
         cfg = dict(t=1.,t1=-.5,t2=.5,V=4.,filling='1/3',backflow='bond',jastrow_shells=4,
-                   geometry='primitive',L1=n,L2=n,seed='test')
+                   geometry='primitive',L1=n,L2=n,seed='test',rng_seed=703+n)
         summary = dict(Ns=g.Ns,Nf=g.Ns//3,sc_basis='ab',sc_status='finite_size_only',
+                       sc_discovery_chains=4,seed='test',
                        sc_q1=K[0],sc_q2=K[1],sc_m2_cv=0.,sc_m2_cv_error=0.,sc_far_cv=None,
                        sc_far_cv_error=None,sc_lambda_cv=0.,sc_lambda_cv_error=0.)
         for name,value in [('config',cfg),('summary',summary)]:
@@ -454,6 +455,46 @@ def test_common_mode_uses_only_first_half_and_checks_momentum(tmp_path):
             np.testing.assert_allclose(p['m2_se'],np.std([.1,.2,.3,.4],ddof=1)/2)
     with pytest.raises(ValueError,match='absent'):
         common_mode(points,(.5,0.))
+    # Add a purely local, much stronger competing mode to the training set.
+    # Full and distance-selected fits should now choose different directions.
+    for n in (3,6):
+        g=primitive_geometry(n,n)
+        path=tmp_path/str(n)/'pair_blocks.npz'
+        with np.load(path) as data:
+            raw={k:data[k] for k in data.files}
+        raw['pair'][:4,g.reduce((0,0))[0],2,2]=100.
+        np.savez(path,**raw)
+    whole=common_mode(points,K)
+    distant=common_mode(points,K,select_by='far')
+    assert whole['common_mode']['components'][2]['real']==pytest.approx(1.)
+    assert distant['common_mode']['components'][7]['real']==pytest.approx(1.)
+    assert distant['common_mode']['training_eigenvalue']==pytest.approx(.8)
+    for row in distant['points']:
+        np.testing.assert_allclose([row['m2'],row['far']],[.25,.25])
+    from project_fullpf_mode import project
+    from run_unrestricted_vmc import write_json
+    path=tmp_path/'report.json'
+    write_json(path,distant)
+    loaded=project(path,[tmp_path/'6'])
+    assert loaded['projections'][0]['far']==pytest.approx(.25)
+    with pytest.raises(ValueError,match='refit'):
+        project(path,[tmp_path/'6'],fixed_q=K)
+    target=tmp_path/'6'/'summary.json'
+    updated=json.loads(target.read_text())
+    updated.update(source_theta_sha256='new')
+    write_json(target,updated)
+    # Fresh RNG seed 709 differs from both original training evaluation seeds.
+    assert project(path,[tmp_path/'6'],True)['projections'][0]['far']==pytest.approx(.525)
+    cfgfile=tmp_path/'6'/'config.json'
+    cfg=json.loads(cfgfile.read_text())
+    cfg['rng_seed']=706+99173
+    write_json(cfgfile,cfg)
+    with pytest.raises(ValueError,match='fresh'):
+        project(path,[tmp_path/'6'],True)
+    distant['common_mode']['components'][7]['real']=-1.
+    write_json(path,distant)
+    with pytest.raises(ValueError,match='digest'):
+        project(path,[tmp_path/'6'])
 
 
 def test_global_move_probability_and_resume_guards():
@@ -720,3 +761,19 @@ def test_fixed_mode_projection_keeps_independent_chains_separate(tmp_path):
         project(a,[a],True)
     with pytest.raises(ValueError,match='fresh'):
         project(a,[b,b],True)
+
+    # Prescribe Q. A larger competing eigenvalue in the reference holdout
+    # must not affect the selected eigenvector.
+    with np.load(a/'pair_blocks.npz') as f:
+        raw={key:f[key] for key in f.files}
+    raw['pair'][4:,:,5,5]=1000*phase
+    raw['pair'][:,:,4,4]=np.arange(8)[:,None]+1.
+    raw['mode']=np.eye(27)[0]
+    np.savez(a/'pair_blocks.npz',**raw)
+    z=project(a,[b],True,fixed_q=K)
+    assert z['fixed_q']
+    assert z['components'][2]['real']==pytest.approx(1.)
+    assert z['projections'][0]['far']==pytest.approx(3.5)
+    assert project(a,[a],fixed_q=(0,0))['projections'][0]['far']==pytest.approx(6.5)
+    with pytest.raises(ValueError,match='reference torus'):
+        project(a,[b],fixed_q=(.5,0))

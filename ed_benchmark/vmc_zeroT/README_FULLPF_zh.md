@@ -380,3 +380,23 @@ python "$D/plot_fullpf_order.py" "$D/reference_results/fullpf_unrestricted/hole_
 ```
 
 作图使用各个实际尺寸的点和标准误，不用拟合曲线代替原始结果。图中 Full 指该模式的完整配对关联，Vertex 指扣除正常传播的贡献后剩余的关联。
+
+### 防止强短程信号掩盖远距模式
+
+同一 Q 上，整张配对矩阵的最大本征向量可能主要来自局域占据。可以在模型与填充相同的各尺寸上，用发现链的远距关联选择方向。以下示例在 K 点分析。省略 `--select-by far` 时按完整配对矩阵选择。把 `--fixed-q 1/3 1/3` 改为 `--common-mode` 可遍历各尺寸共有的 Q。
+
+```bash
+D=ed_benchmark/vmc_zeroT
+python "$D/analyze_fullpf_order.py" "$R72" "$R216" "$R288" \
+    --fixed-q 1/3 1/3 --select-by far --output results/K_far.json
+python "$D/project_fullpf_mode.py" results/K_far.json "$NEW72" "$NEW216" "$NEW288" \
+    --independent --output results/K_frozen.json
+
+# 在单个分支上预先指定 Γ，只用该参考的发现链求 Γ 块内的向量
+python "$D/project_fullpf_mode.py" "$GAMMA_REFERENCE" "$NEW216" \
+    --fixed-q 0 0 --independent --output results/gamma_frozen.json
+```
+
+远距选择时，先对每个尺寸的发现链取去振荡后的远壳平均，再将各尺寸等权平均并厄米化，取最大本征值对应的向量。远壳矩阵不必半正定，其本征值仅用于选择。报告中的 `eigenvalue`、`m2` 仍投影完整矩阵，`far` 只投影远壳。没有互不重叠远壳时拒绝这种选择。模式文件保留复系数、物理参数、键标签、随机种子和系数摘要。重复分析时可以冻结它们，无须保存所有原始样本。
+
+`--independent` 只用于新采的、随机数流彼此独立的重测数据。若用原目录自检则应省略，程序只使用各自验证链。在看到结果后更换筛选方法属于探索性分析，后续应在新的独立数据上验证，不能从多个投影里挑信号最大的那一个来报告显著性。

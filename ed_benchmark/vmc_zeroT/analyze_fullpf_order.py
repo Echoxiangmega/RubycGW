@@ -18,11 +18,15 @@ def load_point(path):
     if summary.get('sc_status') != 'finite_size_only':
         raise ValueError(f'Missing independent pair estimates in {root}')
     n = summary['Ns']
+    seed = config.get('rng_seed')
+    if seed is not None and not summary.get('source_theta_sha256'):
+        seed += 99173
+    seed = summary.get('evaluation_rng_seed',seed)
     model = [config[k] for k in ('t','t1','t2','V','backflow','jastrow_shells')]
     # Compare normalized rhombus shapes in the physical 120-degree metric.
     shape = torus.T@np.array([[1.,-.5],[-.5,1.]])@torus/(n/6)
     return dict(model=model, filling=str(Fraction(summary['Nf'],n)),shape=shape,
-                ns=n,seed=config['seed'],basis=summary['sc_basis'],mode=mode,
+                ns=n,seed=config['seed'],sampling_seed=seed,basis=summary['sc_basis'],mode=mode,
                 q=np.array([summary['sc_q1'],summary['sc_q2']]),
                 m2=summary['sc_m2_cv'],m2_se=summary['sc_m2_cv_error'],
                 far=summary['sc_far_cv'],far_se=summary['sc_far_cv_error'],
@@ -87,7 +91,7 @@ def screen(points):
     return report
 
 
-def common_mode(points, fixed_q=None):
+def common_mode(points, fixed_q=None,select_by='full'):
     """Select one mode for every size using only the training chains.
 
     Average the normalized C matrices, not eigenvectors (which carry arbitrary
@@ -126,8 +130,18 @@ def common_mode(points, fixed_q=None):
         raise ValueError('Requested pair momentum is absent on at least one torus')
     def phases(g):
         return np.exp(2j*np.pi*q@np.asarray(g.reps).T)
-    mean = sum(np.tensordot(phases(g),training,axes=1)
-               for g,_,training,_,_ in bank)/len(bank)
+    if select_by not in ('full','far'):
+        raise ValueError('Select the reference from full or far pair matrices')
+    def matrix(g,training,far):
+        phase = phases(g)
+        if select_by=='far':
+            if not far.any():
+                raise ValueError('Cannot fit a far mode without disjoint far supports on every torus')
+            # This distance-restricted matrix need not be positive. Its
+            # eigenvalue is only a training score, never the reported lambda.
+            return np.tensordot(phase[:,far],training[far],axes=1)/far.sum()
+        return np.tensordot(phase,training,axes=1)
+    mean = sum(matrix(g,training,far) for g,_,training,_,far in bank)/len(bank)
     mean = .5*(mean+mean.conj().swapaxes(1,2))
     eigen,vectors = np.linalg.eigh(mean)
     peak = int(np.argmax(eigen[:,-1]))
@@ -155,8 +169,12 @@ def common_mode(points, fixed_q=None):
              far_se=None if tail is None else float(_errors(tail)),
              eigenvalue=float(test.mean()),eigenvalue_se=float(_errors(test))))
     out = screen(selected)
-    out['common_mode'] = dict(q=q[peak].tolist(),momenta_considered=len(q),
+    from fullpf_mixed import mode_digest
+    signature = np.array([*points[0]['model'][:4],float(Fraction(points[0]['filling']))],float)
+    digest = mode_digest(signature,q[peak:peak+1],v[None],np.asarray(labels,np.int64))
+    out['common_mode'] = dict(q=q[peak].tolist(),momenta_considered=len(q),mode_sha256=digest,
         selection='pooled training chains, equal weight per size, held-out estimates',
+        select_by=select_by,
         training_eigenvalue=float(eigen[peak,-1]),weights=_flavors(v),
         components=[dict(a=a,b=b,dx=dx,dy=dy,real=z.real,imag=z.imag)
                     for z,(a,b,dx,dy) in zip(v,labels)])
@@ -209,15 +227,19 @@ def main():
                    help='Select a shared pair eigenvector and Q on pooled discovery chains')
     p.add_argument('--fixed-q',nargs=2,type=rational,metavar=('Q1','Q2'),
                    help='Restrict the shared mode to a preselected pair momentum, e.g. 1/3 1/3')
+    p.add_argument('--select-by',choices=('full','far'),default='full',
+                   help='Select a common single-Q mode from the full or far-shell matrix on discovery chains')
     p.add_argument('--mixed-mode',action='store_true',help='Compare measurements of the same saved mixed-Q profile')
     a = p.parse_args()
+    if a.select_by=='far' and not (a.common_mode or a.fixed_q is not None):
+        p.error('--select-by far requires --common-mode or --fixed-q')
     if a.mixed_mode and (a.common_mode or a.fixed_q is not None):
         p.error('Frozen mixed and single-Q projections are separate analyses')
     points = [load_point(x) for x in a.runs]
     if a.mixed_mode:
         result = frozen_mixed(points)
     else:
-        result = common_mode(points,a.fixed_q) if a.common_mode or a.fixed_q is not None else screen(points)
+        result = common_mode(points,a.fixed_q,a.select_by) if a.common_mode or a.fixed_q is not None else screen(points)
     data = json.dumps(result, indent=2, allow_nan=False)
     if a.output:
         a.output.parent.mkdir(parents=True,exist_ok=True)
