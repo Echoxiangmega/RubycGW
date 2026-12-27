@@ -16,7 +16,7 @@ from run_fullpf_vap import read_start, validation_values
 from unrestricted_ansatz import Metropolis
 
 
-def measure(trial, theta, digest, seed, local, reference):
+def measure(trial, theta, digest, seed, local, reference, extension=None):
     short = reference is not None
     chains, frames, burn, thin = (16,128,128,2) if short else (32,256,192,3)
     trial.global_filter = True
@@ -40,13 +40,40 @@ def measure(trial, theta, digest, seed, local, reference):
         np.testing.assert_allclose(el,identity,rtol=1.e-12,atol=1.e-12)
         row['identity_max_abs_local'] = np.max(abs(el-identity))
         print('Energy per site minus archived short run',val.mean()-reference)
+        if extension:
+            extend_chains(sampler,theta,seed,val,chains,thin,extension)
     return row
+
+
+def extend_chains(sampler,theta,seed,first,chains,thin,output):
+    """Advance the same walkers and RNG, with no new burn-in or parameter updates."""
+    trial = sampler.trial
+    chunks = [first]
+    with output.open('x',newline='') as f:
+        for index in range(9):
+            if index:
+                occ,_ = sampler.draw(theta,len(first),0,thin)
+                local = trial.local_energies(occ,theta,4.,32)
+                chunks.append(local.real/trial.g.Ns)
+            cumulative = np.concatenate(chunks)
+            row = dict(seed=seed,chunk=index,chunk_size=len(first),thin=thin,
+                       chunk_E_per_site=chunks[-1].mean(),
+                       chunk_error=energy_diagnostics(chunks[-1],chains)['energy_chain_error'],
+                       cumulative_samples=len(cumulative),cumulative_E_per_site=cumulative.mean(),
+                       **energy_diagnostics(cumulative,chains))
+            if not index:
+                writer = csv.DictWriter(f,list(row),lineterminator='\n')
+                writer.writeheader()
+            writer.writerow(row)
+            f.flush()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
     parser.add_argument('--seeds',type=int,default=6)
+    parser.add_argument('--extend',type=Path,
+                        help='Write the initial chunk and eight more chunks of the original chains')
     args = parser.parse_args()
     if args.seeds<0:
         parser.error('Use a nonnegative number of seed pairs')
@@ -56,7 +83,7 @@ def main():
     if (trial.g.Ns,trial.nf,cfg['V']) != (216,66,4):
         raise ValueError('Incompatible model for the benchmark')
     with args.output.open('x',newline='') as f:
-        first = measure(trial,theta,digest,summary['evaluation_rng_seed'],True,summary['E_per_site'])
+        first = measure(trial,theta,digest,summary['evaluation_rng_seed'],True,summary['E_per_site'],args.extend)
         writer = csv.DictWriter(f,list(first),lineterminator='\n')
         writer.writeheader()
         writer.writerow(first)
