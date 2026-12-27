@@ -340,3 +340,15 @@ python ed_benchmark/vmc_zeroT/fullpf_fermi.py "$RUN" --output results/fermi_rech
 - `momentum_coherence.csv` 给出 \(W_Q=\sum_{k,a,b}|\langle c^\dagger_{ka}c_{k+Q,b}\rangle|^2/N_f\)，a、b 是六个原胞轨道。用不同链的内积消除自乘偏差，用整链 jackknife 估计误差。所有波矢之和为 \(\mathrm{Tr}(G^2)/N_f\)。非零 Q 的信号可提示一体密度矩阵是否混合了不同动量。它与配对质心动量、行列式总动量是三个不同概念。统计涨落允许个别估计为负。平移对称的有限尺寸态即便存在强密度关联也可能完全没有这类一体信号。
 
 所有表都对应实际环面允许的离散 k，没有连续费米面插值。应结合开壳层对照以及多尺寸结果判断。复测脚本只读旧目录，输出新的表和 `fermi_summary.json`。
+
+### 绘制有限尺寸对照
+
+把 `analyze_fullpf_order.py` 的 JSON 输出交给绘图程序，可以从三个面板查看同一投影的占据、每原胞权重和远距关联。保存过 Wick 背景时还会画出扣除背景的结果。支持 PNG、PDF 和 SVG。下面使用仓库中的短训练记录复现一个示例。
+
+```bash
+D=ed_benchmark/vmc_zeroT
+python "$D/plot_fullpf_order.py" "$D/reference_results/fullpf_unrestricted/hole_mixed_q.json" \
+    --output results/hole_order.pdf
+```
+
+作图使用各个实际尺寸的点和标准误，不用拟合曲线代替原始结果。图中 Full 指该模式的完整配对关联，Vertex 指扣除正常传播的贡献后剩余的关联。

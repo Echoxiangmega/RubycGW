@@ -1,6 +1,15 @@
 """Stratified starts on the *physical* torus. No parameter tying after seeding."""
 from functools import lru_cache
+from pathlib import Path
+import sys
 import numpy as np
+
+# Diagnostics are also imported by standalone analysis commands that never
+# load the training driver. Resolve native_ed and research relative to source.
+_root = Path(__file__).resolve().parents[2]
+for _folder in (_root/'ed_benchmark/native_ed',_root/'research'):
+    if str(_folder) not in sys.path:
+        sys.path.insert(0,str(_folder))
 from geometry import BONDS, RubyPBC
 from benchmark_observables import ruby_star_formfactor
 from quarter_sdw_vmc import W, local_fields

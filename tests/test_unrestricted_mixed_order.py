@@ -170,3 +170,15 @@ def test_remeasurement_rejects_silent_state_substitution(tmp_path,initial):
     np.savez(tmp_path/source,theta=theta+1.)
     with pytest.raises(ValueError,match='hash'):
         read_parameters(tmp_path,initial)
+
+
+def test_standalone_mixed_and_fermi_imports_do_not_require_training_driver(tmp_path):
+    import os
+    import subprocess
+    directory=Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT'
+    env=dict(os.environ)
+    env.pop('PYTHONPATH',None)
+    source=(f'import sys; sys.path.insert(0,{str(directory)!r}); '
+            'from fullpf_mixed import mode_digest; from fullpf_fermi import characterize; '
+            'from fullpf_seeds import spectrum')
+    subprocess.run([sys.executable,'-I','-c',source],cwd=tmp_path,env=env,check=True)
