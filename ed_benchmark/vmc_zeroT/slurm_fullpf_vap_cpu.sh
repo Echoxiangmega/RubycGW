@@ -46,6 +46,7 @@ run_vap() {
     local restart=()
     if [[ -f "$out/checkpoint.npz" ]]; then
         restart=(--resume)
+        if [[ "${REUSE_COMPLETE:-0}" == 1 ]]; then restart+=(--reuse-complete); fi
     fi
     python -u "$code/run_fullpf_vap.py" "$src" --output "$out" --steps "$n" \
         --seed "$((seed+stream))" "${base[@]}" "${restart[@]}" "$@"

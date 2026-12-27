@@ -199,6 +199,31 @@ def restore(out,theta,chain,key):
     return u,hist
 
 
+def validation_record(out,key):
+    """Written last, after both the final state and the independent report."""
+    files = ('checkpoint.npz','final_params.npz','config.json','summary.json')
+    if (out/'before.json').is_file():
+        files += ('before.json',)
+    return dict(key=key,files={name:hashlib.sha256((out/name).read_bytes()).hexdigest()
+                              for name in files})
+
+
+def completed_report(out,key,hashes,theta,steps,need_before):
+    """Never count a reused report as a fresh sample or skip an unfinished fit."""
+    try:
+        record = json.loads((out/'validation_record.json').read_text())
+        if record != validation_record(out,key):
+            return None
+        summary = json.loads((out/'summary.json').read_text())
+    except (OSError,ValueError):
+        return None
+    if (summary.get('steps_completed')!=steps or summary.get('source_hashes')!=hashes
+            or summary.get('final_parameter_sha256')!=digest(theta)
+            or (need_before and summary.get('before') is None)):
+        return None
+    return summary
+
+
 def run(a):
     t,theta,cfg,initial_hash = read_start(a.run,a.threads,a.initial)
     t.global_probability = a.global_probability
@@ -215,7 +240,7 @@ def run(a):
         raise ValueError('Use a new output directory for projected states')
     options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
     signature = {k:x for k,x in options.items() if k not in
-                 ('resume','output','steps','max_mib','sr_scratch_dir','run','skip_before')}
+                 ('resume','output','steps','max_mib','sr_scratch_dir','run','skip_before','reuse_complete')}
     # Preserve the resume key of runs made before these optional controls.
     if signature['correction_span'] == 1:
         signature.pop('correction_span')
@@ -251,6 +276,11 @@ def run(a):
         theta,history = restore(out,theta,chain,key)
         if len(history)>a.steps:
             raise ValueError('Requested total steps precede checkpoint')
+        if getattr(a,'reuse_complete',False) and len(history)==a.steps:
+            done = completed_report(out,key,hashes,theta,a.steps,not a.skip_before)
+            if done is not None:
+                print('Reusing completed validation, no new samples',out,'E/N',done['E_per_site'],flush=True)
+                return done
         if (out/'before.json').is_file():
             first = json.loads((out/'before.json').read_text())
     else:
@@ -289,6 +319,8 @@ def run(a):
                                                               first['chain_error_per_site'])
     save_npz(out/'final_params.npz',theta=theta)
     runner.write_json(out/'summary.json',summary)
+    if a.steps:
+        runner.write_json(out/'validation_record.json',validation_record(out,key))
     print(result['energy_method'],'E/N',result['E_per_site'],'chain error',result.get('chain_error_per_site'),
           'split Rhat',result.get('energy_split_rhat',result.get('noisy_energy_split_rhat')),flush=True)
     return summary
@@ -307,6 +339,8 @@ def main(argv=None):
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
     p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
     p.add_argument('--resume',action='store_true',help='Resume VAP to --steps total updates attempted')
+    p.add_argument('--reuse-complete',action='store_true',
+                   help='With --resume, reuse a verified finished validation at the requested step')
     p.add_argument('--skip-before',action='store_true',help='Skip independent initial PAV evaluation')
     p.add_argument('--eval-probes',type=int,default=0,
                    help='Screening only. Two independent quadratures of this many images each. 0 is exact')

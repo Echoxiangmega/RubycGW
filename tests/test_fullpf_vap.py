@@ -716,3 +716,52 @@ def test_reuse_projected_line_search_endpoints(monkeypatch):
     assert calls==[4,4]
     with pytest.raises(ValueError,match='endpoints'):
         a.retain_endpoints(updated,pool,pool.logs[:0])
+
+
+def test_resume_reuses_only_intact_completed_vap(tmp_path,monkeypatch):
+    import json
+    import run_fullpf_vap as vap
+    src = tmp_path/'raw'
+    src.mkdir()
+    model = dict(geometry='ring3',L1=1,L2=1,nf=4,t=1.,t1=-.5,t2=.5,
+                 filling='2/9',V=2.4,ansatz='pfaffian',backflow='bond',
+                 jastrow_shells=4,trial_kind='fullpf_only')
+    (src/'config.json').write_text(json.dumps(model))
+    np.savez(src/'final_params.npz',theta=system()[1])
+    out = tmp_path/'fit'
+    def fit(n,*extra):
+        return vap.main([str(src),'--output',str(out),'--steps',str(n),'--samples','16',
+                         '--chains','4','--eval-samples','16','--eval-burn','4',*extra])
+    fit(1,'--skip-before')
+    calls = []
+    original = vap.energy_report
+    def record(*args,**kwargs):
+        calls.append(args[-1])
+        return original(*args,**kwargs)
+    monkeypatch.setattr(vap,'energy_report',record)
+    reuse = ('--resume','--reuse-complete')
+    fit(1,*reuse,'--skip-before')
+    assert calls==[]
+    fit(1,*reuse)
+    assert calls==[1,2]
+    calls.clear()
+    cached = fit(1,*reuse)
+    assert calls==[] and cached['before'] is not None
+    fit(1,'--resume')
+    assert calls==[2]
+    for name in ('summary.json','validation_record.json','final_params.npz','config.json'):
+        calls.clear()
+        (out/name).write_bytes(b'broken')
+        assert fit(1,*reuse)['E_per_site']==cached['E_per_site']
+        assert calls==[2]
+    calls.clear()
+    with pytest.raises(ValueError,match='Cannot resume'):
+        fit(1,*reuse,'--seed','987321')
+    assert calls==[]
+    assert fit(2,*reuse)['steps_completed']==2
+    assert calls==[2]
+    calls.clear()
+    original_hashes = vap.runner.source_hashes
+    monkeypatch.setattr(vap.runner,'source_hashes',lambda cfg:dict(original_hashes(cfg),changed='yes'))
+    fit(2,*reuse)
+    assert calls==[2]
