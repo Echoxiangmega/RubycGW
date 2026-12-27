@@ -83,3 +83,42 @@ def test_closed_shell_contrast_uses_chain_differences():
     g=primitive_geometry(2,2)
     with pytest.raises(ValueError,match='trace'):
         characterize(g,3,np.zeros((4,g.Ns,g.Ns)))
+
+
+@pytest.mark.parametrize('sign',[-1,1])
+def test_tilted_288_shells_match_explicit_site_hamiltonian(sign):
+    from geometry import make_ring3_supercell
+    from filling_diagnostics import noninteracting_filling_diagnostics
+    from fullpf_seeds import shell_occupations
+
+    g=make_ring3_supercell(4,4,t=1.,t1=.5*sign,t2=-.5*sign)
+    h=np.zeros((g.Ns,g.Ns))
+    for edge in g.edges:
+        h[edge.i,edge.j]+=g.t[edge.kind]
+        h[edge.j,edge.i]+=g.t[edge.kind]
+    sites=np.linalg.eigvalsh(h)
+    q,e,_,psi=spectrum(g)
+    np.testing.assert_allclose(sites,np.sort(e.ravel()),atol=2.e-13,rtol=0.)
+    np.testing.assert_allclose(h@psi,psi*e.ravel(),atol=2.e-13,rtol=0.)
+    for nf,below,fill in ((88,80,8),(104,100,4)):
+        diag=noninteracting_filling_diagnostics(g,nf,tolerance=1.e-11)
+        assert diag['open_shell']
+        assert diag['levels_below_shell']==below
+        assert diag['shell_degeneracy']==12 and diag['occupied_in_shell']==fill
+        tol=diag['energy_tolerance']
+        assert np.count_nonzero(abs(sites-sites[nf-1])<=tol)==12
+        occ,counts=shell_occupations(q,e,nf,sector='gamma')
+        assert counts==dict(gamma=6,k=0,kprime=0,any=90)
+        pop=np.zeros((4,g.Ns))
+        pop[:,occ]=1.
+        measured,_,_=_group_rows(q,e,pop.reshape(4,-1,6),nf)
+        assert measured['nk_boundary_capacity']==12
+        assert measured['nk_boundary_bare_particles']==fill
+        assert measured['nk_boundary_occupation']==fill
+
+
+def test_nearly_degenerate_fermi_group_is_anchored_at_occupied_edge():
+    e=np.array([[-1.,-8.e-12,0.,8.e-12,.5,1.]])
+    metadata,_,_=_group_rows(np.zeros((1,2)),e,np.zeros((3,1,6)),3)
+    assert metadata['nk_boundary_capacity']==3
+    assert metadata['nk_boundary_bare_particles']==2

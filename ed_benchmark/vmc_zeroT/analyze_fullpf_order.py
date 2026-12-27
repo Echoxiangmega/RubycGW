@@ -11,6 +11,8 @@ def load_point(path):
     path = Path(path)
     root = path.parent if path.name=='summary.json' else path
     summary = json.loads((root/'summary.json').read_text())
+    from fullpf_stats import check_final_checkpoint
+    check_final_checkpoint(root,summary)
     config = json.loads((root/'config.json').read_text())
     with np.load(root/'pair_blocks.npz',allow_pickle=False) as z:
         torus = z['torus']

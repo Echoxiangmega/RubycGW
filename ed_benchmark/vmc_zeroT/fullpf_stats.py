@@ -27,3 +27,25 @@ def energy_diagnostics(local, chains):
     between = split.mean(0).var(ddof=1)
     result['energy_split_rhat'] = float(np.sqrt((half-1)/half+between/within)) if within>0 else None
     return result
+
+
+def check_final_checkpoint(run, summary):
+    """Reject stale measurements after interruption of an extended run.
+
+    The atomic checkpoint is newer than summary.json while continuing a
+    previous training schedule. Copied results need no checkpoint.
+    """
+    import hashlib
+    path = run/'checkpoint.npz'
+    if not path.is_file():
+        return
+    with np.load(path,allow_pickle=False) as data:
+        if 'step' in data and 'steps_completed' in summary:
+            saved = int(data['step'])
+            done = int(summary['steps_completed'])
+            if saved!=done:
+                raise ValueError(f'{run}: checkpoint at step {saved}, final summary at step '
+                                 f'{done}. Finish training or use an archived evaluation.')
+        expected = summary.get('final_parameter_sha256')
+        if expected and hashlib.sha256(data['theta'].tobytes()).hexdigest()!=expected:
+            raise ValueError(f'{run}: final parameters disagree with the training checkpoint')

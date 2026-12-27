@@ -9,7 +9,7 @@ import numpy as np
 
 import run_unrestricted_vmc as runner
 from fullpf_order import layout, measure
-from fullpf_stats import energy_diagnostics
+from fullpf_stats import energy_diagnostics,check_final_checkpoint
 
 
 def read_parameters(run,initial):
@@ -22,11 +22,14 @@ def read_parameters(run,initial):
         raise ValueError('Invalid real Pfaffian parameter vector')
     digest = hashlib.sha256(theta.tobytes()).hexdigest()
     summary = run/'summary.json'
+    report = dict(final_parameter_sha256=digest)
     if summary.is_file():
         report = json.loads(summary.read_text())
         expected = report.get(tag+'_parameter_sha256')
         if expected is not None and expected!=digest:
             raise ValueError(f'{source} does not match the parameter hash in summary.json')
+    if not initial:
+        check_final_checkpoint(run,report)
     return source,theta,digest
 
 

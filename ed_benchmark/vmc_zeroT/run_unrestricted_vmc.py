@@ -17,6 +17,7 @@ from decimal import Decimal
 import os
 import platform
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import threading
@@ -1058,6 +1059,15 @@ def make_plots(out, summaries):
     fig.tight_layout(); fig.savefig(out/'comparison.png',dpi=160); plt.close(fig)
 
 
+def worker_exit_description(code):
+    if code<0:
+        try:
+            return signal.Signals(-code).name
+        except ValueError:
+            return f'signal {-code}'
+    return f'exit status {code}'
+
+
 def main(result_name='comparison'):
     a = resolve_arguments()
     if a['worker_config']:
@@ -1182,8 +1192,13 @@ def main(result_name='comparison'):
                                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
                             for line in proc.stdout:
                                 print(line,end='',flush=True); log.write(line); log.flush()
-                            if proc.wait():
-                                raise RuntimeError(f'{ansatz}/{seed}/{opt} failed; see {run}/run.log')
+                            code = proc.wait()
+                            if code:
+                                message = f'{ansatz}/{seed}/{opt} failed ({worker_exit_description(code)})'
+                                if (run/'checkpoint.npz').exists():
+                                    message += '. A checkpoint is available for --resume'
+                                print(f'[worker] {message}',file=log,flush=True)
+                                raise RuntimeError(f'{message}. See {run}/run.log')
                     row = json.loads((run/'summary.json').read_text()); row['run_dir'] = str(run)
                     partners = [r for r in summaries if r['V']==V and r['ansatz']==ansatz and r['seed']==seed]
                     if warm and row['initial_parameter_sha256'] != warm['warm_start_parameter_sha256']:

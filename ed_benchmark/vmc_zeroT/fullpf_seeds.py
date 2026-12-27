@@ -10,7 +10,8 @@ _root = Path(__file__).resolve().parents[2]
 for _folder in (_root/'ed_benchmark/native_ed',_root/'research'):
     if str(_folder) not in sys.path:
         sys.path.insert(0,str(_folder))
-from geometry import BONDS, RubyPBC
+from geometry import RubyPBC
+from filling_diagnostics import primitive_bloch_matrix
 from benchmark_observables import ruby_star_formfactor
 from quarter_sdw_vmc import W, local_fields
 from vmc_ansatz import one_body_seed_hamiltonian
@@ -41,15 +42,8 @@ def periodic_star(g):
 @lru_cache(maxsize=8)
 def spectrum(g):
     """Primitive Bloch eigenvectors in real space. No twist or folded mesh."""
-    q = np.asarray(g.permitted_momenta())
-    # Recover exact fractions after RubyPBC's decimal deduplication.
-    q = np.rint(q*g.num_cells)/g.num_cells
+    q,h = primitive_bloch_matrix(g)
     phase = np.exp(2j*np.pi*(np.asarray(g.reps)@q.T))/np.sqrt(len(q))
-    h = np.zeros((len(q), 6, 6), complex)
-    for i, j, dx, dy, label in BONDS:
-        v = g.t[label]*np.exp(2j*np.pi*(q@np.array([dx, dy])))
-        h[:, i, j] += v
-        h[:, j, i] += v.conj()
     e, u = np.linalg.eigh(h)
     psi = np.einsum('rk,kab->rakb', phase, u).reshape(g.Ns, g.Ns)
     return q, e, u, psi

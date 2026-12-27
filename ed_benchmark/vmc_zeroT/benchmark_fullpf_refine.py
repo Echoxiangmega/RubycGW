@@ -35,6 +35,8 @@ def main(argv=None):
     src = root/'final_params.npz'
     cfg = json.loads((root/'config.json').read_text())
     result = json.loads((root/'summary.json').read_text())
+    from fullpf_stats import check_final_checkpoint
+    check_final_checkpoint(root,result)
     if (cfg.get('trial_kind')!='fullpf_only' or cfg.get('ansatz')!='pfaffian'
             or cfg.get('geometry') not in ('primitive','ring3','fullpf72')):
         p.error('Supply an unrestricted fullpf_only run')

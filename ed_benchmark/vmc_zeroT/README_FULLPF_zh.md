@@ -68,6 +68,8 @@ GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES=4 \
 | 216 | 120 | 9 | 3 | 3 |
 | 288 | 90 | 6 | 0 | 0 |
 
+计算能级前程序先将用于去重的十位小数动量恢复为分母为原胞数的分数。288 格点的裸费米壳在 11/36 下有 80 个更低的能级，壳内填 8/12。在 13/36 下有 100 个更低的能级，壳内填 4/12。旧版启动日志按十位小数直接求能量，较严格的简并阈值会把两种填充的壳内计数都误报成 4/8。上述壳层起点和末态占据分析已使用恢复后的动量。可在 `filling_diagnostics.json` 中核对 `levels_below_shell`、`occupied_in_shell`、`shell_degeneracy`，并与 `fermi_shells.csv` 对照。
+
 288 格点允许单粒子 K 点，但裸简并壳层无法凑出总动量 K 或 K′。可以用 22、23 号任务或具名 `fs_k`、`fs_kprime` 改变占据，检查 `bare_excitation_energy`，和壳层内填法分开比较。两个粒子两个空穴的搜索每边取最靠近费米能的 32 个单粒子态，编号随机种子找不到可行的激发时会记录 `fallback`。不能用这些起点的能差直接判断基态。
 
 ```bash
@@ -315,6 +317,8 @@ python ed_benchmark/vmc_zeroT/benchmark_fullpf_refine.py "$RUN288" \
 `PACKED_LAYOUT` 可以在续算时切换。inverse 要求 fused Numba 和自动解析导数。小于 `PACKED_SR_MIN_SAMPLES` 的阶段仍走原紧凑求解器。通过 `history.csv` 中的 `jacobian_storage`、`jacobian_bytes`、`derivative_workspace_bytes` 和 `joint_derivative_fallbacks` 核对实际运行路径。`SR_BLAS_THREADS` 单独控制求解器里的 BLAS 线程，不改变各条链和小矩阵求逆的 BLAS 限制。设置为 0 时保留环境设置。
 
 CPU 数组脚本在至少 200 个格点且启用紧凑导数的情况下，默认把求解器 BLAS 线程数设为 `PF_THREADS`，采样和小矩阵求逆仍为单线程 BLAS。默认 `SR_DUAL_MAX_ROWS=4095`，使得 2048 个复样本开始进入带残差检查的样本空间 CG，低于这一阈值的常规大格点任务仍用 Cholesky。需要 `threadpoolctl` 才能局部切换 BLAS 线程。设置 `SR_BLAS_THREADS=0 SR_DUAL_MAX_ROWS=4096` 可恢复原脚本的求解器配置。手动指定的求解器及 packed 存储各自的限制照常生效。
+
+精修时进程若意外退出，先看 `run.log` 的退出状态或信号，再看作业调度器的内存和时间记录。保留原任务的设置与输出目录。若内存不足，可在原命令前加 `PACKED_SR=1 PACKED_LAYOUT=inverse PACKED_SR_MIN_SAMPLES=2048 RESUME=1`，从最近完整的 `checkpoint.npz` 继续，保留参数、链、随机数和更新历史。恢复不改变已有记录的峰值。若继续训练期间中断，旧 `summary.json` 和 `final_params.npz` 可能仍是上一次评估的结果。独立重测、单步基准及单模式投影会检查现有检查点的步数和参数摘要，避免把旧结果当作本次末态。要比较不同步数，续算前单独归档原目录。
 
 ### 不预设单一质心动量的配对诊断
 

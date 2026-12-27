@@ -15,6 +15,8 @@ def _load(path):
     root = Path(path)
     cfg = json.loads((root/'config.json').read_text())
     summary = json.loads((root/'summary.json').read_text())
+    from fullpf_stats import check_final_checkpoint
+    check_final_checkpoint(root,summary)
     if summary.get('sc_status')!='finite_size_only':
         raise ValueError(f'Missing pair blocks in {root}')
     if summary.get('source_theta_sha256'):

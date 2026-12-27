@@ -29,9 +29,13 @@ def _group_rows(q,e,band,nf):
     mu = np.sort(eps)[nf-1]
     # Prioritize the Fermi shell, using the same tolerance as seed construction.
     groups = []
-    for mask in (eps<mu-tol,np.abs(eps-mu)<=tol,eps>mu+tol):
+    for region,mask in enumerate((eps<mu-tol,np.abs(eps-mu)<=tol,eps>mu+tol)):
         ids = np.flatnonzero(mask)
         ids = ids[np.argsort(eps[ids],kind='stable')]
+        if region==1:
+            # Both extremes may lie within tol of mu but >tol apart.
+            groups.append(ids)
+            continue
         while len(ids):
             n = int(np.searchsorted(eps[ids],eps[ids[0]]+tol,side='right'))
             groups.append(ids[:n])

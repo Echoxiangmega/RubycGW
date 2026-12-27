@@ -104,3 +104,38 @@ def test_solver_exception_preserves_last_step_and_rng(tmp_path,monkeypatch):
     worker(configuration(full,'sr',4))
     with np.load(full/'final_params.npz') as a,np.load(failed/'final_params.npz') as b:
         np.testing.assert_allclose(a['theta'],b['theta'],rtol=1e-12,atol=1e-12)
+
+
+
+def test_extended_checkpoint_prevents_stale_measurement(tmp_path):
+    from measure_fullpf_order import read_parameters
+    from analyze_fullpf_order import load_point
+    from project_fullpf_mode import project
+    import hashlib
+
+    theta = np.array([1.,2.])
+    digest = hashlib.sha256(theta.tobytes()).hexdigest()
+    for tag in ('initial','final'):
+        np.savez(tmp_path/(tag+'_params.npz'),theta=theta)
+    summary = dict(initial_parameter_sha256=digest,final_parameter_sha256=digest,steps_completed=96)
+    (tmp_path/'summary.json').write_text(json.dumps(summary))
+    (tmp_path/'config.json').write_text('{}')
+    assert read_parameters(tmp_path,False)[-1]==digest
+    np.savez(tmp_path/'checkpoint.npz',step=96,theta=theta)
+    assert read_parameters(tmp_path,False)[-1]==digest
+    np.savez(tmp_path/'checkpoint.npz',step=115,theta=theta)
+    assert read_parameters(tmp_path,True)[-1]==digest
+    for call in (lambda: read_parameters(tmp_path,False),lambda: load_point(tmp_path),
+                 lambda: project(tmp_path,[])):
+        with pytest.raises(ValueError,match='checkpoint at step 115, final summary at step 96'):
+            call()
+    np.savez(tmp_path/'checkpoint.npz',step=96,theta=theta+1)
+    with pytest.raises(ValueError,match='disagree'):
+        read_parameters(tmp_path,False)
+
+
+def test_worker_diagnoses_signal_and_exit_status():
+    from run_unrestricted_vmc import worker_exit_description
+    assert worker_exit_description(9)=='exit status 9'
+    assert worker_exit_description(-15)=='SIGTERM'
+    assert worker_exit_description(-12345)=='signal 12345'
