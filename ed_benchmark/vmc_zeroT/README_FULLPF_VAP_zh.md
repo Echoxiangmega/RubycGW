@@ -55,6 +55,8 @@ RAW="$RAW" OUT_ROOT=results/vap_GE POINT=E TRANSLATION_STEPS=16 \
   STEPS=24 PROBES=8 SCREEN=1 sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_vap_cpu.sh
 ```
 
+两段可以采用不同精度。例如先设 `TRANSLATION_PROBES=6` 训练 Γ，然后用 `PROBES=0` 对 Γ–E 做全求和。默认两段共用 `PROBES`。用 `SCREEN=1 SCREEN_ENERGY=1` 同时初筛各扇区能量。若已经做过独立前测，`SKIP_BEFORE=1` 可省去两个阶段的前测，末测始终保留。可用 `MICRO` 调整每次校正前的普通链提议次数，默认等于粒子数。
+
 若只需要对已有 θ 直接做 Γ–E，省略 TRANSLATION_STEPS。使用不同 OUT_ROOT 比较不同参数或扇区。已有 VAP 检查点会按原配置恢复。重复同样的步数会重新独立评估，使用相同种子会重现相同随机序列。可单独运行测量脚本选择新的验收种子。
 
 ```bash
@@ -93,3 +95,5 @@ python screen_fullpf_sectors.py "$RAW" --point --energy --samples 4096 \
 `--sr-scratch-dir /path/to/local_scratch` 或 `SR_SCRATCH_DIR` 可以把投影导数存储放到已有的本地临时目录。复数紧凑格式和 TR 实数格式都可用。程序使用匿名临时文件，进程结束后释放。映射文件需要足够磁盘空间，页缓存仍占用部分内存。`--max-mib` 不再计入映射部分，仍检查工作块。断点恢复时可以改变暂存目录。不要把目录放在慢速共享存储上。
 
 `benchmark_fullpf_kernels.py "$RAW" --global-filter --output cpu.csv` 用单线程 CPU 时间分别计量 32 个基态矩阵的对数振幅、局域能量和五条各 16 个 sweep 的链，JIT 编译在计时前完成。比较旧版本请把同一个基准脚本放到旧版本目录，省略旧版本尚无的 `--global-filter`。尽量使用含有相同 sampler_occ 的原始 checkpoint，否则会用固定随机初值。核对输出数值应采用浮点容差，不能只比较哈希。
+
+投影阶段的基准可另加 `--projection-probes 8`。对 12 个固定组态和固定抽样偏移，分别测量抽样能量与导数、全求和能量及全求和能量与导数。每个线程复用跳跃支撑和临时数组。给定不同的能量与导数抽样点，只在两者都需要的像上同时计算两项。只需导数的像跳过跳跃与 H 收缩，只需能量的像跳过导数写入。

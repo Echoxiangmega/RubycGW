@@ -16,6 +16,8 @@ def main():
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--repeats',type=int,default=7)
     parser.add_argument('--global-filter',action='store_true')
+    parser.add_argument('--projection-probes',type=int,default=None,
+                        help='Also time projected evaluation on 12 fixed roots, e.g. 6 or 8')
     a = parser.parse_args()
     for env in ('MKL_NUM_THREADS','OPENBLAS_NUM_THREADS','OMP_NUM_THREADS'):
         os.environ[env] = '1'
@@ -41,7 +43,12 @@ def main():
     rows = []
     def timing(name,fn,loops=1):
         result = fn()
-        tag = hashlib.sha256(np.ascontiguousarray(result).tobytes()).hexdigest()
+        out_hash = hashlib.sha256()
+        for block in (result if isinstance(result,tuple) else (result,)):
+            if block is not None:
+                out_hash.update(np.ascontiguousarray(block).tobytes())
+        tag = out_hash.hexdigest()
+        del result
         elapsed = []
         for _ in range(a.repeats):
             t0 = thread_time()
@@ -74,6 +81,22 @@ def main():
     if a.global_filter:
         timing('five_chains_x16_filtered',lambda:np.stack([
             kernel._chain(*args,True)[0] for args in cases]))
+    if a.projection_probes is not None:
+        from fullpf_projected import evaluate
+        from fullpf_projected_sampler import image_logs
+        from fullpf_symmetry import projectors
+        if a.projection_probes < 2:
+            parser.error('Choose at least two probes for projected timing')
+        sec = projectors(g,'gamma')
+        rng = np.random.default_rng(81973)
+        roots = np.stack([np.sort(rng.choice(g.Ns,nf,replace=False)) for _ in range(12)])
+        logs = image_logs(prep,sec,roots)
+        offsets = rng.random((len(roots),2))
+        for grad,budget in ((True,a.projection_probes),(False,0),(True,0)):
+            def measure():
+                return evaluate(t,theta,sec,roots,logs,float(cfg['V']),grad,16,3072,
+                                budget,offsets)
+            timing(f'gamma12_grad{int(grad)}_probes{budget}',measure)
     runner.write_csv(a.output,rows)
 
 

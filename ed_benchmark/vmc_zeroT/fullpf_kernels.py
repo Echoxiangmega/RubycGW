@@ -638,12 +638,8 @@ def _fill_local(f,g,p,rows,cols,h):
 
 
 @jit
-def _products(s, x, r, inv, need_pairs, local=None):
-    """Root contractions for all one- and two-body estimators.
-
-    P = F R.T, G = P A^-1, H = F + G P.T. For a change R' = R+E V.T
-    it suffices to gather E.T inv E, V.T G E and V.T H V on sparse support.
-    """
+def _green(s, x, r, inv):
+    """G.T and P.T are sufficient for derivatives without hopping ratios."""
     f, sites, _, _, _, _ = s
     pt = np.zeros((len(x), len(f)), np.complex128)
     for k, i in enumerate(x):
@@ -652,7 +648,18 @@ def _products(s, x, r, inv, need_pairs, local=None):
             if coeff != 0.:
                 for j in range(len(f)):
                     pt[k, j] += coeff*f[sites[i, m], j]
-    gt = -inv@pt
+    return -inv@pt, pt
+
+
+@jit
+def _products(s, x, r, inv, need_pairs, local=None):
+    """Root contractions for all one- and two-body estimators.
+
+    P = F R.T, G = P A^-1, H = F + G P.T. For a change R' = R+E V.T
+    it suffices to gather E.T inv E, V.T G E and V.T H V on sparse support.
+    """
+    f, sites = s[0],s[1]
+    gt, pt = _green(s,x,r,inv)
     if sites.shape[1] == 1 and not need_pairs:
         return gt, np.empty((0, 0), np.complex128)
     if local is not None and not need_pairs:
@@ -730,27 +737,43 @@ def _minor(s, x, r, inv, gt, h, y, ry):
 
 
 @jit
-def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
-    out = np.zeros(len(roots), np.complex128)
-    hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
+def _energy_scratch(s, edge_i, edge_j):
+    """Reuse the graph and one private hop workspace across projected blocks."""
     reverse = incoming(s)
     work = workspace(s,reverse)
     # Dense BLAS is competitive on the small clusters and for wide maps.
     use_local = len(s[0]) >= 144 and 1 < s[1].shape[1] <= 8
-    local = _hop_support(s,edge_i,edge_j) if use_local else None
+    return reverse, work, _hop_support(s,edge_i,edge_j) if use_local else None
+
+
+@jit
+def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
+            mask=None, scratch=None):
+    """Optionally select energy and gradient separately with mask[:,0:2]."""
+    out = np.zeros(len(roots), np.complex128)
+    hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
+    reverse, work, local = _energy_scratch(s,edge_i,edge_j) if scratch is None else scratch
     for b, x in enumerate(roots):
-        field = jastrow_field(s,x)
+        need_energy = mask is None or mask[b,0]
+        need_grad = joint is not None and (mask is None or mask[b,1])
         filled = np.full(len(s[0]), -1, np.int64)
         for i, u in enumerate(x):
             filled[u] = i
-            for j in range(i):
-                if x[j] // 3 == u // 3:
-                    out[b] += v
         r = _row_data(s, x)
         a = _matrix(s, x, r)
         inv, safe = _inverse(a)
+        if not need_energy:
+            if joint is not None and need_grad and safe:
+                gt, _ = _green(s,x,r,inv)
+                write_root(joint,b,x,filled,r,inv,gt)
+            continue
+        field = jastrow_field(s,x)
+        for i, u in enumerate(x):
+            for j in range(i):
+                if x[j] // 3 == u // 3:
+                    out[b] += v
         gt, h = _products(s, x, r, inv, False, local)
-        if joint is not None and safe:
+        if joint is not None and need_grad and safe:
             write_root(joint,b,x,filled,r,inv,gt)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):
             if (filled[i] < 0) == (filled[j] < 0):

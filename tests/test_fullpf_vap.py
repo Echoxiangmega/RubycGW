@@ -406,3 +406,36 @@ def test_mapped_projected_derivatives_match_in_memory(tmp_path,tr):
     for a,b in zip(*products):
         np.testing.assert_allclose(a,b,atol=1.e-11)
     assert not list(tmp_path.iterdir())
+
+
+def test_independent_probe_masks_with_recycled_workspace():
+    """Untouched rows in the two quadratures must not leak stale values."""
+    from fullpf_kernels import parameters, _energy, _energy_scratch
+    from fullpf_projected import _workspace, _reduce
+    t, th, p = system()
+    s = parameters(t.prepare(th))
+    x = p.occ[[78,145,225,311]].copy()
+    ref, work = _workspace(t,len(x)), _workspace(t,len(x))
+    args = (s,x,t.edge_i,t.edge_j,t.edge_t,2.4,False)
+    actual = _energy_scratch(s,t.edge_i,t.edge_j)
+    base = _energy(*args,ref)[0]
+    assert ref[3].all()
+    mask = np.array([[1,0],[0,1],[1,1],[0,0]],bool)
+    for m in (mask, ~mask):
+        for data in work[:3]:
+            data.fill(np.nan)
+        work[3].fill(False)
+        energy = _energy(*args,work,m,actual)[0]
+        np.testing.assert_allclose(energy,np.where(m[:,0],base,0.),rtol=1.e-13)
+        np.testing.assert_array_equal(work[3],m[:,1])
+        for a,b in zip(work[:3],ref[:3]):
+            np.testing.assert_allclose(a[m[:,1]],b[m[:,1]],rtol=1.e-13)
+            assert np.isnan(a[~m[:,1]]).all()
+        w = m[:,1]*(.1+.3j)
+        z = np.zeros(t.norb+t.nb,complex)
+        j = np.zeros(t.nj,complex)
+        bad = np.zeros(len(x),bool)
+        _reduce(work,w,z,j,t.norb,bad)
+        assert not bad.any()
+        np.testing.assert_allclose(z,w@np.column_stack((ref[0],ref[2])),atol=1.e-13)
+        np.testing.assert_allclose(j,w@ref[1],atol=1.e-13)

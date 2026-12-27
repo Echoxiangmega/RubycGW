@@ -1,6 +1,6 @@
 """Coherent local energy and analytic SR for a projected unrestricted Pfaffian."""
 import numpy as np
-from fullpf_kernels import parameters, _energy, _map, jit
+from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
 from fullpf_sr import PfDesign, _design_array
 
@@ -17,6 +17,8 @@ def _workspace(t, batch):
 def _reduce(data, weights, z, j, n, bad):
     f, features, eta, valid = data[0], data[1], data[2], data[3]
     for i, w in enumerate(weights):
+        if w == 0.:
+            continue
         if not valid[i]:
             bad[i] = True
             continue
@@ -137,6 +139,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     j = np.zeros((m,k),complex) if grad else None
     def run(rows):
         data = _workspace(t,batch) if grad else None
+        work = _energy_scratch(s,t.edge_i,t.edge_j)
         failed = []
         for i in rows:
             a, den, scale, _ = _parts(logs[i],sector.coeff,sector.real)
@@ -157,7 +160,11 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 idx = finite[start:start+batch]
                 if grad:
                     data[3][:] = False
-                el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),False,data)
+                # The two independent quadratures need not visit the same images.
+                # Never read a skipped derivative row from a recycled workspace.
+                mask = np.column_stack((wa[idx]!=0,wd[idx]!=0)) if probes and grad else None
+                el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
+                                False,data,mask,work)
                 invalid = ~np.isfinite(el)
                 if grad:
                     data[3][:len(idx)] &= ~invalid
