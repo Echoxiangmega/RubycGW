@@ -22,6 +22,7 @@ def main():
                        ('threads',1),('rng-seed',407271)):
         p.add_argument('--'+name,type=int,default=value)
     p.add_argument('--global-probability',type=float,help='Default inherits the training proposal mixture')
+    p.add_argument('--balanced-probability',type=float,help='Weight of interaction-preserving hops')
     p.add_argument('--sweep-size',type=int,help='Default inherits the training sweep length')
     a = p.parse_args()
     if (a.chains<4 or a.samples<=0 or a.samples%a.chains or a.burn<0 or
@@ -42,6 +43,8 @@ def main():
                source_theta_sha256=hashlib.sha256(theta.tobytes()).hexdigest())
     if a.global_probability is not None:
         cfg['global_probability'] = a.global_probability
+    if a.balanced_probability is not None:
+        cfg['balanced_probability'] = a.balanced_probability
     if a.sweep_size is not None:
         cfg['sweep_size'] = a.sweep_size
     g,nf = runner.geometry(cfg)
@@ -59,7 +62,8 @@ def main():
     result = measure(trial,theta,occ,a.output,a.chains,a.origins,a.rng_seed+1,a.basis)
     result.update(energy_diagnostics(evaluation.local,a.chains))
     result.update(final_sampling_seconds=sampling_seconds,final_sampler=sampler.last_kernel_stats,
-                  global_probability=trial.global_probability,final_evaluation_seconds=time.perf_counter()-start)
+                  global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
+                  final_evaluation_seconds=time.perf_counter()-start)
     if result.get('energy_ess_estimate') is not None:
         result['energy_ess_per_sampling_second'] = result['energy_ess_estimate']/sampling_seconds
     result.update(Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],E=evaluation.energy,

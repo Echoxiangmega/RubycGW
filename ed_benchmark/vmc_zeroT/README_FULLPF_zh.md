@@ -218,3 +218,21 @@ GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES=4 \
 对于一个构型 X，令 \(A=R_X F R_X^T\)。对上三角复参数的对数导数为 \((R_X^T A^{-T}R_X)_{ij}\)。只要 \(R_X\) 的第 i 或 j 列恒为零，该构型的这一项就为零。程序保留占据格点及 backflow 能触及的全部格点，在这个集合上存完整的上三角导数。计算每一批时对照非零项数，不允许丢失任何非零元素。中心化后原来的零项可能变为非零，因此另存完整均值，在乘向量时精确扣除。不同构型的活跃格点可以不同，F 仍在整个物理环面上优化。
 
 压缩程度取决于占据和 backflow 支撑，在 `history.csv` 里看 `active_F_fraction` 和 `jacobian_bytes`。没有 backflow 时只需保存每个构型上 Nf(Nf−1)/2 个复 F 导数及相关索引。有 backflow 时可明显高于这个值。此开关主要缓解内存压力，压缩索引和间接寻址也会耗时。内存充足时应和默认紧凑版作实际计时比较。
+
+### 限定更新秩与复用根矩阵
+
+对于一次从 i 到 k 的跳跃，除了被移动的粒子，其余粒子对应的 backflow 行只在 i、k 两列发生变化。因此可以将轨道矩阵的变化写成至多秩三的分解。Pfaffian 比值所需的反对称矩阵至多为 6 × 6，所有被影响的邻居都参与计算。未开启 backflow 时，拒绝的提议不必计算完整逆矩阵修正。整构型替换仅在计算接受概率时用 log|det|/2，接受后仍用带符号 Pfaffian 重建。
+
+使用 `PF_ENGINE=fused COMPACT_SR=1` 和自动解析导数时，局域能核直接使用每个构型的逆矩阵和投影写入导数，支持紧凑及按构型压缩两种存储。即使初始 backflow 系数为零也保留它的导数。病态根单独回退到稠密导数。在 `history.csv` 中 `joint_derivatives` 为真时，`local_energy_seconds` 包含构造未中心化的导数，`gradient_seconds` 只含后续的中心化和收缩。请合计两列再与旧版比较。
+
+### 保持三角形相互作用能的提议
+
+`BALANCED_PROBABILITY` 默认为 0。该值和 `GLOBAL_PROBABILITY` 都是无条件提议概率，两者之和必须小于 1，剩余概率留给均匀单粒子跳跃。新选项要求 fused Numba 采样器。对占据 m 个粒子的三角形，先均匀选择一个粒子，再从本三角形空位和所有占据 m−1 个粒子的其他三角形空位中均匀选择终点。跨三角形跳跃后占据数交换，反向移动的可选空位数相等，故提议对称。无可选终点时原地停留。其他两类提议仍可改变相互作用能。
+
+训练及末态数据会分开记录各类提议的接受数。取已有训练目录 `RUN` 进行固定参数比较。建议比较同一物理量的链间标准误、分链 R-hat、单位时间有效样本数和独立种子的一致性。这里的 pairs_per_triangle 表示三角形内的密度对数，不能用于判断超导。
+
+```bash
+D=ed_benchmark/vmc_zeroT
+python "$D/benchmark_fullpf_mixing.py" "$RUN" --samples 2048 --burn 64 \
+    --repeat 2 --threads 3 --output results/proposal_check.json
+```

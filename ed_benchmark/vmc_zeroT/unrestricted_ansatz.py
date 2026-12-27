@@ -599,9 +599,13 @@ class InsufficientESS(FloatingPointError):
         super().__init__(f'Correlated-sampling ESS {ess:g} below {minimum:g}')
 
 
-def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1, hop_observer=None, progress=None, min_ess=0.):
+def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1, hop_observer=None, progress=None, min_ess=0., joint=None):
     prepared = trial.prepare(theta)
-    logs = np.concatenate([prepared.logpsi(occ[a:a+chunk]) for a in range(0,len(occ),chunk)])
+    if getattr(trial,'fused_pf',False):
+        from fullpf_kernels import root_logs
+        logs = root_logs(prepared,occ,chunk)
+    else:
+        logs = np.concatenate([prepared.logpsi(occ[a:a+chunk]) for a in range(0,len(occ),chunk)])
     if reference is None:
         weights = np.full(len(occ),1/len(occ))
     else:
@@ -613,7 +617,13 @@ def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1, hop_obs
         # The line search must reject this proposal regardless of its energy.
         # Avoid millions of target amplitudes for a known unusable MC pool.
         raise InsufficientESS(ess,min_ess)
-    local = trial.local_energies(occ,theta,V,chunk,hop_observer=hop_observer,progress=progress)
+    if joint is None:
+        local = trial.local_energies(occ,theta,V,chunk,hop_observer=hop_observer,progress=progress)
+    else:
+        if reference is not None or joint.trial is not trial or not np.array_equal(theta,joint.theta):
+            raise ValueError('A joint derivative pool requires its original unweighted state')
+        from fullpf_kernels import local_energies
+        local = local_energies(trial,theta,occ,V,chunk,hop_observer,progress,joint=joint)
     energy = float(np.dot(weights,local).real)
     var = float(np.dot(weights,abs(local-energy)**2))
     return Evaluation(occ,logs,weights,energy,local,var,

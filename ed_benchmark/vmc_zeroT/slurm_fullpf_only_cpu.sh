@@ -61,7 +61,8 @@ else
 fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
-  --global-probability "${GLOBAL_PROBABILITY:-0.05}" --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
+  --global-probability "${GLOBAL_PROBABILITY:-0.05}" --balanced-probability "${BALANCED_PROBABILITY:-0}"
+  --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
   --pair-basis "${PAIR_BASIS:-ab}" --sc-origins "${SC_ORIGINS:-1}"
   --pair-background "${PAIR_BACKGROUND:-normal}" --pair-window "${PAIR_WINDOW:-0.15}" --shell-sector "${SHELL_SECTOR:-auto}" --shell-index "${SHELL_INDEX:-0}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"

@@ -9,6 +9,7 @@ from contextlib import nullcontext
 import numpy as np
 from numba import njit
 from unrestricted_compiled import _logpf_one
+from fullpf_joint import write_root
 
 jit = njit(cache=True, nogil=True, fastmath=False, error_model="numpy")
 logpf = jit(_logpf_one)
@@ -63,13 +64,82 @@ def _entry(s, x, r, i, j):
 
 @jit
 def _matrix(s, x, r):
-    a = np.empty((len(x), len(x)), np.complex128)
-    for i in range(len(x)):
-        a[i, i] = 0.
+    """R F R.T with one contiguous row of R F as scratch."""
+    f,sites = s[0],s[1]
+    n = len(x)
+    a = np.empty((n,n),np.complex128)
+    if r.shape[1] == 1:
+        for i in range(n):
+            for j in range(n):
+                a[i,j] = f[x[i],x[j]]
+        return a
+    tmp = np.empty(len(f),np.complex128)
+    for i in range(n):
+        a[i,i] = 0.
+        tmp[:] = 0.
+        for t in range(r.shape[1]):
+            site = sites[x[i],t]
+            z = r[i,t]
+            if z != 0.:
+                for u in range(len(f)):
+                    tmp[u] += z*f[site,u]
         for j in range(i):
-            a[i, j] = _entry(s, x, r, i, j)
-            a[j, i] = -a[i, j]
+            h = 0j
+            for t in range(r.shape[1]):
+                h += tmp[sites[x[j],t]]*r[j,t]
+            a[i,j],a[j,i] = h,-h
     return a
+
+
+@jit
+def _root_logpf(matrix):
+    """Complex log Pfaffian with pivoting. Divide twice per row, not per entry."""
+    a = matrix.copy()
+    n = len(a)
+    value = 0j
+    for k in range(0,n,2):
+        pivot = k+1
+        best = abs(a[k,pivot])
+        for j in range(k+2,n):
+            candidate = abs(a[k,j])
+            if candidate > best:
+                best, pivot = candidate,j
+        if best <= np.finfo(np.float64).tiny:
+            return complex(-np.inf,0.)
+        if not np.isfinite(best):
+            return complex(np.nan,np.nan)
+        if pivot != k+1:
+            for j in range(k,n):
+                a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
+            for i in range(k,n):
+                a[i,k+1],a[i,pivot] = a[i,pivot],a[i,k+1]
+            value += 1j*np.pi
+        p = a[k,k+1]
+        value += np.log(p)
+        for i in range(k+2,n):
+            u, v = a[k+1,i]/p, a[k,i]/p
+            for j in range(i+1,n):
+                z = a[i,j]+(u*a[k,j]-v*a[k+1,j])
+                a[i,j],a[j,i] = z,-z
+    return value
+
+
+@jit
+def _root_logs(s, occ, constant):
+    logs = np.empty(len(occ),np.complex128)
+    for i,x in enumerate(occ):
+        r = _row_data(s,x)
+        logs[i] = _root_logpf(_matrix(s,x,r)) + (_jastrow(s,x) + constant)
+    return logs
+
+
+def root_logs(prepared,occ,chunk):
+    """Full complex logs, including configuration-independent Jastrow term."""
+    s = parameters(prepared)
+    batches = [occ[i:i+chunk] for i in range(0,len(occ),chunk)]
+    def run(batch):
+        return _root_logs(s,batch,prepared.jconstant)
+    return np.concatenate(_map(run,batches,prepared.trial.pf_threads))
 
 
 @jit
@@ -127,83 +197,134 @@ def _inverse(a):
 
 
 @jit
-def _change(s, x, r, a, inv, y, ry, updating):
-    """Return the signed ratio and small skew Woodbury factors.
+def _move(s, x, r, a, inv, y, ry, slot):
+    """Exact rank <= 3 backflow update for one particle hop.
 
-    A' - A = E D - D.T E.T. E selects *all* rows changed by occupancy
-    backflow. D has half the change on the selected-selected block. The
-    complex transposes are algebraic, not conjugate transposes.
+    Excluding the moving slot, R changes only in columns src and dst.
+    Write that change as U V.T, V = (e_src, e_dst), and form
+        D = V.T F R.T + 1/2 V.T F V U.T.
+    Then delta A = U D - D.T U.T. The moving slot contributes a
+    separate row and column, with the other two D rows zero at slot.
+    U.T is stored as sparse lists of particle slots and coefficients.
     """
+    f, sites, _, _, _, _ = s
+    src, dst = x[slot], y[slot]
     n = len(x)
-    ids = np.empty(n, np.int64)
-    rank = 0
+    ids = np.empty((3,n),np.int64)
+    vals = np.empty((3,n),np.complex128)
+    counts = np.zeros(3,np.int64)
+    ids[0,0], vals[0,0], counts[0] = slot, 1., 1
+    # Multiple contributions at a site are combined before counting it.
+    left = np.zeros(n,np.complex128)
+    right = np.zeros(n,np.complex128)
     for i in range(n):
-        changed = x[i] != y[i]
-        for t in range(r.shape[1]):
-            changed |= r[i, t] != ry[i, t]
-        if changed:
-            ids[rank] = i
+        if i != slot:
+            for t in range(r.shape[1]):
+                v = ry[i,t]-r[i,t]
+                if v != 0.:
+                    if sites[x[i],t] == src:
+                        left[i] += v
+                    elif sites[x[i],t] == dst:
+                        right[i] += v
+                    else:
+                        raise ValueError('One-body move altered a third backflow column')
+    rank = 1
+    for p in range(2):
+        vector = left if p == 0 else right
+        for i in range(n):
+            if vector[i] != 0.:
+                ids[rank,counts[rank]] = i
+                vals[rank,counts[rank]] = vector[i]
+                counts[rank] += 1
+        if counts[rank]:
             rank += 1
-    ids = ids[:rank]
-    d = np.empty((rank, n), np.complex128)
-    for l, i in enumerate(ids):
-        for j in range(n):
-            d[l, j] = _entry(s, y, ry, i, j) - a[i, j] if i != j else 0j
-    for l, i in enumerate(ids):
-        for k in range(l):
-            j = ids[k]
-            h = .25 * (d[l, j] - d[k, i])
-            d[l, j], d[k, i] = h, -h
-    small = np.zeros((2*rank, 2*rank), np.complex128)
-    # W.T = (A^{-1} [E, D.T]).T
-    wt = np.empty((2*rank, n), np.complex128)
-    if rank == 1 and not updating:
-        ratio = 1. + 0j
-        for j in range(n):
-            ratio += d[0, j] * inv[j, ids[0]]
-        return ratio, ids, d, small, wt
-    for l, i in enumerate(ids):
-        for j in range(n):
-            wt[l, j] = -inv[i, j]
-            wt[l+rank, j] = 0.
-        for k in range(n):
-            v = d[l, k]
+    d = np.empty((rank,n),np.complex128)
+    for j in range(n):
+        d[0,j] = _entry(s,y,ry,slot,j)-a[slot,j] if j != slot else 0j
+    if rank > 1:
+        primary = src if left[ids[1,0]] != 0. else dst
+        for l in range(1,rank):
+            site = primary if l == 1 else dst
             for j in range(n):
-                wt[l+rank, j] -= v * inv[k, j]
-    for l, i in enumerate(ids):
-        for k, j in enumerate(ids):
-            small[l, k] = inv[i, j]
-            h = (1. if l == k else 0.) - wt[rank+l, j]
-            small[rank+l, k], small[k, rank+l] = h, -h
-            if k < l:
                 h = 0j
-                for t in range(n):
-                    h += wt[rank+k, t] * d[l, t] - wt[rank+l, t] * d[k, t]
-                small[rank+l, rank+k], small[rank+k, rank+l] = .5*h, -.5*h
+                if j != slot:
+                    for t in range(r.shape[1]):
+                        h += f[site,sites[x[j],t]]*r[j,t]
+                    if site == src:
+                        h += .5*f[src,dst]*right[j]
+                    else:
+                        h -= .5*f[src,dst]*left[j]
+                d[l,j] = h
+    # wt = (inv @ [U,D.T]).T. In rank 1 only its first row is
+    # needed to evaluate a proposal. Defer the rest until acceptance.
+    wt = np.zeros((2*rank,n),np.complex128)
+    small = np.zeros((2*rank,2*rank),np.complex128)
     if rank == 1:
-        ratio = small[1, 0]
-    else:
-        sign = -1. if rank*(rank+1)//2 % 2 else 1.
-        ratio = sign * np.exp(logpf(small))
-    return ratio, ids, d, small, wt
+        ratio = 1.+0j
+        for j in range(n):
+            ratio -= d[0,j]*inv[slot,j]
+            wt[0,j] = -inv[slot,j]
+        small[1,0], small[0,1] = ratio,-ratio
+        return ratio,ids,vals,counts,d,small,wt
+    for l in range(rank):
+        for p in range(counts[l]):
+            i, v = ids[l,p], vals[l,p]
+            for j in range(n):
+                wt[l,j] -= v*inv[i,j]
+    np.dot(d,inv,wt[rank:])
+    for l in range(rank):
+        for j in range(n):
+            wt[rank+l,j] = -wt[rank+l,j]
+    for l in range(rank):
+        for k in range(rank):
+            h = 1.+0j if l == k else 0j
+            for p in range(counts[k]):
+                i, v = ids[k,p], vals[k,p]
+                h -= v*wt[rank+l,i]
+            small[rank+l,k], small[k,rank+l] = h,-h
+            if k < l:
+                z = 0j
+                for p in range(counts[l]):
+                    z += vals[l,p]*wt[k,ids[l,p]]
+                small[l,k], small[k,l] = z,-z
+                z = 0j
+                for j in range(n):
+                    z += wt[rank+k,j]*d[l,j] - wt[rank+l,j]*d[k,j]
+                small[rank+l,rank+k], small[rank+k,rank+l] = .5*z,-.5*z
+    sign = -1. if rank*(rank+1)//2 % 2 else 1.
+    ratio = sign*np.exp(logpf(small))
+    return ratio,ids,vals,counts,d,small,wt
 
 
 @jit
-def _commit(a, inv, ids, d, small, wt, check):
-    try:
-        sol = np.linalg.solve(small, wt)
-    except Exception:
-        return False
-    correction = wt.T @ sol
-    for l, i in enumerate(ids):
-        for j in range(len(a)):
-            a[i, j] += d[l, j]
-            a[j, i] -= d[l, j]
-    for i in range(len(a)):
-        for j in range(i):
-            inv[i, j] += .5 * (correction[i, j] - correction[j, i])
-            inv[j, i] = -inv[i, j]
-    return _stable(a, inv, check)
+def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
+    rank, n = d.shape
+    if rank == 1:
+        wt[1] = -(d[0] @ inv)
+        s = 1./small[1,0]
+        for i in range(n):
+            u, v = wt[0,i]*s, wt[1,i]*s
+            for j in range(i):
+                inv[i,j] += u*wt[1,j]-v*wt[0,j]
+                inv[j,i] = -inv[i,j]
+    else:
+        try:
+            sol = np.linalg.solve(small,wt)
+        except Exception:
+            return False
+        correction = wt.T @ sol
+        for i in range(n):
+            for j in range(i):
+                inv[i,j] += .5*(correction[i,j]-correction[j,i])
+                inv[j,i] = -inv[i,j]
+    for l in range(rank):
+        for p in range(counts[l]):
+            i, v = ids[l,p], vals[l,p]
+            for j in range(n):
+                a[i,j] += v*d[l,j]
+                a[j,i] -= v*d[l,j]
+            a[i,i] = 0.
+    return _stable(a,inv,check)
 
 
 @jit
@@ -220,8 +341,51 @@ def _empty_site(x, scratch, index):
 
 
 @jit
+def _balanced_site(x, src, filled, u):
+    """Uniform hop at fixed intra-triangle density interaction.
+
+    The source slot is uniform over particles. A hop inside its triangle
+    qualifies, as does a hop from occupancy m to an (m-1)-triangle.
+    Its reverse has the same number of destinations because the two
+    occupancies are interchanged. Return src if no destination exists.
+    """
+    filled[:] = False
+    for i in x:
+        filled[i] = True
+    home = 3*(src//3)
+    m = int(filled[home])+int(filled[home+1])+int(filled[home+2])
+    candidates = np.empty(len(filled),np.int64)
+    count = 0
+    for i in range(0,len(filled),3):
+        if i != home:
+            v = int(filled[i])+int(filled[i+1])+int(filled[i+2])
+            if v != m-1:
+                continue
+        for j in range(i,i+3):
+            if not filled[j]:
+                candidates[count] = j
+                count += 1
+    if count == 0:
+        return src
+    return candidates[min(count-1,int(u*count))]
+
+
+def balance_choices(rng, shape, probability, global_probability):
+    """Conditional on no global replacement. A negative entry means uniform."""
+    if not (0. <= probability < 1.-global_probability):
+        raise ValueError('Keep a positive weight for uniform particle hops')
+    if probability == 0.:
+        return np.empty((shape[0],0))
+    cutoff = probability/(1.-global_probability)
+    z = rng.random(shape)
+    z[z >= cutoff] = -1.
+    z /= cutoff
+    return z
+
+
+@jit
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
-           sweep_size, burn, thin, frames, dense):
+           sweep_size, burn, thin, frames, dense, balance=None):
     x = start.copy()
     filled = np.empty(len(s[0]), np.bool_)
     saved = np.empty((frames, len(x)), np.int64)
@@ -232,35 +396,53 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         raise ValueError("Chain starts at a node")
     inv, safe = _inverse(a)
     accepted, globals_accepted, locals_seen, rebuilds, fallbacks = 0, 0, 0, 1, 0
+    nbal, abal, stuck = 0, 0, 0
     since = 0
     for step in range(len(slots)):
         gi = global_ids[step]
+        balanced, idle = False,False
         if gi >= 0:
             y = replacements[gi].copy()
         else:
             locals_seen += 1
             y = x.copy()
-            y[slots[step]] = _empty_site(x, filled, empties[step])
+            if balance is not None and len(balance) and balance[step] >= 0.:
+                balanced = True
+                nbal += 1
+                src = x[slots[step]]
+                y[slots[step]] = _balanced_site(x,src,filled,balance[step])
+                idle = y[slots[step]] == src
+                stuck += int(idle)
+            else:
+                y[slots[step]] = _empty_site(x, filled, empties[step])
         ry = _row_data(s, y)
         full = dense or gi >= 0 or not safe
         if not full:
-            ratio, ids, d, small, wt = _change(s, x, r, a, inv, y, ry, True)
+            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step])
             delta = np.log(abs(ratio)) + _jhop(s, x, x[slots[step]], y[slots[step]])
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
             fallbacks += int(gi < 0)
             trial_a = _matrix(s, y, ry)
-            trial_lp = logpf(trial_a).real + _jastrow(s, y)
+            if gi >= 0 and not dense and safe:
+                # Only a probability is needed. Rebuild accepted roots with
+                # the signed Pfaffian. Never use sqrt(det) for a phase.
+                _, ld = np.linalg.slogdet(trial_a)
+                logabs = .5*ld if np.isfinite(ld) else logpf(trial_a).real
+            else:
+                logabs = logpf(trial_a).real
+            trial_lp = logabs + _jastrow(s,y)
             delta = trial_lp - lp
         if np.isnan(delta):
             raise FloatingPointError("Nonfinite Metropolis probability")
-        if logu[step] < 2. * delta:
+        if not idle and logu[step] < 2. * delta:
+            abal += int(balanced)
             accepted += 1
             globals_accepted += int(gi >= 0)
             x, r = y, ry
             since += 1
             lp += delta
-            if full or since >= 32 or not _commit(a, inv, ids, d, small, wt, since % 8 == 0):
+            if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0):
                 a = _matrix(s, x, r)
                 lp = logpf(a).real + _jastrow(s, x)
                 inv, safe = _inverse(a)
@@ -269,7 +451,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         sweep = step // sweep_size
         if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
             saved[(sweep-burn)//thin] = np.sort(x)
-    return saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds, fallbacks
+    return saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds, fallbacks, nbal, abal, stuck
 
 
 def _map(fn, args, threads):
@@ -315,16 +497,20 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
         progress(0, steps, f'compiled chains={chains}, samples={samples}, burn={burn}, thin={thin}')
     slots, empties, glob, repl, logu = proposals(sampler.rng, chains, steps, trial.g.Ns, trial.nf,
         getattr(trial, 'global_probability', .05))
+    balance = balance_choices(sampler.rng,slots.shape,getattr(trial,'balanced_probability',0.),
+                              getattr(trial,'global_probability',.05))
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
-                      sampler.sweep_size, burn, thin, frames, dense)
+                      sampler.sweep_size, burn, thin, frames, dense, balance[b])
     results = _map(run, list(range(chains)), trial.pf_threads)
     sampler.occ = np.stack([r[1] for r in results])
-    accepted, accepted_global, ratios, builds, fallbacks = np.sum(
+    accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck = np.sum(
         [r[2:] for r in results], axis=0).tolist()
     sampler.last_kernel_stats = dict(kernel='fused', ratios=ratios, full_fallbacks=fallbacks,
                                      root_rebuilds=builds, global_attempted=len(repl),
-                                     global_accepted=accepted_global)
+                                     global_accepted=accepted_global, balanced_attempted=nbal,
+                                     balanced_accepted=abal, balanced_blocked=stuck,
+                                     uniform_accepted=accepted-accepted_global-abal)
     if progress:
         progress(steps, steps, str(sampler.last_kernel_stats))
     return np.stack([r[0] for r in results], axis=1).reshape(-1, trial.nf)[:samples], accepted/(chains*steps)
@@ -419,7 +605,7 @@ def _minor(s, x, r, inv, gt, h, y, ry):
 
 
 @jit
-def _energy(s, roots, edge_i, edge_j, edge_t, v, observe):
+def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     for b, x in enumerate(roots):
@@ -433,6 +619,8 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe):
         a = _matrix(s, x, r)
         inv, safe = _inverse(a)
         gt, h = _products(s, x, r, inv, False)
+        if joint is not None and safe:
+            write_root(joint,b,x,filled,r,inv,gt)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):
             if (filled[i] < 0) == (filled[j] < 0):
                 continue
@@ -451,17 +639,26 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe):
     return out, hops
 
 
-def local_energies(trial, theta, occ, v, chunk, observer, progress):
+def local_energies(trial, theta, occ, v, chunk, observer, progress, joint=None):
     s = parameters(trial.prepare(theta))
     out = np.empty(len(occ), complex)
-    def run(x):
-        return _energy(s, x, trial.edge_i, trial.edge_j, trial.edge_t, float(v), observer is not None)
-    for start in range(0, len(occ), 8*chunk*trial.pf_threads):
-        x = occ[start:start+8*chunk*trial.pf_threads]
+    def run(args):
+        offset, batch = args
+        data = None if joint is None else joint.block(offset,len(batch))
+        energy,hops = _energy(s, batch, trial.edge_i, trial.edge_j, trial.edge_t,
+                              float(v), observer is not None, data)
+        return energy,hops,data
+    # At most one uncompressed derivative block per worker in packed mode.
+    stride = (1 if joint is not None and joint.packed else 8)*chunk*trial.pf_threads
+    for start in range(0, len(occ), stride):
+        x = occ[start:start+stride]
         batches = [x[i:i+chunk] for i in range(0, len(x), chunk)]
-        for a, (e, hops) in enumerate(_map(run, batches, trial.pf_threads)):
+        args = [(start+a*chunk,batch) for a,batch in enumerate(batches)]
+        for a, (e, hops, data) in enumerate(_map(run, args, trial.pf_threads)):
             offset = start + a*chunk
             out[offset:offset+len(e)] = e
+            if joint is not None:
+                joint.receive(offset,data,batches[a])
             if observer:
                 n = np.zeros((len(e), trial.g.Ns))
                 n[np.arange(len(e))[:, None], batches[a]] = 1.

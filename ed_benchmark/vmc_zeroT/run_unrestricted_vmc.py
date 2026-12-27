@@ -280,6 +280,11 @@ def make_trial(g, nf, a):
         trial.global_probability = a.get('global_probability', .05)
         if not 0. < trial.global_probability < 1.:
             raise ValueError('--global-probability must lie strictly between 0 and 1')
+        trial.balanced_probability = a.get('balanced_probability',0.)
+        if not 0. <= trial.balanced_probability < 1.-trial.global_probability:
+            raise ValueError('Require 0 <= balanced-probability < 1 - global-probability')
+        if trial.balanced_probability and not trial.fused_pf:
+            raise ValueError('Balanced hops require the fused Numba Pfaffian sampler')
         trial.pf_threads = a.get('pf_threads', 1)
         if trial.pf_threads < 1:
             raise ValueError('--pf-threads must be positive')
@@ -299,7 +304,7 @@ def source_hashes(a):
     if a.get('trial_kind')=='fullpf_only':
         if a.get('packed_sr'):
             names.append('fullpf_packed.py')
-        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
+        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_joint.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
                       'fullpf_order.py','fullpf_measure_kernels.py','fullpf_vertex.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
@@ -417,14 +422,21 @@ def worker(a):
                       f'lr={phase["learning_rate"]:g}, shift={phase["sr_shift"]:g}',flush=True)
             t0 = time.perf_counter()
             sampling_seconds = 0.
+            joint = None
             if exact is not None:
                 ev = exact.evaluate(trial,theta,a['chunk_size']); acceptance = None
             else:
                 occ,acceptance = sampler.draw(theta,phase['train_samples'],a['burn'],a['thin'],
                     progress=progress('sampling '+label))
                 sampling_seconds = time.perf_counter()-t0
+                if (a.get('trial_kind') == 'fullpf_only' and a.get('compact_sr', False)
+                        and a['optimizer']=='sr' and trial.fused_pf and trial.derivative_kernel=='auto'):
+                    from fullpf_joint import JointDerivatives
+                    joint = JointDerivatives(trial,theta,occ,a['chunk_size'],a['max_jacobian_mib'],
+                        packed=a.get('packed_sr',False) and len(occ)>=a.get('packed_sr_min_samples',1),
+                        scratch=a.get('sr_scratch_dir'))
                 ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
-                    progress=progress('energy '+label))
+                    progress=progress('energy '+label),joint=joint)
             eval_seconds = time.perf_counter()-t0
             fit_mask,validation_mask,fit_chains,validation_chains = split_chains(
                 len(ev.occ),a['chains'],a.get('validation_fraction',.25) if exact is None and a['optimizer']=='bfgs' else 0.)
@@ -437,7 +449,10 @@ def worker(a):
             t0 = time.perf_counter()
             compact_sr = (a.get('trial_kind') == 'fullpf_only' and a.get('compact_sr', False)
                           and exact is None and a['optimizer'] == 'sr')
-            if compact_sr:
+            if joint is not None:
+                grad,jac,alloc = joint.finish(fit_ev)
+                del joint
+            elif compact_sr:
                 if a.get('packed_sr') and len(fit_ev.occ)>=a.get('packed_sr_min_samples',1):
                     from fullpf_packed import packed_gradient as gradient_builder
                 else:
@@ -733,7 +748,7 @@ def worker(a):
     if a.get('trial_kind') == 'fullpf_only' and final.psi is None:
         from fullpf_stats import energy_diagnostics
         summary.update(energy_diagnostics(final.local, a['chains']))
-        summary.update(global_probability=trial.global_probability,
+        summary.update(global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
                        final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
                        final_sampler=final_sampler.last_kernel_stats)
     summary.update(order_summary)
@@ -917,7 +932,7 @@ def check_resume_settings(saved, settings):
                     geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     if settings.get('trial_kind')=='fullpf_only':
-        defaults.update(global_probability=.05,shell_sector='auto',shell_index=0,pair_window=.15,
+        defaults.update(global_probability=.05,balanced_probability=0.,shell_sector='auto',shell_index=0,pair_window=.15,
                         pair_background='normal',packed_sr=False,
                         pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)

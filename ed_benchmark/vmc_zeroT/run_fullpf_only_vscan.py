@@ -39,6 +39,8 @@ def production_parser():
                    help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
     p.add_argument('--global-probability', type=float, default=.05,
                    help='Fraction of uniform whole-configuration proposals, in (0,1)')
+    p.add_argument('--balanced-probability', type=float, default=0.,
+                   help='Unconditional weight of symmetric hops preserving triangle interaction energy')
     p.add_argument('--pf-threads', type=int, default=1,
                    help='Number of independent chain and energy workers')
     p.add_argument('--random-seeds',type=int,default=20,

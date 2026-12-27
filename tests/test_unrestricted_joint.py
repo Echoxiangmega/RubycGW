@@ -1,0 +1,184 @@
+"""Independent dense and finite-difference checks of the fullpf fast path."""
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip('numba')
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT'))
+from unrestricted_ansatz import FullSpaceTrial, primitive_geometry, mc_evaluation, logpf_batch
+from fullpf_joint import JointDerivatives
+from fullpf_kernels import parameters, _matrix, _inverse, _row_data, _move, _commit_move
+
+
+def trial_data(bf, seed=2107):
+    rng = np.random.default_rng(seed)
+    t = FullSpaceTrial(primitive_geometry(2,2),8,backflow=bf!='off',kernel_backend='numba')
+    t.fused_pf, t.pf_threads = True, 2
+    theta = rng.normal(size=t.nparam)*.12
+    if bf == 'zero':
+        theta[-2*t.nb:] = 0.
+    if bf == 'pure':
+        theta[-2*t.nb:] = 0.
+        theta[-1] = .03
+    x = np.stack([np.sort(rng.choice(t.g.Ns,t.nf,replace=False)) for _ in range(26)])
+    return t,theta,x
+
+
+@pytest.mark.parametrize('packed',[False,True])
+@pytest.mark.parametrize('bf',['off','zero','pure','complex'])
+def test_joint_derivatives_and_coordinate_differences(packed,bf):
+    t,theta,x = trial_data(bf)
+    joint = JointDerivatives(t,theta,x,4,100,packed)
+    ev = mc_evaluation(t,theta,x,3.7,4,chains=2,joint=joint)
+    g,d,info = joint.finish(ev)
+    assert info['joint_derivatives'] and info['joint_derivative_fallbacks']==0
+    assert not hasattr(joint,'op')
+    ref = t.dense_logderivatives(x,theta)
+    eps = 1.e-6
+    vector = np.random.default_rng(928).normal(size=t.nparam)
+    diff = (np.exp(t.logpsi(x,theta+eps*vector)-ev.logs)
+            -np.exp(t.logpsi(x,theta-eps*vector)-ev.logs))/(2*eps)
+    np.testing.assert_allclose(ref@vector,diff,atol=2.e-7,rtol=1.e-7)
+    ref -= ref.mean(axis=0)
+    ref /= np.sqrt(len(x))
+    force = 2*(ev.local-ev.local.mean())/np.sqrt(len(x))
+    np.testing.assert_allclose(d.columns(np.arange(t.nparam)),np.vstack([ref.real,ref.imag]),
+                               atol=3.e-12,rtol=3.e-11)
+    np.testing.assert_allclose(g,(ref.conj().T@force).real,atol=3.e-11,rtol=3.e-11)
+
+
+@pytest.mark.parametrize('bf',['off','zero','pure','complex'])
+def test_three_column_updates_match_independent_dense_wavefunctions(bf):
+    t,theta,xs = trial_data(bf)
+    s = parameters(t.prepare(theta))
+    rng = np.random.default_rng(463)
+    ranks = set()
+    for x0 in xs[:8]:
+        x = x0.copy()
+        r = _row_data(s,x)
+        a = _matrix(s,x,r)
+        inv,ok = _inverse(a)
+        assert ok
+        for i in range(11):
+            slot = rng.integers(t.nf)
+            y = x.copy()
+            y[slot] = rng.choice(np.setdiff1d(np.arange(t.g.Ns),x))
+            ry = _row_data(s,y)
+            ratio,ids,vals,counts,d,small,wt = _move(s,x,r,a,inv,y,ry,slot)
+            ranks.add(len(d))
+            assert len(d)<=3
+            pair = t._parts(np.stack([x,y]),theta)[1]
+            logs = logpf_batch(pair)
+            np.testing.assert_allclose(ratio,np.exp(logs[1]-logs[0]),rtol=1.e-9,atol=1.e-9)
+            ok = _commit_move(a,inv,ids,vals,counts,d,small,wt,True)
+            assert ok
+            np.testing.assert_allclose(a,pair[1],rtol=2.e-12,atol=2.e-12)
+            np.testing.assert_allclose(inv,np.linalg.inv(pair[1]),rtol=2.e-8,atol=2.e-8)
+            x,r = y,ry
+    if bf in ('off','zero'):
+        assert ranks=={1}
+    if bf=='complex':
+        assert 3 in ranks and 2 in ranks
+
+
+def test_joint_wrong_pool_and_memory_limit():
+    t,theta,x = trial_data('complex')
+    with pytest.raises(MemoryError):
+        JointDerivatives(t,theta,x,4,1.e-6,False)
+    op = JointDerivatives(t,theta,x,4,100,True)
+    with pytest.raises(ValueError,match='original unweighted'):
+        mc_evaluation(t,theta+.03,x,2.,4,chains=2,joint=op)
+    ev = mc_evaluation(t,theta,x,2.,4,chains=2,joint=op)
+    ev.weights[0] += 1.e-6
+    with pytest.raises(ValueError,match='original uniform'):
+        op.finish(ev)
+
+def test_balanced_detailed_balance_every_configuration():
+    """Enumerate every forward and reverse move on three triangles."""
+    from itertools import combinations
+    from fullpf_kernels import _balanced_site
+    ns = 9
+    scratch = np.empty(ns,bool)
+    seen = [0,0,0]
+    for n in range(1,ns):
+        for x in combinations(range(ns),n):
+            occ = np.array(x)
+            counts = np.bincount(occ//3,minlength=3)
+            for src in x:
+                cand = [j for j in range(ns) if j not in x and
+                        (j//3 == src//3 or counts[j//3] == counts[src//3]-1)]
+                if not cand:
+                    assert _balanced_site(occ,src,scratch,.4) == src
+                    seen[2] += 1
+                for k,dst in enumerate(cand):
+                    assert _balanced_site(occ,src,scratch,(k+.5)/len(cand)) == dst
+                    y = list(x)
+                    y[y.index(src)] = dst
+                    new = np.bincount(np.array(y)//3,minlength=3)
+                    np.testing.assert_array_equal(np.sort(new),np.sort(counts))
+                    back = [j for j in range(ns) if j not in y and
+                            (j//3 == dst//3 or new[j//3] == new[dst//3]-1)]
+                    assert len(cand)==len(back) and src in back
+                    seen[int(src//3==dst//3)] += 1
+    assert min(seen)>0
+
+
+@pytest.mark.parametrize('bf',['off','complex'])
+def test_balanced_sampler_replay_and_stats(bf):
+    from unrestricted_ansatz import Metropolis
+    from fullpf_kernels import draw, balance_choices
+    t,theta,_ = trial_data(bf)
+    t.global_probability = .07
+    t.balanced_probability = .65
+    results = []
+    for dense,threads in [(False,1),(False,2),(True,1)]:
+        t.pf_threads=threads
+        m = Metropolis(t,theta,4117,6,10)
+        x,acc = draw(m,theta,192,8,2,dense=dense)
+        stats = m.last_kernel_stats
+        assert 0 < stats['balanced_accepted'] < stats['balanced_attempted']
+        assert stats['uniform_accepted'] > 0
+        total = sum(stats[k+'_accepted'] for k in ('balanced','uniform','global'))
+        assert total/(6*10*(8+32*2)) == acc
+        results.append((x,acc,m.occ))
+    for z in results[1:]:
+        for actual,expected in zip(z,results[0]):
+            np.testing.assert_array_equal(actual,expected)
+    rng = np.random.default_rng(724)
+    state = rng.bit_generator.state
+    balance_choices(rng,(32,16),0.,.05)
+    assert rng.bit_generator.state == state
+    with pytest.raises(ValueError):
+        balance_choices(rng,(3,6),.95,.05)
+
+def test_signed_root_logs_with_unordered_slots_and_separated_scales():
+    from fullpf_kernels import root_logs,_root_logpf
+    rng = np.random.default_rng(374)
+    for bf in ('off','zero','complex'):
+        t,theta,x = trial_data(bf)
+        x[::2] = x[::2,::-1]
+        logs = root_logs(t.prepare(theta),x,7)
+        np.testing.assert_allclose(np.exp(logs-t.logpsi(x,theta)),1.,atol=1.e-11,rtol=1.e-11)
+    for n in (2,8,24,66,88):
+        a = rng.normal(size=(n,n))+1j*rng.normal(size=(n,n))
+        for scale in (1.e-60,1.,1.e60):
+            z = (a-a.T)*scale
+            computed = _root_logpf(z)
+            expected = logpf_batch(z[None,:,:])[0]
+            assert abs(np.exp(computed-expected)-1.)<1.e-9
+    assert np.isneginf(_root_logpf(np.zeros((6,6),complex)).real)
+
+
+def test_fused_only_and_positive_uniform_weight():
+    from run_unrestricted_vmc import make_trial
+    g=primitive_geometry(2,2)
+    a = dict(trial_kind='fullpf_only',geometry='primitive',ansatz='pfaffian',pf_engine='legacy',
+             backflow='bond',jastrow_shells=4,balanced_probability=.3,global_probability=.05)
+    with pytest.raises(ValueError,match='Balanced hops'):
+        make_trial(g,8,a)
+    a.update(pf_engine='fused')
+    for b in (np.nan,-.001,.95,1.):
+        with pytest.raises(ValueError,match='balanced-probability'):
+            make_trial(g,8,dict(a,balanced_probability=b))
