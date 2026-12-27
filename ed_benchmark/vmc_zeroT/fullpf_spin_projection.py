@@ -37,7 +37,7 @@ def check_hamiltonian(sec,sites,hopping,density):
 
 def projected_spin_draw(s, starts, n_up, sector, rng, frames, burn=16, thin=2,
                         threads=1, global_probability=.01, micro=None, global_filter=False,
-                        correction_span=1):
+                        correction_span=1, local_filter=False):
     """Use nonzero projected starts. Never move a slot across spin sectors."""
     s,x,l,u,d = _check_sector(s,starts,n_up)
     sec = spin_maps(sector,l)
@@ -54,16 +54,16 @@ def projected_spin_draw(s, starts, n_up, sector, rng, frames, burn=16, thin=2,
         log = _images(s,0.,sec.inverse,x[i:i+1])[0]
         return _walk(s,0.,sec.inverse,sec.forward,sec.coeff,False,x[i],log,
                      slots[i],empty[i],gi[i],repl,logu[i],np.empty(0),pick[i],outer[i],
-                     bounds,warm,stride,frames,False,global_filter)
+                     bounds,warm,stride,frames,False,global_filter,local_filter)
     results = _map(run,list(range(len(x))),threads)
     occ = np.stack([v[0] for v in results],axis=1).reshape(-1,u+d)
     if not np.all((occ<l).sum(1)==u):
         raise RuntimeError('Broken spin-sector conservation')
-    acc,moved,inner,nodes,cost = np.sum([v[2] for v in results],axis=0).tolist()
+    acc,moved,inner,nodes,cost,screened = np.sum([v[2] for v in results],axis=0).tolist()
     total = tests*len(x)
     attempts = steps*len(x)*micro
     return occ,occ[-len(x):].copy(),dict(acceptance=acc/total,moved=moved/total,
-        raw_hops=attempts,correction_span=correction_span,outer_steps=total,
+        raw_hops=attempts,local_screened=screened,correction_span=correction_span,outer_steps=total,
         inner_acceptance=inner/attempts,nodes=nodes,projected_endpoints=cost)
 
 

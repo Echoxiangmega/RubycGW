@@ -120,6 +120,15 @@ def _root_logpf(matrix):
 
 
 @jit
+def _pivot_floor(best):
+    # Only discard entries strictly below the pivot. Near ties and
+    # extreme scales retain the original overflow-safe complex modulus.
+    if not 1.e-150 < best < 1.e150:
+        return 0.
+    return (best*best)*(1.-32.*np.finfo(np.float64).eps)
+
+
+@jit
 def _logpf_upper(a):
     """Destructive pivoted log Pfaffian. Access only the upper triangle."""
     n = len(a)
@@ -127,10 +136,15 @@ def _logpf_upper(a):
     for k in range(0,n,2):
         pivot = k+1
         best = abs(a[k,pivot])
+        floor = _pivot_floor(best)
         for j in range(k+2,n):
-            candidate = abs(a[k,j])
+            z = a[k,j]
+            if z.real*z.real + z.imag*z.imag < floor:
+                continue
+            candidate = abs(z)
             if candidate > best:
                 best, pivot = candidate,j
+                floor = _pivot_floor(best)
         if best <= np.finfo(np.float64).tiny:
             return complex(-np.inf,0.)
         if not np.isfinite(best):
@@ -484,7 +498,8 @@ def balance_choices(rng, shape, probability, global_probability):
 
 @jit
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
-           sweep_size, burn, thin, frames, dense, balance=None, global_filter=False):
+           sweep_size, burn, thin, frames, dense, balance=None, global_filter=False,
+           local_filter=False):
     x = start.copy()
     filled = np.empty(len(s[0]), np.bool_)
     saved = np.empty((frames, len(x)), np.int64)
@@ -495,7 +510,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         raise ValueError("Chain starts at a node")
     inv, safe = _inverse(a)
     accepted, globals_accepted, locals_seen, rebuilds, fallbacks = 0, 0, 0, 1, 0
-    nbal, abal, stuck = 0, 0, 0
+    nbal, abal, stuck, screened = 0, 0, 0, 0
     since = 0
     work = _move_workspace(len(x),len(s[0]))
     for step in range(len(slots)):
@@ -504,16 +519,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         threshold = logu[step]
         if gi >= 0:
             y = replacements[gi].copy()
-            if global_filter:
-                # Factor the two MH tests using a single uniform variate.
-                # If the Jastrow test fails, skip the cubic Pfaffian.
-                dj = _jastrow(s,y)-_jastrow(s,x)
-                if threshold >= 2.*dj:
-                    sweep = step // sweep_size
-                    if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
-                        saved[(sweep-burn)//thin] = np.sort(x)
-                    continue
-                threshold += max(0.,2.*dj)
+            dj = _jastrow(s,y)-_jastrow(s,x) if global_filter else 0.
         else:
             locals_seen += 1
             y = x.copy()
@@ -526,11 +532,22 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
                 stuck += int(idle)
             else:
                 y[slots[step]] = _empty_site(x, filled, empties[step])
+            dj = _jhop(s,x,x[slots[step]],y[slots[step]])
+        if (gi >= 0 and global_filter) or (gi < 0 and local_filter):
+            # With one uniform u, log(u) < min(0,2*dJ) + min(0,2*dPf).
+            # Only the second stage needs the backflow rows and Pfaffian.
+            if threshold >= 2.*dj:
+                screened += int(gi < 0)
+                sweep = step // sweep_size
+                if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
+                    saved[(sweep-burn)//thin] = np.sort(x)
+                continue
+            threshold += max(0.,2.*dj)
         ry = _row_data(s, y)
         full = dense or gi >= 0 or not safe
         if not full:
             ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work)
-            delta = np.log(abs(ratio)) + _jhop(s, x, x[slots[step]], y[slots[step]])
+            delta = np.log(abs(ratio)) + dj
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
             fallbacks += int(gi < 0)
@@ -562,7 +579,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         sweep = step // sweep_size
         if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
             saved[(sweep-burn)//thin] = np.sort(x)
-    return saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds, fallbacks, nbal, abal, stuck
+    return saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds, fallbacks, nbal, abal, stuck, screened
 
 
 def _map(fn, args, threads):
@@ -613,12 +630,13 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
                       sampler.sweep_size, burn, thin, frames, dense, balance[b],
-                      getattr(trial,'global_filter',False))
+                      getattr(trial,'global_filter',False),getattr(trial,'local_filter',False))
     results = _map(run, list(range(chains)), trial.pf_threads)
     sampler.occ = np.stack([r[1] for r in results])
-    accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck = np.sum(
+    accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck, screened = np.sum(
         [r[2:] for r in results], axis=0).tolist()
-    sampler.last_kernel_stats = dict(kernel='fused', ratios=ratios, full_fallbacks=fallbacks,
+    sampler.last_kernel_stats = dict(kernel='fused', ratios=ratios-screened, full_fallbacks=fallbacks,
+                                     local_attempted=ratios, local_screened=screened,
                                      root_rebuilds=builds, global_attempted=len(repl),
                                      global_accepted=accepted_global, balanced_attempted=nbal,
                                      balanced_accepted=abal, balanced_blocked=stuck,

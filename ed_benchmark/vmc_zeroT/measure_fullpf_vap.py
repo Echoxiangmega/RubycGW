@@ -62,6 +62,7 @@ def main(argv=None):
                              v['global_probability'],v['balanced_probability'],v.get('raw_burn',0),
                              a.correction_span)
     t.global_filter = v.get('global_filter',False)
+    t.local_filter = v.get('local_filter',False)
     t.global_probability = v['global_probability']
     t.balanced_probability = v['balanced_probability']
     a.output.mkdir(parents=True,exist_ok=False)

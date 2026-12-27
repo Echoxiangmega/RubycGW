@@ -139,6 +139,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
   --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
 if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then CMD+=(--global-filter); fi
+if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then CMD+=(--local-filter); fi
 if [[ -n "${MC_SEED:-}" ]]; then CMD+=(--mc-seed "$MC_SEED"); fi
 if [[ "${PACKED_SR:-0}" == 1 ]]; then
   CMD+=(--packed-sr --packed-layout "${PACKED_LAYOUT:-active}" --packed-sr-min-samples "${PACKED_SR_MIN_SAMPLES:-1}")

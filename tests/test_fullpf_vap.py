@@ -590,3 +590,86 @@ def test_screening_variance_and_repeated_rows():
         exact,info = validation_values(t,th,sec,2.4,x,logs,16,budget,912)
         assert info['energy_method']=='complete' and info['probe_error_per_site']==0.
         np.testing.assert_array_equal(exact,np.repeat(exact[0],len(x)))
+
+@pytest.mark.parametrize('balanced',[0.,.45])
+def test_local_filter_dense_replay(balanced):
+    """Replay the complete two-factor decision including rejected snapshots."""
+    from fullpf_kernels import (_chain,parameters,proposals,balance_choices,
+                                _empty_site,_balanced_site)
+    t,th,p = system(4)
+    prep = t.prepare(th)
+    rng = np.random.default_rng(52104)
+    steps = 1024
+    slots,empty,gi,repl,logu = proposals(rng,1,steps,t.g.Ns,t.nf,.05)
+    bal = balance_choices(rng,slots.shape,balanced,.05)[0]
+    x = p.occ[17].copy()
+    scratch = np.empty(t.g.Ns,bool)
+    expected = []
+    screened = 0
+    for n in range(steps):
+        s = slots[0,n]
+        if gi[0,n]>=0:
+            y = repl[gi[0,n]].copy()
+        else:
+            y = x.copy()
+            if len(bal) and bal[n]>=0:
+                y[s] = _balanced_site(x,x[s],scratch,bal[n])
+            else:
+                y[s] = _empty_site(x,scratch,empty[0,n])
+        # Direct amplitudes in arbitrary particle order, independent of _move.
+        roots = np.stack([x,y])
+        dj = np.diff(prep.jastrow(roots))[0]
+        dl = np.diff(prep.logabspsi(roots))[0]
+        df = dl-dj
+        forward = min(0.,2*dj)+min(0.,2*df)
+        reverse = min(0.,-2*dj)+min(0.,-2*df)
+        assert abs(forward-reverse-2*dl)<1.e-11
+        if gi[0,n]<0 and logu[0,n]>=2*dj:
+            screened += 1
+        if logu[0,n]<forward:
+            x = y
+        expected.append(np.sort(x))
+    assert screened>0
+    for dense in (True,False):
+        actual = _chain(parameters(prep),p.occ[17],slots[0],empty[0],gi[0],
+                        repl,logu[0],1,0,1,steps,dense,bal,True,True)
+        np.testing.assert_array_equal(actual[0],expected)
+        assert actual[10]==screened
+
+
+def test_span_benchmark_paired_controls():
+    from benchmark_fullpf_vap import scan
+    t,th,_ = system()
+    t.pf_threads = 1
+    t.local_filter = True
+    t.global_filter = True
+    sec = projectors(t.g,'gamma','A1')
+    rows = list(scan(t,th,2.4,sec,4,32,5,3,4,442,0.1,[1,2],[0,3],.2))
+    assert len(rows)==4
+    for full,noise in zip(rows[::2],rows[1::2]):
+        assert full['difference_from_full']==0.
+        assert noise['energy_method']=='paired_probes'
+        assert noise['difference_from_full']==noise['E_per_site']-full['E_per_site']
+        assert full['raw_hops']==noise['raw_hops']==(4*5+32*3)*4
+        assert full['local_screened']==noise['local_screened']>0
+        assert full['sampling_s']==noise['sampling_s']
+        assert 'ess_per_cpu_s' in full and 'ess_per_cpu_s' not in noise
+    assert rows[0]['outer_steps']==116 and rows[2]['outer_steps']==76
+
+def test_pivot_prefilter_extremes_and_near_ties():
+    from fullpf_kernels import _logpf_upper
+    rng = np.random.default_rng(4145)
+    for scale in (1.e-215,1.e-155,1.e-122,1.,1.e124,1.e153,1.e202):
+        for _ in range(6):
+            a,b,c,d,e,f = rng.normal(size=6)+1j*rng.normal(size=6)
+            b = a*1j*(1+np.finfo(float).eps)
+            c *= .1
+            mat = np.array([[0,a,b,c],[-a,0,d,e],[-b,-d,0,f],[-c,-e,-f,0]])
+            got = _logpf_upper(scale*mat)
+            ref = np.log(a*f-b*e+c*d)+2*np.log(scale)
+            assert abs(np.exp(got-ref)-1)<1.e-12
+        # Force two very different magnitudes in one pivot row.
+        u,v = (1.e-210,1.e195) if scale<1 else (1.e195,1.e-210)
+        a = np.zeros((4,4),complex)
+        a[0,1],a[2,3],a[0,2],a[1,3] = u,1.,1j*v,1.
+        assert abs(np.exp(_logpf_upper(a)-np.log(u-1j*v))-1)<1.e-12

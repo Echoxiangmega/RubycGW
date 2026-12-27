@@ -86,6 +86,7 @@ def scan(t,theta,v,sector,chains,samples,burn,thin,micro,seed,global_probability
                            theta_sha256=theta_sha256,threads=t.pf_threads,seed=rng,
                            burn=burn,thin=thin,micro=micro,chains=chains,samples=samples,
                            global_filter=getattr(t,'global_filter',False),
+                           local_filter=getattr(t,'local_filter',False),
                            global_probability=global_probability,balanced_probability=balanced_probability,
                            sampling_s=sampling,energy_s=evaluation,total_s=sampling+evaluation,
                            sampling_cpu_s=sampling_cpu,energy_cpu_s=energy_cpu,
@@ -119,6 +120,7 @@ if __name__ == '__main__':
                         help='With --spans, start at 0 and optionally compare paired screening estimates')
     parser.add_argument('--repeats',type=int,default=1)
     parser.add_argument('--balanced-probability',type=float,default=0.)
+    parser.add_argument('--local-filter',action='store_true')
     parser.add_argument('--global-filter',action='store_true')
     parser.add_argument('--global-probability',type=float,default=.01)
     for name,value in (('samples',512),('burn',32),('thin',1),('chains',16),
@@ -129,6 +131,7 @@ if __name__ == '__main__':
     sec = projectors(t.g,a.momentum,a.point)
     if a.spans:
         t.global_filter = a.global_filter
+        t.local_filter = a.local_filter
         rows = []
         for row in scan(t,theta,cfg['V'],sec,a.chains,a.samples,a.burn,a.thin,
                         t.nf if a.micro is None else a.micro,a.seed,a.global_probability,
@@ -136,8 +139,8 @@ if __name__ == '__main__':
             rows.append(row)
             runner.write_csv(a.output,rows)
     else:
-        if a.budgets!=[0] or a.repeats!=1 or a.balanced_probability or a.global_filter:
-            parser.error('Specify --spans to use budgets, repeats, balanced moves or global filter')
+        if a.budgets!=[0] or a.repeats!=1 or a.balanced_probability or a.global_filter or a.local_filter:
+            parser.error('Specify --spans to use budgets, repeats, balanced moves or filters')
         rows = compare(t,theta,cfg['V'],sec,a.chains,a.samples,a.burn,a.thin,
                        a.micro or t.nf,a.seed,a.global_probability)
         runner.write_csv(a.output,rows)

@@ -114,14 +114,14 @@ def correction_schedule(burn, thin, frames, micro, span):
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          boundaries, burn, thin, frames, direct, global_filter):
+          boundaries, burn, thin, frames, direct, global_filter, local_filter):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
         raise ValueError('Chain starts at a projected node')
     saved = np.empty((frames,len(x)), np.int64)
     amplitudes = np.empty((frames,len(coeff)), np.complex128)
-    accepted = moved = inner = nodes = cost = 0
+    accepted = moved = inner = nodes = cost = screened = 0
     filled = np.empty(len(s[0]), np.bool_)
     for step in range(len(outer)):
         if direct:
@@ -135,8 +135,9 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
             idx = _pick(a,pick[step])
             sl = slice(boundaries[step],boundaries[step+1])
             result = _chain(s, inverse[idx,x], slots[sl], empties[sl], glob[sl], repl,
-                            logu[sl], sl.stop-sl.start, 0, 1, 1, False, balance[sl],global_filter)
+                            logu[sl], sl.stop-sl.start, 0, 1, 1, False, balance[sl],global_filter,local_filter)
             inner += result[2]
+            screened += result[10]
             y = np.sort(forward[idx,result[1]])
         if np.array_equal(y,x):
             accepted += 1
@@ -155,7 +156,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
         if step >= burn and (step+1-burn) % thin == 0:
             k = (step+1-burn)//thin - 1
             saved[k], amplitudes[k] = x, logs
-    return saved, amplitudes, (accepted, moved, inner, nodes, cost)
+    return saved, amplitudes, (accepted, moved, inner, nodes, cost, screened)
 
 
 class ProjectedSampler:
@@ -224,16 +225,17 @@ class ProjectedSampler:
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,
-                         self.direct,getattr(self.trial,'global_filter',False))
+                         self.direct,getattr(self.trial,'global_filter',False),
+                         getattr(self.trial,'local_filter',False))
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()
         images = np.stack([v[1] for v in results],axis=1).reshape(samples,-1)
-        acc, moved, inner, nodes, cost = np.sum([v[2] for v in results],axis=0).tolist()
+        acc, moved, inner, nodes, cost, screened = np.sum([v[2] for v in results],axis=0).tolist()
         total = self.chains*tests
         attempts = self.chains*steps*micro
         stats = dict(raw_hops=attempts,correction_span=self.correction_span,
-                     outer_steps=total, acceptance=acc/total, moved=moved/total,
+                     outer_steps=total,local_screened=screened,acceptance=acc/total, moved=moved/total,
                      proposed_nodes=nodes, projected_endpoints=cost,
                      inner_acceptance=None if self.direct else inner/attempts)
         return occ, images, stats

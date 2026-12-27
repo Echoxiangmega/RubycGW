@@ -120,11 +120,21 @@ python ed_benchmark/vmc_zeroT/validate_fullpf_vap_ed.py --nf 4 --warm 16 \
 
 单粒子跃迁只需要 H=F+G Pᵀ 在两个端点与对应 backflow 行支撑之间的矩阵元。对至少 144 个轨道、支撑宽度不超过 8 的稀疏 backflow，直接计算这些元。双粒子关联保留完整 H。采样链复用秩三更新的工作数组，跳跃行先与 F 作一次收缩。计算 log Pf 时只更新上三角并保留主元交换的负号。
 
-原始 `run_fullpf_only_vscan.py` 和投影训练都可加 `--global-filter`，两个 Slurm 脚本对应 `GLOBAL_FILTER=1`，默认关闭。该选项仅用于 fused 内核。设全局均匀提议的 Jastrow 指数差为 dJ、log|Pf| 差为 dF，依次使用 min(1,exp(2dJ)) 和 min(1,exp(2dF)) 两个检验。联合接受率的正反比为 exp(2dJ+2dF)，保留目标分布。第一关失败就不算新 Pf。两因子反向补偿时联合接受率可能降低，强关联与弱关联的收益不同，建议比较 ESS/s。局域提议保持原算法。
+原始 `run_fullpf_only_vscan.py` 和投影训练都可加 `--global-filter`、`--local-filter`，两个 Slurm 脚本分别对应 `GLOBAL_FILTER=1`、`LOCAL_FILTER=1`，均默认关闭。两个开关只用于 fused 内核。设全局均匀提议的 Jastrow 指数差为 dJ、log|Pf| 差为 dF，依次使用 min(1,exp(2dJ)) 和 min(1,exp(2dF)) 两个检验。联合接受率的正反比为 exp(2dJ+2dF)，保留目标分布。第一关失败就不算新 Pf。两因子反向补偿时联合接受率可能降低，强关联与弱关联的收益不同，建议比较 ESS/s。
+
+`--local-filter` 把同一分解用于单粒子跳跃，包括保持三角形相互作用能的提议。先使用原占据列表在 O(Nf) 时间计算 dJ。若第一关拒绝，跳过新 backflow 行、Pfaffian 比值和逆矩阵更新，仍按原计划记录停留样本。输出 `local_screened` 为提前拒绝次数。该算法满足详细平衡，但轨迹会变化。为检查速度与慢变量，固定普通 VMC 末态可以运行
+
+```bash
+python benchmark_fullpf_mixing.py "$RAW" --output mixing.json \
+  --threads 1 --chains 16 --samples 1024 --burn 96 --thin 3 --repeat 3 \
+  --rng-seed 932310 --mixtures .01,.4 --global-filter --compare-local-filter
+```
+
+每个种子成对比较开关两侧，轮换执行顺序，同时记录能量、三角形粒子对密度、CO 分量及允许时的 K 点密度。各项误差都用链均值估计。同一个种子的两条轨迹有共同随机数，不宜当作两个独立样本合并。
 
 ## 固定双组分的接口
 
-`fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。`projected_spin_draw` 支持与单组分相同的 `correction_span` 参数。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
+`fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。`projected_spin_draw` 支持与单组分相同的 `correction_span` 参数。普通及投影的双组分采样均支持 `global_filter` 和 `local_filter`。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
 
 ## 一次评估不同扇区的初始能量
 

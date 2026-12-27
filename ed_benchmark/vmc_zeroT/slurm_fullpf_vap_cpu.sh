@@ -36,6 +36,7 @@ base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --balanced-probability "${BALANCED:-0.4}"
       --momentum "${MOMENTUM:-gamma}")
 if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then base+=(--global-filter); fi
+if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then base+=(--local-filter); fi
 if [[ "${SKIP_BEFORE:-0}" == 1 ]]; then base+=(--skip-before); fi
 if [[ -n "${MICRO:-}" ]]; then base+=(--micro "$MICRO"); fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then base+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi

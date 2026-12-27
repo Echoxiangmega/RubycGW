@@ -84,7 +84,8 @@ def _check_sector(s,starts,n_up):
 
 
 def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
-                global_probability=.05, sweep_size=None, dense=False):
+                global_probability=.05, sweep_size=None, dense=False,
+                global_filter=False, local_filter=False):
     """Use fused single-hop and whole-state moves at fixed spin populations.
 
     Supply prepared kernel arrays and one nonzero start per chain. Output is
@@ -101,7 +102,7 @@ def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
     slots,empty,gi,repl,logu = sector_proposals(rng,chains,steps,l,u,d,global_probability)
     def sample(i):
         return _chain(s,starts[i],slots[i],empty[i],gi[i],repl,logu[i],
-                      sweep,burn,thin,frames,dense,np.empty(0))
+                      sweep,burn,thin,frames,dense,np.empty(0),global_filter,local_filter)
     results = _map(sample,list(range(chains)),threads)
     snapshots = np.stack([r[0] for r in results],axis=1).reshape(-1,nf)
     final = np.stack([r[1] for r in results])
@@ -109,6 +110,7 @@ def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
         raise RuntimeError('Spin-sector conservation failed')
     stats = dict(n_up=u,n_down=d,attempted=steps*chains,accepted=sum(r[2] for r in results),
                  global_attempted=len(repl),global_accepted=sum(r[3] for r in results),
+                 local_screened=sum(r[10] for r in results),
                  rebuilds=sum(r[5] for r in results),fallbacks=sum(r[6] for r in results))
     return snapshots,final,stats
 

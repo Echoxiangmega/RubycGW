@@ -203,6 +203,7 @@ def run(a):
     t.global_probability = a.global_probability
     t.balanced_probability = a.balanced_probability
     t.global_filter = a.global_filter
+    t.local_filter = a.local_filter
     sector = projectors(t.g,a.momentum,a.point,a.tr,a.phase)
     v = cfg['V']
     chain = sampler(t,sector,a,0)
@@ -217,6 +218,8 @@ def run(a):
     # Preserve the resume key of runs made before these optional controls.
     if signature['correction_span'] == 1:
         signature.pop('correction_span')
+    if not signature['local_filter']:
+        signature.pop('local_filter')
     if signature['eval_probes'] == 0:
         signature.pop('eval_probes')
     if signature['full_from'] == 0:
@@ -239,7 +242,7 @@ def run(a):
                samples=a.samples,eval_samples=a.eval_samples,chains=a.chains,
                burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,rng_seed=a.seed,
                global_probability=a.global_probability,balanced_probability=a.balanced_probability,
-               global_filter=a.global_filter,
+               global_filter=a.global_filter,local_filter=a.local_filter,
                measure_orders=False,pair_basis='off',pair_samples=0,mode='mc',optimizer='sr')
     history = []
     first = None
@@ -297,6 +300,7 @@ def main(argv=None):
     p.add_argument('--momentum',default='gamma',help='gamma, K, Kp, M, q1,q2 or off')
     p.add_argument('--point',choices=POINTS,default='none')
     p.add_argument('--sr-scratch-dir',type=Path,help='Existing local directory for file-backed SR derivatives')
+    p.add_argument('--local-filter',action='store_true',help='Early Jastrow test for local proposals')
     p.add_argument('--global-filter',action='store_true',help='Early Jastrow test for global proposals')
     p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')

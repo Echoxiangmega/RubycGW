@@ -12,6 +12,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('run',type=Path,help='Completed full-space Pfaffian checkpoint directory')
     p.add_argument('--output',type=Path,required=True)
+    p.add_argument('--compare-local-filter',action='store_true',
+                   help='Compare both local factorization settings with matched seeds')
+    p.add_argument('--global-filter',action='store_true',default=None,
+                   help='Use two-stage global proposals for every case')
     p.add_argument('--mixtures',nargs='+',default=['.05,0','.005,0','.005,.4','.005,.8'],
                    help='Unconditional weights global,balanced. The remainder is uniform hopping.')
     for name,default in [('threads',3),('chains',32),('samples',2048),('thin',2),('burn',64),
@@ -43,6 +47,8 @@ def main():
         p.error('Final parameters do not match the summary')
     cfg.update(pf_engine='fused',kernel_backend='numba',pf_threads=a.threads,amplitude_kernel='cached',
                packed_sr=False,packed_layout='active',sr_scratch_dir=None,balanced_probability=0.)
+    if a.global_filter is not None:
+        cfg['global_filter'] = a.global_filter
     g,nf = runner.geometry(cfg)
     if result['Ns']!=g.Ns or result['Nf']!=nf or result['torus_matrix']!=g.M.tolist():
         p.error('Geometry does not match the summary')
@@ -68,14 +74,17 @@ def main():
                   Ns=g.Ns,Nf=nf,V=cfg['V'],seed=cfg['seed'],source_theta_sha256=digest,
                   source_sha256=runner.source_hashes(cfg),runs=runs)
     a.output.parent.mkdir(parents=True,exist_ok=True)
+    switches = (False,True) if a.compare_local_filter else (t.local_filter,)
+    cases = [(i,filtered) for i in range(len(mixtures)) for filtered in switches]
     for repeat in range(a.repeat):
-        for i in (range(len(mixtures)) if not repeat%2 else reversed(range(len(mixtures)))):
+        for i,filtered in (cases if not repeat%2 else reversed(cases)):
+            t.local_filter = filtered
             t.global_probability,t.balanced_probability = mixtures[i]
             seed = a.rng_seed+1+repeat*len(mixtures)+i
             sampler = runner.Metropolis(t,theta,seed,a.chains)
-            start = time.perf_counter()
+            start,cpu = time.perf_counter(),time.process_time()
             x,rate = sampler.draw(theta,a.samples,a.burn,a.thin)
-            secs = time.perf_counter()-start
+            secs,cpu_s = time.perf_counter()-start,time.process_time()-cpu
             ev = runner.mc_evaluation(t,theta,x,cfg['V'],32,chains=a.chains)
             n = np.zeros((len(x),g.Ns),np.int8)
             n[np.arange(len(x))[:,None],x] = 1
@@ -83,7 +92,8 @@ def main():
             pairs = (triangles*(triangles-1)).sum(axis=1)/(2*triangles.shape[1])
             contrast = counts[x%6].sum(axis=1)
             record = dict(repeat=repeat,global_probability=t.global_probability,balanced_probability=t.balanced_probability,
-                seed=seed,sampling_s=secs,acceptance=rate,steps=sampler.last_kernel_stats,
+                global_filter=t.global_filter,local_filter=t.local_filter,
+                seed=seed,sampling_s=secs,sampling_cpu_s=cpu_s,acceptance=rate,steps=sampler.last_kernel_stats,
                 energy_per_site=stat(ev.local.real/g.Ns,secs),pairs_per_triangle=stat(pairs,secs),
                 co_projection=stat(contrast,secs))
             if has_k:
