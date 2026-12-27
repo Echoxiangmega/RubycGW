@@ -188,7 +188,7 @@ python "$D/project_fullpf_mode.py" "$RUN_K" results/check_{k0,k,lc0,lc} \
 
 - 预先生成各链的随机数，独立执行整条链。每次更新包括 backflow 改变的所有行。累计 32 次接受后重建矩阵，每 8 次接受核对逆矩阵残差，病态矩阵和危险的小比值切换到直接重算。相同初态和随机数下，线程数不改变采样序列。新旧算法的随机数消费顺序不同。
 - 旧全构型替换概率是 5%，默认保留。其余提议为均匀选择一个占据轨道和一个空轨道进行交换。两种提议对称。`GLOBAL_PROBABILITY` 必须在 0 和 1 之间，减小它可能降低穿越节点分隔区域的能力。查看 `history.csv` 的 `sampler_*` 列以及 `summary.json` 的 `final_sampler`。比较 `energy_ess_estimate`、`energy_split_rhat` 和独立链误差。能量有效样本数是方差比估计，不能用来代替配对统计或线搜索重加权的 ESS。
-- 利用 \(\partial_{\operatorname{Im} F}\log\Psi=i\partial_{\operatorname{Re} F}\log\Psi\) 存储复导数，复 backflow 同理，Jastrow 导数单独按实数存。保留原实数 SR 方程和正则化。设样本数为 M、实参数个数为 p，默认当 \(2M<p\) 且 \(2M\le4096\) 时用样本空间 Cholesky。小系统 \(p\le\min(2M,8192)\) 用参数空间 Cholesky。其余情况用检查残差的 CG。可调 `SR_DUAL_MAX_ROWS`。检查 `cg_relative_residual`、`sr_regularization_retries`、`sr_shift_effective`，区分固定正则化与自适应加强。内存预算参数 `MAX_JACOBIAN_MIB` 只限制导数矩阵本身。
+- 利用 \(\partial_{\operatorname{Im} F}\log\Psi=i\partial_{\operatorname{Re} F}\log\Psi\) 存储复导数，复 backflow 同理，Jastrow 导数单独按实数存。保留原实数 SR 方程和正则化。设样本数为 M、实参数个数为 p，Python 入口默认当 \(2M<p\) 且 \(2M\le4096\) 时用样本空间 Cholesky。小系统 \(p\le\min(2M,8192)\) 用参数空间 Cholesky。其余情况用检查残差的 CG。可调 `SR_DUAL_MAX_ROWS`。检查 `cg_relative_residual`、`sr_regularization_retries`、`sr_shift_effective`，区分固定正则化与自适应加强。内存预算参数 `MAX_JACOBIAN_MIB` 只限制导数矩阵本身。
 - `history.csv` 分开记录 `sampling_seconds`、`local_energy_seconds`、`gradient_seconds`、`direction_seconds` 和 `line_search_seconds`。末态独立采样、历史投影和新配对测量另计。要模拟高统计量重测，可先用 `PAIR_SAMPLES=512` 筛选，再对已选分支用 `measure_fullpf_order.py` 独立重测。新测量目录也能直接参与标度比较。
 
 ### 受限内存与本地临时盘
@@ -260,7 +260,9 @@ python ed_benchmark/vmc_zeroT/benchmark_fullpf_orbitals.py --fixed-sz \
     --threads 3 --chains 12 --samples 96 --output results/fixed_spin.json
 ```
 
-这个接口只采样给定的变分波函数。无自旋训练入口仍使用原来的哈密顿量，不能把自旋测试解读为 spinful 的能量或超导结果。
+同一文件中的 `sector_local_energy(s, occ, n_up, hopping, density, threads=1, chunk=32)` 可在已有的非零构型上计算守恒各自旋粒子数的局域能。全部索引按先上后下的自旋轨道排列。给定 `hopping=(i,j,t)`，每项只填一次，加入 \(t c_i^\dagger c_j + t^* c_j^\dagger c_i\)。不另加负号。两个自旋的跃迁需要分别提供。给定 `density=(a,b,V)`，每项加入 \(V n_a n_b\)，相同指标可表示单体势。没有默认的 U 或 V。
+
+在上面的命令中另加 `--energy-u 4` 并更换输出路径，可用两份相同的 Ruby 跃迁加 \(U n_{i\uparrow}n_{i\downarrow}\) 做局域能压力测试。这里的 U 是测试设置。小系统用 36 个 Fock 态逐项构造完整矩阵，核对所有构型的局域能，包括复跃迁、跨自旋 backflow 和密度作用。无自旋训练入口仍使用原来的哈密顿量。尚未把自旋模型接入整套 SR 训练或配对诊断。
 
 ### 只保存构型逆矩阵的 SR
 
@@ -283,6 +285,8 @@ python ed_benchmark/vmc_zeroT/benchmark_fullpf_refine.py "$RUN288" \
 ```
 
 `PACKED_LAYOUT` 可以在续算时切换。inverse 要求 fused Numba 和自动解析导数。小于 `PACKED_SR_MIN_SAMPLES` 的阶段仍走原紧凑求解器。通过 `history.csv` 中的 `jacobian_storage`、`jacobian_bytes`、`derivative_workspace_bytes` 和 `joint_derivative_fallbacks` 核对实际运行路径。`SR_BLAS_THREADS` 单独控制求解器里的 BLAS 线程，不改变各条链和小矩阵求逆的 BLAS 限制。设置为 0 时保留环境设置。
+
+CPU 数组脚本在至少 200 个格点且启用紧凑导数的情况下，默认把求解器 BLAS 线程数设为 `PF_THREADS`，采样和小矩阵求逆仍为单线程 BLAS。默认 `SR_DUAL_MAX_ROWS=4095`，使得 2048 个复样本开始进入带残差检查的样本空间 CG，低于这一阈值的常规大格点任务仍用 Cholesky。需要 `threadpoolctl` 才能局部切换 BLAS 线程。设置 `SR_BLAS_THREADS=0 SR_DUAL_MAX_ROWS=4096` 可恢复原脚本的求解器配置。手动指定的求解器及 packed 存储各自的限制照常生效。
 
 ### 不预设单一质心动量的配对诊断
 
@@ -319,3 +323,20 @@ python "$D/measure_fullpf_order.py" "$RUN216" --mixed-q all --basis ab \
 - `mixed_pair_mode.npz` 内含复系数、实空间模式和验证链曲线。跨尺寸只允许在全部所需动量同时存在时迁移。不支持的动量不会被舍弃。分析程序核对全部复系数、物理参数、键标签和摘要。
 - 可指定 `gamma k kprime m1 m2 m3` 的子集及允许的分数坐标，例如 `1/6,1/6`。单尺寸 `all` 得到的全部动量通常无法直接迁移到其他尺寸。模式维度大时应检查更换发现链后的稳定性。参数 `--mixed-max-mib` 默认 2048，只约束额外的配对矩阵，不含本征分解工作区及原有观测。
 - 即使实空间本征向量非均匀，也不能仅由一组有限样本判定平移对称性破缺。比较能量、独立优化、独立测量和多个尺寸。
+
+冻结外部模式后，默认仍用后半链验证。若目标构型来自一次全新独立的重测，可加 `--independent-mixed` 使用全部目标链。程序要求指定 `--mixed-mode` 并核对原始发现链种子与本次种子不同。发现模式必须先选定，不应再通过比较目标能量或信号调整。旧模式文件若缺少发现种子，保留默认分链。每次重测还会核对已有训练摘要中的初态或末态哈希，不再依赖训练时的临时盘。
+
+### 费米能附近的简并和动量混合
+
+若测了配对，同时保存三张表。已有目录只要在 `pair_blocks.npz` 中保留了按链分开的 `spatial` 矩阵，也可以单独重算。
+
+```bash
+python ed_benchmark/vmc_zeroT/fullpf_fermi.py "$RUN" --output results/fermi_recheck
+```
+
+- `momentum_subspaces.csv` 对每个原胞动量内简并的裸能带求占据之和。先按链求和再计算误差，结果不随简并子空间内部的幺正变换改变。
+- `fermi_shells.csv` 对整个环面上相同裸能量的所有态求和。`nk_boundary_bare_particles` 与 `nk_boundary_capacity` 给出裸费米边界壳的填入数和容量。`nk_boundary_occupation` 是相互作用波函数在这个子空间的期望粒子数。
+- `nk_contrast` 取裸谱最后一个全满壳与第一个空壳的每轨道平均占据之差，跳过部分填充壳。两壳的能量间隔记为 `nk_contrast_delta_e`。若缺少一边则写 null。这个差跨越有限能量区间，不能当作热力学极限中的准粒子权重。
+- `momentum_coherence.csv` 给出 \(W_Q=\sum_{k,a,b}|\langle c^\dagger_{ka}c_{k+Q,b}\rangle|^2/N_f\)，a、b 是六个原胞轨道。用不同链的内积消除自乘偏差，用整链 jackknife 估计误差。所有波矢之和为 \(\mathrm{Tr}(G^2)/N_f\)。非零 Q 的信号可提示一体密度矩阵是否混合了不同动量。它与配对质心动量、行列式总动量是三个不同概念。统计涨落允许个别估计为负。平移对称的有限尺寸态即便存在强密度关联也可能完全没有这类一体信号。
+
+所有表都对应实际环面允许的离散 k，没有连续费米面插值。应结合开壳层对照以及多尺寸结果判断。复测脚本只读旧目录，输出新的表和 `fermi_summary.json`。

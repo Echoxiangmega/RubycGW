@@ -1,0 +1,71 @@
+{
+  "settings": "288 sites, 88 particles, 1 origin, RNG seed 762. One compiled worker. Wall time for accumulate alone, JIT warmed. Hop and energy checked separately.",
+  "data": {
+    "ab": {
+      "roots": 128,
+      "original_seconds": [
+        4.7954328790001455,
+        4.5380324449997715
+      ],
+      "sparse_seconds": [
+        2.226306223999927,
+        2.1276611280009092
+      ],
+      "checks": {
+        "pair": {
+          "max_abs_difference": 1.3222735540588198e-14,
+          "relative_norm_difference": 6.828244005581846e-14
+        },
+        "rho": {
+          "max_abs_difference": 8.712807536246498e-15,
+          "relative_norm_difference": 3.642917552518413e-14
+        },
+        "spatial": {
+          "max_abs_difference": 1.128337310851621e-12,
+          "relative_norm_difference": 4.660801131692476e-14
+        },
+        "energy": {
+          "max_abs_difference": 1.4536330801176215e-12,
+          "relative_norm_difference": 4.226295169604927e-15
+        },
+        "hop": {
+          "max_abs_difference": 1.625906180984341e-12,
+          "relative_norm_difference": 3.744543452156006e-14
+        }
+      }
+    },
+    "extended": {
+      "roots": 32,
+      "original_seconds": [
+        12.167696017999333,
+        11.014960410999265
+      ],
+      "sparse_seconds": [
+        4.883332088000316,
+        3.983543901000303
+      ],
+      "checks": {
+        "pair": {
+          "max_abs_difference": 1.0352834169332474e-13,
+          "relative_norm_difference": 9.719737294309265e-14
+        },
+        "rho": {
+          "max_abs_difference": 2.9083817348740066e-14,
+          "relative_norm_difference": 4.5773046059076554e-14
+        },
+        "spatial": {
+          "max_abs_difference": 9.268791855071603e-13,
+          "relative_norm_difference": 4.8670302521969936e-14
+        },
+        "energy": {
+          "max_abs_difference": 1.1010722470973495e-12,
+          "relative_norm_difference": 4.350255237654713e-15
+        },
+        "hop": {
+          "max_abs_difference": 7.609548629352536e-13,
+          "relative_norm_difference": 3.5092968192211495e-14
+        }
+      }
+    }
+  }
+}

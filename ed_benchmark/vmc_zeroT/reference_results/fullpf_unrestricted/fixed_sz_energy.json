@@ -1,0 +1,62 @@
+[
+  {
+    "physical_sites": 216,
+    "orbitals": 432,
+    "total_particles": 132,
+    "tested": "fixed-Sz sampler and local energy only",
+    "sector_stats": {
+      "n_up": 66,
+      "n_down": 66,
+      "attempted": 31680,
+      "accepted": 15090,
+      "global_attempted": 1537,
+      "global_accepted": 184,
+      "rebuilds": 582,
+      "fallbacks": 0
+    },
+    "chains": 12,
+    "threads": 3,
+    "sampling_seconds": 5.2870091359982325,
+    "frames": 8,
+    "proposals": 31680,
+    "proposals_per_second": 5992.045632056307,
+    "acceptance": 0.47632575757575757,
+    "max_scaled_ratio_error": 9.074926447524353e-14,
+    "compact_F_only_GiB_8192": 11.3642578125,
+    "local_energy_seconds": 0.8781120329986152,
+    "energy_samples": 96,
+    "model": "same Ruby hopping for both spins plus U n_up n_down",
+    "U": 4.0,
+    "max_abs_local_energy": 60.95822281947223
+  },
+  {
+    "physical_sites": 288,
+    "orbitals": 576,
+    "total_particles": 176,
+    "tested": "fixed-Sz sampler and local energy only",
+    "sector_stats": {
+      "n_up": 88,
+      "n_down": 88,
+      "attempted": 42240,
+      "accepted": 19975,
+      "global_attempted": 2151,
+      "global_accepted": 201,
+      "rebuilds": 745,
+      "fallbacks": 0
+    },
+    "chains": 12,
+    "threads": 3,
+    "sampling_seconds": 11.070417143000668,
+    "frames": 8,
+    "proposals": 42240,
+    "proposals_per_second": 3815.5743775839983,
+    "acceptance": 0.47289299242424243,
+    "max_scaled_ratio_error": 2.556041776728968e-13,
+    "compact_F_only_GiB_8192": 20.21484375,
+    "local_energy_seconds": 1.9737927189999027,
+    "energy_samples": 96,
+    "model": "same Ruby hopping for both spins plus U n_up n_down",
+    "U": 4.0,
+    "max_abs_local_energy": 71.5276764868702
+  }
+]

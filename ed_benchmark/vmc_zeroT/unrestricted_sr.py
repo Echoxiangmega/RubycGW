@@ -67,12 +67,17 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     if mismatch > max(1e-12,tol*.01):
         raise ValueError('Sample force does not reproduce the full SR gradient')
     start = time.perf_counter()
-    norms = design.norms(0) if hasattr(design, 'norms') else np.einsum('ij,ij->j',design,design)
+    row_diagonal = None
+    if hasattr(design,'preconditioner_norms'):
+        norms,row_diagonal = design.preconditioner_norms()
+    else:
+        norms = design.norms(0) if hasattr(design, 'norms') else np.einsum('ij,ij->j',design,design)
     k = min(rank,design.shape[1],design.shape[0])
     columns = np.argsort(norms,kind='stable')[-k:]
     if hasattr(design, 'columns'):
         selected = design.columns(columns)
-        row_diagonal = design.norms(1)
+        if row_diagonal is None:
+            row_diagonal = design.norms(1)
     else:
         selected = design[:,columns].copy()
         row_diagonal = np.einsum('ij,ij->i',design,design)

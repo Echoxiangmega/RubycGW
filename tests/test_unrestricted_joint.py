@@ -251,6 +251,16 @@ def test_inverse_factors_recover_entire_sr_operator(bf,mapped,tmp_path):
     grad,ref,_ = compact_gradient(t,theta,ev,4,100)
     assert d.finite() and info['jacobian_storage'].startswith('inverse')
     assert d.factors.shape == (len(x),t.nf*(t.nf-1)//2)
+    rng=np.random.default_rng(744)
+    ids=np.r_[0,t.norb-1,2*t.norb-1,2*t.norb,t.nparam-1,rng.integers(t.nparam,size=85)]
+    scale=1.+np.sqrt(ref.norms(0))
+    d /= scale
+    ref /= scale
+    for axis,actual in enumerate(d.preconditioner_norms()):
+        np.testing.assert_allclose(actual,ref.norms(axis),rtol=2.e-11,atol=2.e-11)
+    np.testing.assert_allclose(d.columns(ids),ref.columns(ids),atol=1.e-11,rtol=1.e-10)
+    d *= scale
+    ref *= scale
     np.testing.assert_allclose(g,grad,atol=1.e-11,rtol=1.e-10)
     ids = np.arange(t.nparam)
     np.testing.assert_allclose(d.columns(ids),ref.columns(ids),atol=1.e-11,rtol=1.e-10)
@@ -290,3 +300,47 @@ def test_inverse_dense_fallback_preserves_unsafe_rows():
     np.testing.assert_allclose(g,refgrad,atol=1.e-11)
     np.testing.assert_allclose(d@g,ref@refgrad,atol=1.e-10)
     np.testing.assert_allclose(d.columns(np.arange(t.nparam)),ref.columns(np.arange(t.nparam)),atol=1.e-10)
+
+
+@pytest.mark.parametrize('rank',[2,3])
+def test_skew_pivots_update_inverse_without_conjugation(rank):
+    from fullpf_kernels import _skew_update
+    rng=np.random.default_rng(452)
+    n=28
+    for _ in range(24):
+        w=rng.normal(size=(2*rank,n))+1j*rng.normal(size=(2*rank,n))
+        s=rng.normal(size=(2*rank,2*rank))+1j*rng.normal(size=(2*rank,2*rank))
+        s-=s.T.copy()
+        # Force a complete pivot and verify the algebra with an independent LU.
+        s[-1,-2]=42j
+        s[-2,-1]=-42j
+        inv=rng.normal(size=(n,n))+1j*rng.normal(size=(n,n))
+        inv-=inv.T.copy()
+        ref=inv+w.T@np.linalg.solve(s,w)
+        assert _skew_update(inv,s,w)
+        np.testing.assert_allclose(inv,ref,rtol=1.e-11,atol=1.e-11)
+        np.testing.assert_array_equal(inv,-inv.T)
+    before=inv.copy()
+    assert not _skew_update(inv,np.zeros_like(s),w)
+    np.testing.assert_array_equal(inv,before)
+
+
+def test_large_cpu_wrapper_solver_options(tmp_path):
+    import os
+    import subprocess
+    # Stub only the Python entry point to examine the generated command.
+    stub=tmp_path/'python'
+    stub.write_text('#!/bin/bash\nif [[ " $* " == *" --list-seeds "* ]]; then echo -e "0\\tnormal"; else printf "%s\\n" "$@"; fi\n')
+    stub.chmod(0o755)
+    wrapper=Path(__file__).resolve().parents[1]/'ed_benchmark/vmc_zeroT/slurm_fullpf_only_cpu.sh'
+    def args(l,**extra):
+        env=dict(PATH=f"{tmp_path}:{os.environ['PATH']}",SLURM_CPUS_PER_TASK='3',
+                 GEOMETRY='primitive',L1=str(l),L2=str(l),**extra)
+        result=subprocess.run(['bash',str(wrapper)],cwd=tmp_path,env=env,
+                              capture_output=True,check=True,text=True)
+        opts=result.stdout.splitlines()
+        return tuple(opts[opts.index(k)+1] for k in ('--sr-dual-max-rows','--sr-blas-threads'))
+    assert args(6)==('4095','3')
+    assert args(3)==('4096','0')
+    assert args(6,COMPACT_SR='0')==('4096','0')
+    assert args(6,SR_DUAL_MAX_ROWS='1024',SR_BLAS_THREADS='1')==('1024','1')

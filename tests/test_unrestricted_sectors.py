@@ -68,3 +68,58 @@ def test_bad_sector_inputs():
             sector_draw(s,y,4,rng,2)
     with pytest.raises(ValueError):
         sector_draw((s[0],s[1]+1,*s[2:]),x,4,rng,2)
+
+
+@pytest.mark.parametrize('complex_hops',[True,False])
+def test_sector_local_against_entire_fock_space(complex_hops):
+    """36 Fock states, complex backflow, both hopping directions and U."""
+    from itertools import combinations,product
+    from fullpf_sectors import sector_local_energy
+    rng=np.random.default_rng(910)
+    occ=np.array([a+b for a,b in product(combinations(range(4),2),combinations(range(4,8),2))])
+    f=rng.normal(size=(8,8))+1j*rng.normal(size=(8,8))
+    f-=f.T.copy()
+    sites=np.column_stack((np.arange(8),(np.arange(8)+4)%8,(np.arange(8)+1)%8))
+    weights=(rng.normal(size=sites.shape)+1j*rng.normal(size=sites.shape))*.06
+    j=rng.normal(size=(8,8))*.08
+    j+=j.T.copy()
+    s=(f,sites,weights,.5,j,j.sum(1))
+    i=np.array([0,3,2,4,7,6])
+    k=np.array([3,2,1,7,6,5])
+    v=rng.normal(size=6)
+    if complex_hops:
+        v=v+1j*rng.normal(size=6)
+    terms=i,k,v
+    density=np.array([0,1,2,3,2,0]),np.array([4,5,6,7,2,3]),np.array([4.,4.,4.,4.,.17,-.4])
+    basis={tuple(x):row for row,x in enumerate(occ)}
+    h=np.zeros((len(occ),len(occ)),complex)
+    psi=np.empty(len(occ),complex)
+    for b,x in enumerate(occ):
+        z=np.zeros(8)
+        z[x]=1
+        r=np.eye(8,dtype=complex)[x]
+        for row,site in enumerate(x):
+            for t,l in enumerate(sites[site]):
+                r[row,l]+=weights[site,t]*(z[l]-.5)
+        a=r@f@r.T
+        pf=a[0,1]*a[2,3]-a[0,2]*a[1,3]+a[0,3]*a[1,2]
+        psi[b]=pf*np.exp(.5*(z-.5)@j@(z-.5))
+        h[b,b]=sum(val*z[src]*z[dst] for src,dst,val in zip(*density))
+        for left,right,t in zip(*terms):
+            for src,dst,val in [(right,left,t),(left,right,t.conjugate())]:
+                if src in x and dst not in x:
+                    y=x.tolist()
+                    sign=(-1)**y.index(src)
+                    y.remove(src)
+                    sign*=(-1)**sum(l<dst for l in y)
+                    y.append(dst)
+                    h[basis[tuple(sorted(y))],b]+=sign*val
+    expected=(h@psi)/psi
+    for threads in (1,3):
+        actual=sector_local_energy(s,occ,2,terms,density,threads=threads,chunk=5)
+        np.testing.assert_allclose(actual,expected,rtol=2.e-11,atol=2.e-11)
+    np.testing.assert_allclose(sector_local_energy(s,occ,2,None,density),h.diagonal())
+    with pytest.raises(ValueError,match='spin-conserving'):
+        sector_local_energy(s,occ,2,([0],[4],[1.]))
+    with pytest.raises(ValueError,match='real'):
+        sector_local_energy(s,occ,2,None,([0],[4],[2j]))

@@ -2,7 +2,7 @@
 """Stress test the Pfaffian sampler at two orbitals per site.
 
 This exercises general inter-orbital pairing with fixed total N, or with
-separate spin populations. It does not implement a spinful Hamiltonian.
+separate spin populations. Optionally time a fixed-Sz Hubbard local energy.
 """
 import argparse
 import json
@@ -18,7 +18,10 @@ def main():
     parser.add_argument('--chains',type=int,default=12)
     parser.add_argument('--samples',type=int,default=96)
     parser.add_argument('--fixed-sz',action='store_true',help='Keep equal species populations separately fixed')
+    parser.add_argument('--energy-u',type=float,help='Fixed-Sz optional Hubbard on-site U for local-energy timing')
     a = parser.parse_args()
+    if a.energy_u is not None and not a.fixed_sz:
+        parser.error('--energy-u requires --fixed-sz')
     if min(a.chains,a.threads,a.samples)<=0:
         parser.error('Use positive threads, chains and samples')
     for key in ('OPENBLAS_NUM_THREADS','OMP_NUM_THREADS','MKL_NUM_THREADS'):
@@ -107,6 +110,19 @@ def main():
                            proposals_per_second=attempts/seconds,acceptance=accepted/attempts,
                            max_scaled_ratio_error=worst,
                            compact_F_only_GiB_8192=8192*ns*(ns-1)*8/2**30))
+        if a.energy_u is not None:
+            from fullpf_sectors import sector_local_energy
+            h = (np.r_[t.edge_i,t.edge_i+geom.Ns],np.r_[t.edge_j,t.edge_j+geom.Ns],
+                 np.tile(t.edge_t,2))
+            sites_up = np.arange(geom.Ns)
+            interaction = sites_up,sites_up+geom.Ns,np.full(geom.Ns,a.energy_u)
+            sector_local_energy(s,samples[:1],n,h,interaction)
+            start = time.perf_counter()
+            energy = sector_local_energy(s,samples,n,h,interaction,threads=a.threads,chunk=8)
+            report[-1].update(tested='fixed-Sz sampler and local energy only',
+                local_energy_seconds=time.perf_counter()-start,energy_samples=len(samples),
+                model='same Ruby hopping for both spins plus U n_up n_down',
+                U=a.energy_u,max_abs_local_energy=float(np.max(abs(energy))))
         print(json.dumps(report[-1]),flush=True)
         a.output.write_text(json.dumps(report,indent=2)+'\n')
 

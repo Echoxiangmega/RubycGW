@@ -50,15 +50,7 @@ def sector_proposals(rng, chains, steps, sites, n_up, n_down, global_probability
     return slots,empty,glob,random_sector(rng,total,l,u,d),logu
 
 
-def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
-                global_probability=.05, sweep_size=None, dense=False):
-    """Use fused single-hop and whole-state moves at fixed spin populations.
-
-    Supply prepared kernel arrays and one nonzero start per chain. Output is
-    (interleaved snapshots, final starts, stats). This function only draws
-    from the variational probability and does not evaluate an energy.
-    """
-    from fullpf_kernels import _chain,_map
+def _check_sector(s,starts,n_up):
     starts = np.asarray(starts)
     if len(s)!=6:
         raise ValueError('Expected prepared Pfaffian parameters')
@@ -88,6 +80,20 @@ def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
             np.any(starts[:,:u]>=l) or np.any(starts[:,u:]<l)):
         raise ValueError('Invalid sector start or incorrect particle slot order')
     starts = np.ascontiguousarray(starts,dtype=np.int64)
+    return s,starts,l,u,d
+
+
+def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
+                global_probability=.05, sweep_size=None, dense=False):
+    """Use fused single-hop and whole-state moves at fixed spin populations.
+
+    Supply prepared kernel arrays and one nonzero start per chain. Output is
+    (interleaved snapshots, final starts, stats). This function only draws
+    from the variational probability and does not evaluate an energy.
+    """
+    from fullpf_kernels import _chain,_map
+    s,starts,l,u,d = _check_sector(s,starts,n_up)
+    chains,nf = starts.shape
     sweep = nf if sweep_size is None else operator.index(sweep_size)
     if min(chains,frames,thin,sweep,threads)<1 or burn<0:
         raise ValueError('Invalid spin chain schedule')
@@ -105,3 +111,58 @@ def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
                  global_attempted=len(repl),global_accepted=sum(r[3] for r in results),
                  rebuilds=sum(r[5] for r in results),fallbacks=sum(r[6] for r in results))
     return snapshots,final,stats
+
+
+def _edges(data,ns,hopping):
+    """Normalize sparse orbital terms, adding each user entry exactly once."""
+    if data is None:
+        return np.empty(0,np.int64),np.empty(0,np.int64),np.empty(0,complex if hopping else float)
+    i,j,v = map(np.asarray,data)
+    if (i.ndim!=1 or i.shape!=j.shape or i.shape!=v.shape or
+            i.dtype.kind not in 'iu' or j.dtype.kind not in 'iu' or
+            np.any(i<0) or np.any(j<0) or np.any(i>=ns) or np.any(j>=ns) or
+            not np.isfinite(v).all()):
+        raise ValueError('Invalid orbital indices or sparse coupling array')
+    if hopping and (np.any(i==j) or np.any((i<ns//2)!=(j<ns//2))):
+        raise ValueError('Specify distinct spin-conserving hopping endpoints')
+    if not hopping and np.iscomplexobj(v):
+        raise ValueError('Density couplings must be real')
+    return (np.ascontiguousarray(i,np.int64),np.ascontiguousarray(j,np.int64),
+            np.ascontiguousarray(v,complex if hopping else float))
+
+
+def sector_local_energy(s,occ,n_up,hopping,density=None,threads=1,chunk=32):
+    """Local H psi/psi for a specified number-conserving two-species model.
+
+    hopping=(i,j,t) adds t c_i^dagger c_j + conj(t) c_j^dagger c_i once
+    per entry. density=(a,b,v) adds v*n_a*n_b, including a=b for a site
+    potential. All indices are spin orbitals in the sector_draw order.
+    No implicit minus sign, spin copy, chemical potential or interaction.
+    Configurations must have nonzero amplitude.
+    """
+    from fullpf_kernels import _energy,_map
+    s,occ,l,u,d = _check_sector(s,occ,n_up)
+    chunk,threads = operator.index(chunk),operator.index(threads)
+    if min(chunk,threads,len(occ))<1:
+        raise ValueError('Positive chunk length, workers and samples required')
+    i,j,t = _edges(hopping,2*l,True)
+    a,b,v = _edges(density,2*l,False)
+    complex_hopping = bool(np.any(t.imag))
+    real,imag = np.ascontiguousarray(t.real),np.ascontiguousarray(t.imag)
+    def run(x):
+        if len(i):
+            local,hops = _energy(s,x,i,j,real,0.,complex_hopping)
+            if complex_hopping:
+                # For an occupied i in the bra, the ket loses a j. The
+                # signed Pfaffian ratio includes the reordering parity.
+                local += 1j*((hops[:,:,0]-hops[:,:,1])@imag)
+        else:
+            local = np.zeros(len(x),complex)
+        if len(a):
+            filled = np.zeros((len(x),2*l),bool)
+            filled[np.arange(len(x))[:,None],x] = True
+            local += (filled[:,a]&filled[:,b])@v
+        if not np.isfinite(local).all():
+            raise FloatingPointError('Nonfinite sector local energy, check for wavefunction nodes')
+        return local
+    return np.concatenate(_map(run,[occ[k:k+chunk] for k in range(0,len(occ),chunk)],threads))

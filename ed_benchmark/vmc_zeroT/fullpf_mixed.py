@@ -94,8 +94,13 @@ class MixedOrder:
         self.g,self.bonds,self.dr = g,bonds,dr
         self.nc,self.nb = bonds.shape[:2]
         self.labels = np.asarray(labels)
-        self.split = chains//2
-        self.workers = min(threads,self.split)
+        self.independent = bool(settings.get('independent',False))
+        self.sampling_seed = settings.get('sampling_seed')
+        if self.independent and (not settings.get('reference') or self.sampling_seed is None):
+            raise ValueError('Independent chains require a frozen reference and a fresh seed')
+        self.discovery_seed = None if self.sampling_seed is None else str(self.sampling_seed)
+        self.split = 0 if self.independent else chains//2
+        self.workers = min(threads,chains if self.independent else self.split)
         self.signature = np.asarray(settings['signature'],float)
         self.peak = None
         self.profile = None
@@ -115,6 +120,10 @@ class MixedOrder:
         if self.reference:
             with np.load(self.reference,allow_pickle=False) as z:
                 self.q,self.coeff = z['q'].copy(),z['coeff'].copy()
+                self.discovery_seed = str(z['discovery_seed']) if 'discovery_seed' in z else ''
+                if self.independent and (not self.discovery_seed or
+                                         self.discovery_seed==str(self.sampling_seed)):
+                    raise ValueError('Independent projection needs a known, distinct discovery seed')
                 if (not np.array_equal(z['labels'],self.labels) or z['signature'].shape!=self.signature.shape
                         or not np.allclose(z['signature'],self.signature,rtol=0.,atol=1.e-12)):
                     raise ValueError('Mixed mode has different bond labels or physical parameters')
@@ -177,6 +186,9 @@ class MixedOrder:
                        sc_mixed_far_cv_error=None if vals_far is None else float(_errors(vals_far)),
                        sc_mixed_heldout_chains=len(values),sc_mixed_dimension=int(self.coeff.size),
                        sc_mixed_reference=self.reference is not None,
+                       sc_mixed_independent=self.independent,
+                       sc_mixed_discovery_seed=self.discovery_seed,
+                       sc_mixed_sampling_seed=self.sampling_seed,
                        sc_mixed_mode_sha256=digest,sc_mixed_q=self.q.tolist(),
                        sc_mixed_q_weights=weights.tolist(),sc_mixed_status='finite_size_only')
         summary.update({name.replace('sc_','sc_mixed_',1):value for name,value in wk.items()})
@@ -187,5 +199,6 @@ class MixedOrder:
                  error=_errors(tail[:,i].real),wick_real=normal[i],vertex_real=conn[i])
             for i,(a,b) in enumerate(self.g.reps)])
         np.savez_compressed(Path(out)/'mixed_pair_mode.npz',q=self.q,coeff=self.coeff,labels=self.labels,
+                            discovery_seed='' if self.discovery_seed is None else str(self.discovery_seed),
                             profile=self.profile,reps=self.g.reps,heldout=tail,signature=self.signature)
         return summary

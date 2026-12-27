@@ -71,6 +71,70 @@ def _decode(occ,sites,coef,c,start,z):
         _expand(z[i],c[b],occ[b],sites,coef[b],tmp)
 
 
+@jit
+def _row_column_sums(occ,sites,coef,c,first,stop,mean,root,scale):
+    """Squared norms of the two real columns of each complex parameter."""
+    n = len(mean)
+    cols = np.zeros(n)
+    rows = np.empty(stop-first)
+    tmp,z = np.empty(len(sites),np.complex128),np.empty(n,np.complex128)
+    for b in range(first,stop):
+        _expand(z,c[b],occ[b],sites,coef[b],tmp)
+        total = 0.
+        for k in range(n):
+            v = (z[k]-mean[k])*root[b]*scale[k]
+            val = v.real*v.real+v.imag*v.imag
+            cols[k] += val
+            total += val
+        rows[b-first] = total
+    return cols,rows
+
+
+@jit
+def _gather(occ,sites,coef,c,first,stop,mean,root,indices):
+    """Extract selected matrix elements of R.T @ C @ R from sparse columns."""
+    ns,n = len(sites),occ.shape[1]
+    result = np.empty((stop-first,len(indices)),np.complex128)
+    # Up to width*n entries, including repeated sites on small tori.
+    size = coef.shape[2]*n
+    head = np.empty(ns,np.int64)
+    nxt = np.empty(size,np.int64)
+    particle = np.empty(size,np.int64)
+    values = np.empty(size,np.complex128)
+    for b in range(first,stop):
+        head[:] = -1
+        count = 0
+        for i in range(n):
+            for t in range(coef.shape[2]):
+                v = coef[b,i,t]
+                if v!=0.:
+                    a = sites[occ[b,i],t]
+                    nxt[count] = head[a]
+                    head[a] = count
+                    particle[count],values[count] = i,v
+                    count += 1
+        for k in range(len(indices)):
+            h,a,d = indices[k]
+            l = head[a]
+            value = 0j
+            while l>=0:
+                i = particle[l]
+                r = head[d]
+                inner = 0j
+                while r>=0:
+                    j = particle[r]
+                    if i<j:
+                        inner += c[b,i*(2*n-i-1)//2+j-i-1]*values[r]
+                    elif i>j:
+                        inner -= c[b,j*(2*n-j-1)//2+i-j-1]*values[r]
+                    r = nxt[r]
+                value += values[l]*inner
+                l = nxt[l]
+            result[b-first,k] = (value-mean[h])*root[b]
+    return result
+
+
+
 class InverseDesign(PackedDesign):
     """Share centering, real parameter ordering, scaling and checked CG."""
 
@@ -125,6 +189,48 @@ class InverseDesign(PackedDesign):
             else:
                 result[i] = z@x
         return result
+
+    def preconditioner_norms(self):
+        """Decode each F block once for column selection and the row diagonal."""
+        n = self.n
+        if self.dense or not np.array_equal(self.scale[:n],self.scale[n:2*n]):
+            return super().norms(0),super().norms(1)
+        def work(bounds):
+            return _row_column_sums(self.occ,self.sites,self.coef,self.factors,*bounds,
+                                    self.mean,self.sqrtw,self.scale)
+        blocks = _map(work,self.ranges,self.threads)
+        cols = sum(x[0] for x in blocks)
+        rows = np.concatenate([x[1] for x in blocks])
+        # The last few Jastrow and backflow columns are already centered.
+        small = PfDesign(self.small.z.copy(),self.small.j.copy(),0)
+        small *= self.scale[2*n:]
+        return (np.concatenate((cols,cols,small.norms(0))),
+                np.concatenate((rows,rows))+small.norms(1))
+
+    def columns(self,ids):
+        ids = np.asarray(ids,dtype=np.int64)
+        n,m = self.n,len(self.occ)
+        if self.dense or len(ids)>max(256,n//8):
+            return super().columns(ids)
+        f = ids<2*n
+        result = np.empty((2*m,len(ids)))
+        if f.any():
+            ns = self.sites.shape[0]
+            h = ids[f]%n
+            starts = np.arange(ns,dtype=np.int64)
+            starts = starts*(2*ns-starts-1)//2
+            a = np.searchsorted(starts,h,side='right')-1
+            indices = np.column_stack((h,a,a+1+h-starts[a]))
+            def work(bounds):
+                return _gather(self.occ,self.sites,self.coef,self.factors,*bounds,
+                               self.mean,self.sqrtw,indices)
+            values = np.concatenate(_map(work,self.ranges,self.threads))
+            values[:,ids[f]>=n] *= 1j
+            result[:m,f],result[m:,f] = values.real,values.imag
+        if (~f).any():
+            result[:,~f] = self.small.columns(ids[~f]-2*n)
+        return result*self.scale[ids]
+
 
     def _blocks(self):
         for start in range(0,len(self.occ),self.chunk):

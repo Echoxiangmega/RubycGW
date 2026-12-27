@@ -73,7 +73,7 @@ def test_mixed_holdout_and_momentum_guards(tmp_path):
     g = make_ring3_supercell(2,2)
     bonds,dr,labels = layout(g)
     n,b = bonds.shape[:2]
-    options = dict(momenta=['gamma','k'],signature=[1.,-.5,.5,4.,11/36])
+    options = dict(momenta=['gamma','k'],signature=[1.,-.5,.5,4.,11/36],sampling_seed=551)
     model = MixedOrder(g,bonds,dr,labels,6,2,options)
     def run(i,raw):
         if raw is not None:
@@ -90,6 +90,14 @@ def test_mixed_holdout_and_momentum_guards(tmp_path):
     check = MixedOrder(g,bonds,dr,labels,6,1,frozen)
     check.accumulate(run,6)
     assert check.write(tmp_path,green)['sc_mixed_mode_sha256']==report['sc_mixed_mode_sha256']
+    with pytest.raises(ValueError,match='distinct'):
+        MixedOrder(g,bonds,dr,labels,6,1,dict(frozen,independent=True))
+    fresh = MixedOrder(g,bonds,dr,labels,6,2,dict(frozen,independent=True,sampling_seed=552))
+    assert fresh.accumulate(run,6)==list(range(6))
+    full = fresh.write(tmp_path,green)
+    assert full['sc_mixed_heldout_chains']==6
+    assert full['sc_mixed_m2_cv']==pytest.approx(.75)
+    assert int(full['sc_mixed_discovery_seed'])==551
     with pytest.raises(ValueError,match='physical'):
         MixedOrder(g,bonds,dr,labels,6,1,dict(frozen,signature=[1.,-.5,.5,4.,13/36]))
     with pytest.raises(MemoryError):
@@ -143,3 +151,22 @@ def test_screen_compares_identical_frozen_profiles_only(tmp_path):
     (root/'summary.json').write_text(json.dumps(summary))
     with pytest.raises(ValueError,match='reference'):
         frozen_mixed(points)
+
+
+@pytest.mark.parametrize('initial',[False,True])
+def test_remeasurement_rejects_silent_state_substitution(tmp_path,initial):
+    from measure_fullpf_order import read_parameters
+    import hashlib
+    import json
+    theta=np.arange(19,dtype=float)
+    tag='initial' if initial else 'final'
+    source=tag+'_params.npz'
+    np.savez(tmp_path/source,theta=theta)
+    digest=hashlib.sha256(theta.tobytes()).hexdigest()
+    (tmp_path/'summary.json').write_text(json.dumps({tag+'_parameter_sha256':digest}))
+    name,actual,code=read_parameters(tmp_path,initial)
+    assert name==source and code==digest
+    np.testing.assert_array_equal(actual,theta)
+    np.savez(tmp_path/source,theta=theta+1.)
+    with pytest.raises(ValueError,match='hash'):
+        read_parameters(tmp_path,initial)

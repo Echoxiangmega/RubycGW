@@ -266,6 +266,10 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     summary, tables, v = analyze(g, pair, rho, basis,spatial)
     if not np.isclose(summary['nk_sum'],trial.nf,atol=1.e-8,rtol=0.):
         raise FloatingPointError('Momentum occupation sum rule failed')
+    from fullpf_fermi import characterize
+    fermi,shell_tables = characterize(g,trial.nf,spatial)
+    summary.update(fermi)
+    tables.update(shell_tables)
     if mixed is not None:
         summary.update(mixed.write(out,spatial))
     summary.update(sc_samples=len(occ), sc_origins_per_sample=count,

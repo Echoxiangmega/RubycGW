@@ -184,7 +184,12 @@ def _stable(a, inv, check):
         residual = a @ inv
         for i in range(len(a)):
             residual[i, i] -= 1.
-        return np.max(np.abs(residual)) < 1.e-8
+        for i in range(len(a)):
+            for j in range(len(a)):
+                z = residual[i,j]
+                # Reject NaNs as well as excessive residuals.
+                if not z.real*z.real+z.imag*z.imag < 1.e-16:
+                    return False
     return True
 
 
@@ -299,6 +304,55 @@ def _move(s, x, r, a, inv, y, ry, slot):
 
 
 @jit
+def _skew_update(inv, small, wt):
+    """Accumulate W.T @ S^-1 @ W, destroying the proposal scratch S,W.
+
+    Eliminate a pivot pair via congruence. If S=[[A,B],[-B.T,D]],
+    A[0,1]=p, the trailing blocks become D+B.T @ A^-1 @ B and
+    W_tail+B.T @ A^-1 @ W_head. The solve needs at most three
+    two-row corrections. No conjugation in any of these products.
+    """
+    m,n = wt.shape
+    for k in range(0,m,2):
+        a,b,best = k,k+1,0.
+        for i in range(k,m-1):
+            for j in range(i+1,m):
+                z = abs(small[i,j])
+                if z>best:
+                    a,b,best = i,j,z
+        if not np.isfinite(best) or best<=np.finfo(np.float64).tiny:
+            return False
+        for d in range(2):
+            p,q = k+d, a if d==0 else b
+            if p!=q:
+                for j in range(k,m):
+                    small[p,j],small[q,j] = small[q,j],small[p,j]
+                for i in range(k,m):
+                    small[i,p],small[i,q] = small[i,q],small[i,p]
+                for j in range(n):
+                    wt[p,j],wt[q,j] = wt[q,j],wt[p,j]
+        pivot = small[k,k+1]
+        for i in range(k+2,m):
+            u,v = small[k+1,i]/pivot, small[k,i]/pivot
+            for j in range(i+1,m):
+                z = small[i,j]+(u*small[k,j]-v*small[k+1,j])
+                small[i,j],small[j,i] = z,-z
+            for j in range(n):
+                wt[i,j] += u*wt[k,j]-v*wt[k+1,j]
+        for i in range(n):
+            wt[k+1,i] /= pivot
+    for i in range(n):
+        for k in range(0,m,2):
+            u,v = wt[k+1,i],wt[k,i]
+            for j in range(i):
+                inv[i,j] += u*wt[k,j]-v*wt[k+1,j]
+        for j in range(i):
+            inv[j,i] = -inv[i,j]
+    return True
+
+
+
+@jit
 def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
     rank, n = d.shape
     if rank == 1:
@@ -309,16 +363,8 @@ def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
             for j in range(i):
                 inv[i,j] += u*wt[1,j]-v*wt[0,j]
                 inv[j,i] = -inv[i,j]
-    else:
-        try:
-            sol = np.linalg.solve(small,wt)
-        except Exception:
-            return False
-        correction = wt.T @ sol
-        for i in range(n):
-            for j in range(i):
-                inv[i,j] += .5*(correction[i,j]-correction[j,i])
-                inv[j,i] = -inv[i,j]
+    elif not _skew_update(inv,small,wt):
+        return False
     for l in range(rank):
         for p in range(counts[l]):
             i, v = ids[l,p], vals[l,p]
@@ -393,7 +439,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
     saved = np.empty((frames, len(x)), np.int64)
     r = _row_data(s, x)
     a = _matrix(s, x, r)
-    lp = logpf(a).real + _jastrow(s, x)
+    lp = _root_logpf(a).real + _jastrow(s, x)
     if not np.isfinite(lp):
         raise ValueError("Chain starts at a node")
     inv, safe = _inverse(a)
@@ -446,7 +492,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
             lp += delta
             if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0):
                 a = _matrix(s, x, r)
-                lp = logpf(a).real + _jastrow(s, x)
+                lp = _root_logpf(a).real + _jastrow(s, x)
                 inv, safe = _inverse(a)
                 since = 0
                 rebuilds += 1

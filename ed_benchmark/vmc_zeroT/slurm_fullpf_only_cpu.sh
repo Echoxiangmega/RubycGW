@@ -50,6 +50,13 @@ OUT="$OUT_ROOT/$SCAN_MODE/$DIRECTION/seed_$SEED"
 export OPENBLAS_NUM_THREADS="${BLAS_THREADS:-1}"
 export OMP_NUM_THREADS="$OPENBLAS_NUM_THREADS"
 export MKL_NUM_THREADS="$OPENBLAS_NUM_THREADS"
+PF_THREADS="${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}"
+if (( UNIT * L1 * L2 >= 200 )) && [[ "${COMPACT_SR:-1}" == 1 ]]; then
+  # Begin checked sample CG at 4096 real rows (2048 complex samples).
+  # Keep the intermediate range eligible for Cholesky. The solver uses <=.
+  SR_DUAL_MAX_ROWS="${SR_DUAL_MAX_ROWS:-4095}"
+  SR_BLAS_THREADS="${SR_BLAS_THREADS:-$PF_THREADS}"
+fi
 if [[ -n "${V_VALUES:-}${V:-}" ]]; then
   if [[ -n "${V_MIN:-}${V_MAX:-}${V_STEP:-}" ]]; then
     echo 'Use V_VALUES or V_MIN/V_MAX/V_STEP, not both' >&2; exit 2
@@ -63,7 +70,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
   --global-probability "${GLOBAL_PROBABILITY:-0.05}" --balanced-probability "${BALANCED_PROBABILITY:-0}"
   --sr-blas-threads "${SR_BLAS_THREADS:-0}"
-  --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
+  --pf-threads "$PF_THREADS" --pf-engine "${PF_ENGINE:-fused}"
   --pair-basis "${PAIR_BASIS:-ab}" --sc-origins "${SC_ORIGINS:-1}"
   --pair-background "${PAIR_BACKGROUND:-normal}" --pair-window "${PAIR_WINDOW:-0.15}" --shell-sector "${SHELL_SECTOR:-auto}" --shell-index "${SHELL_INDEX:-0}"
   --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
