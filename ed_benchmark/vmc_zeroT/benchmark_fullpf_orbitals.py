@@ -19,7 +19,16 @@ def main():
     parser.add_argument('--samples',type=int,default=96)
     parser.add_argument('--fixed-sz',action='store_true',help='Keep equal species populations separately fixed')
     parser.add_argument('--energy-u',type=float,help='Fixed-Sz optional Hubbard on-site U for local-energy timing')
+    parser.add_argument('--projection-timing',type=int,default=0,metavar='REPEATS',
+                        help='Benchmark fixed-spin Gamma sampling and energy with and without reuse')
+    parser.add_argument('--correction-span',type=int,default=1)
+    parser.add_argument('--local-filter',action='store_true')
+    parser.add_argument('--global-filter',action='store_true')
     a = parser.parse_args()
+    if a.projection_timing<0 or a.correction_span<1 or (a.projection_timing and a.energy_u is None):
+        parser.error('Use a positive correction span, and --energy-u with positive --projection-timing')
+    if (a.global_filter or a.local_filter) and not a.fixed_sz:
+        parser.error('The filter benchmark requires --fixed-sz')
     if a.energy_u is not None and not a.fixed_sz:
         parser.error('--energy-u requires --fixed-sz')
     if min(a.chains,a.threads,a.samples)<=0:
@@ -86,9 +95,10 @@ def main():
                 return _chain(s,occ[i],slots[i],empty[i],gi[i],replace,logu[i],nf,burn,2,frames,False)
             return _map(run,list(range(a.chains)),a.threads)
         if a.fixed_sz:
-            sector_draw(s,occ,n,rng,1,0,threads=a.threads)
+            filters = dict(global_filter=a.global_filter,local_filter=a.local_filter)
+            sector_draw(s,occ,n,rng,1,0,threads=a.threads,**filters)
             start = time.perf_counter()
-            samples,final,stats = sector_draw(s,occ,n,rng,frames,4,threads=a.threads)
+            samples,final,stats = sector_draw(s,occ,n,rng,frames,4,threads=a.threads,**filters)
             seconds = time.perf_counter()-start
             assert np.all(np.diff(samples,axis=1)>0)
             assert np.all((samples<geom.Ns).sum(axis=1)==n)
@@ -123,6 +133,40 @@ def main():
                 local_energy_seconds=time.perf_counter()-start,energy_samples=len(samples),
                 model='same Ruby hopping for both spins plus U n_up n_down',
                 U=a.energy_u,max_abs_local_energy=float(np.max(abs(energy))))
+        if a.projection_timing:
+            from fullpf_spin_projection import (projected_spin_draw,projected_spin_energy,
+                                                 projected_spin_draw_energy)
+            from fullpf_symmetry import projectors
+            sector = projectors(geom,'gamma')
+            opts = dict(threads=a.threads,correction_span=a.correction_span,burn=4,thin=2,**filters)
+            def timed(combined,seed,count):
+                args = (s,occ,n,sector,np.random.default_rng(seed),count)
+                start = time.process_time()
+                if combined:
+                    x,last,stats,el = projected_spin_draw_energy(*args,h,interaction,chunk=4,**opts)
+                else:
+                    x,last,stats = projected_spin_draw(*args,**opts)
+                    el = projected_spin_energy(s,x,n,sector,h,interaction,threads=a.threads,chunk=4)
+                return time.process_time()-start,x,last,stats,el
+            for combined in (True,False):
+                timed(combined,9581,1)
+            runs = []
+            for rno in range(a.projection_timing):
+                # Pair the same random stream, alternating which arm runs first.
+                seed = 435533+rno
+                order = [True,False] if rno%2 else [False,True]
+                results = {which:timed(which,seed,frames) for which in order}
+                baseline,fused = results[False],results[True]
+                np.testing.assert_array_equal(fused[1],baseline[1])
+                np.testing.assert_array_equal(fused[2],baseline[2])
+                np.testing.assert_allclose(fused[4],baseline[4],atol=1.e-9,rtol=1.e-10)
+                if any(fused[3][key]!=val for key,val in baseline[3].items()):
+                    raise AssertionError('Spin chain counters disagree')
+                runs.append(dict(seed=seed,separate_cpu_s=baseline[0],joint_cpu_s=fused[0],
+                                 max_abs_energy_error=float(max(abs(fused[4]-baseline[4]))),
+                                 **fused[3]))
+            report[-1].update(tested='fixed-Sz sampler, local energy and spatial Gamma projection',
+                              images=len(sector.coeff),projected_options=opts,projected_replay=runs)
         print(json.dumps(report[-1]),flush=True)
         a.output.write_text(json.dumps(report,indent=2)+'\n')
 

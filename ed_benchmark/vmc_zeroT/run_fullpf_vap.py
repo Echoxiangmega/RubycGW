@@ -145,6 +145,7 @@ def step(t,theta,chain,v,a,burn,iteration):
             theta = new
             break
         delta *= .5
+    chain.retain_endpoints(theta,pool,candidate_logs if accepted else pool.logs)
     end = perf_counter()
     row = dict(E_per_site=energy/t.g.Ns,
                reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,

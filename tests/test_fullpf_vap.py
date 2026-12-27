@@ -334,7 +334,7 @@ def test_two_stage_global_balance_and_replay():
 @pytest.mark.parametrize('nodes',[False,True])
 def test_fixed_spin_spatial_projection(nodes):
     """Full 18 x 18 two-particle Hilbert space, complex hopping and onsite U."""
-    from fullpf_spin_projection import projected_spin_draw,projected_spin_energy
+    from fullpf_spin_projection import projected_spin_draw,projected_spin_energy,projected_spin_draw_energy
     g = make_ring3_supercell(1,1,1.,-.5,.5)
     l = g.Ns
     rng = np.random.default_rng(473)
@@ -370,6 +370,18 @@ def test_fixed_spin_spatial_projection(nodes):
     hist = np.bincount(index,minlength=len(x))/len(occ)
     assert .5*np.linalg.norm(hist-abs(a.ravel())**2/np.vdot(a,a).real,1)<.10
     np.testing.assert_array_equal(final,occ[-len(starts):])
+    a_proj = a.ravel()
+    kw = dict(burn=7,thin=3,threads=2,global_filter=True,local_filter=True,correction_span=2)
+    a,b,c = projected_spin_draw(s,starts,1,sector,np.random.default_rng(7462),32,**kw)
+    aa,bb,cc,el = projected_spin_draw_energy(
+        s,starts,1,sector,np.random.default_rng(7462),32,hop,onsite,chunk=7,**kw)
+    np.testing.assert_array_equal(aa,a)
+    np.testing.assert_array_equal(bb,b)
+    assert cc.pop('unique')==len(np.unique(a,axis=0))<len(a)
+    assert cc==c
+    index = a[:,0]*l+a[:,1]-l
+    np.testing.assert_allclose(el,local[index],atol=1.e-11)
+    np.testing.assert_allclose(el,ref.ravel()[index]/a_proj[index],atol=1.e-11)
 
 @pytest.mark.parametrize('nodes',[True,False])
 def test_screen_energy_all_irreps_against_ed(nodes):
@@ -673,3 +685,34 @@ def test_pivot_prefilter_extremes_and_near_ties():
         a = np.zeros((4,4),complex)
         a[0,1],a[2,3],a[0,2],a[1,3] = u,1.,1j*v,1.
         assert abs(np.exp(_logpf_upper(a)-np.log(u-1j*v))-1)<1.e-12
+
+def test_reuse_projected_line_search_endpoints(monkeypatch):
+    import fullpf_projected_sampler as walkers
+    t,th,_ = system()
+    sec = projectors(t.g,'K')
+    a = ProjectedSampler(t,sec,790,4,balanced_probability=.25,correction_span=2)
+    b = ProjectedSampler(t,sec,790,4,balanced_probability=.25,correction_span=2)
+    x,ll,_ = a.draw(th,36,5,3)
+    b.draw(th,36,5,3)
+    pool = ProjectedPool(sec,x,ll)
+    updated = th*.984
+    logs,_,_ = pool.reweight(t.prepare(updated))
+    a.retain_endpoints(updated,pool,logs)
+    calls = []
+    def count(*args):
+        calls.append(len(args[-1]))
+        return image_logs(*args)
+    monkeypatch.setattr(walkers,'image_logs',count)
+    first = a.draw(updated,20,3,2)
+    assert not calls
+    second = b.draw(updated,20,3,2)
+    assert calls==[4]
+    for left,right in zip(first,second):
+        np.testing.assert_equal(left,right)
+    pool = ProjectedPool(sec,first[0],first[1])
+    a.retain_endpoints(updated,pool,pool.logs)
+    updated[1] += .01
+    a.draw(updated,12,1,1)
+    assert calls==[4,4]
+    with pytest.raises(ValueError,match='endpoints'):
+        a.retain_endpoints(updated,pool,pool.logs[:0])

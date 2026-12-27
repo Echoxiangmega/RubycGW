@@ -43,7 +43,7 @@ python run_fullpf_vap.py gamma_rough --output gamma_full --momentum gamma \
 
 按 |a_g|²/M 抽取一个像，在该像用原始可逆 Metropolis 核做固定次数的跳跃（`--micro`，默认 Nf）。映回后以 min(1, [|Φ(y)|²/M(y)]/[|Φ(x)|²/M(x)]) 接受。因为 M(x)Q(x,y) 是各像详细平衡通量之和，该校正保证投影分布。默认每轮完整校正一次。`--burn`、`--thin` 和验证的相应参数均按原始轮数计。用 `benchmark_fullpf_vap.py "$RAW" --output compare.csv` 对照每次单跳重算完整投影的实现。
 
-采样时缓存完整复振幅，默认对重复组态只求一次能量和导数，保留原时间序列统计。对每个像累加 c_g Hψ 和 c_g ∂ψ，最后除以 Φ。遇到单像节点，直接算未归一化跃迁振幅和 Pfaffian 余子式。分块累加后只保留一份投影导数矩阵。TR 在求导后取实部。默认 `--control overlap` 限制 SR 波函数距离、参数步长和重加权 ESS。`--control energy` 额外要求相关采样能量下降。两者都不能保证独立验证能量单调下降。
+采样时缓存完整复振幅，默认对重复组态只求一次能量和导数，保留原时间序列统计。训练下一步复用上一步已接受参数对应的末帧振幅。参数或占据发生变化时重新计算。此缓存不写入检查点，恢复时由保存的参数和链组态重建。对每个像累加 c_g Hψ 和 c_g ∂ψ，最后除以 Φ。遇到单像节点，直接算未归一化跃迁振幅和 Pfaffian 余子式。分块累加后只保留一份投影导数矩阵。TR 在求导后取实部。默认 `--control overlap` 限制 SR 波函数距离、参数步长和重加权 ESS。`--control energy` 额外要求相关采样能量下降。两者都不能保证独立验证能量单调下降。
 
 ## 大尺寸可选加速
 
@@ -135,6 +135,16 @@ python benchmark_fullpf_mixing.py "$RAW" --output mixing.json \
 ## 固定双组分的接口
 
 `fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。`projected_spin_draw` 支持与单组分相同的 `correction_span` 参数。普通及投影的双组分采样均支持 `global_filter` 和 `local_filter`。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
+
+固定双组分可直接用 `occ, final, stats, local = projected_spin_draw_energy(s, starts, n_up, sector, rng, frames, hopping, density, ...)`。联合接口在同一次调用内使用各链采样时得到的全群复振幅，按不同占据组态只求一次相干局域能量，然后恢复完整时间序列。相同样本的重复次数不能删掉。若单独输入组态，仍可用 `projected_spin_energy` 独立重算。两个接口都会检查跃迁和密度耦合在指定空间群下是否不变。
+
+以下压力测试用合成双组分 Pfaffian 和同自旋跃迁，`--energy-u` 只加入显式在位 Hubbard 耦合。它核对轨道数扩大后的单跳、双跳和 Γ 投影能量计算，不用于判断模型基态。每个随机种子重放两次，要求逐个占据组态、终态和每个局域能量都匹配。
+
+```bash
+python benchmark_fullpf_orbitals.py --fixed-sz --energy-u 8 --threads 1 \
+  --chains 4 --samples 16 --global-filter --local-filter --correction-span 2 \
+  --projection-timing 3 --output orbitals.json
+```
 
 ## 一次评估不同扇区的初始能量
 

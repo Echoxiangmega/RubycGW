@@ -142,13 +142,18 @@ def sector_local_energy(s,occ,n_up,hopping,density=None,threads=1,chunk=32):
     No implicit minus sign, spin copy, chemical potential or interaction.
     Configurations must have nonzero amplitude.
     """
-    from fullpf_kernels import _energy,_map
     s,occ,l,u,d = _check_sector(s,occ,n_up)
     chunk,threads = operator.index(chunk),operator.index(threads)
     if min(chunk,threads,len(occ))<1:
         raise ValueError('Positive chunk length, workers and samples required')
-    i,j,t = _edges(hopping,2*l,True)
-    a,b,v = _edges(density,2*l,False)
+    return _sector_values(s,occ,_edges(hopping,2*l,True),_edges(density,2*l,False),threads,chunk)
+
+
+def _sector_values(s,occ,hop,den,threads,chunk):
+    """Validated arrays only. Spatial images preserve the two populations."""
+    from fullpf_kernels import _energy,_map
+    i,j,t = hop
+    a,b,v = den
     complex_hopping = bool(np.any(t.imag))
     real,imag = np.ascontiguousarray(t.real),np.ascontiguousarray(t.imag)
     def run(x):
@@ -161,7 +166,7 @@ def sector_local_energy(s,occ,n_up,hopping,density=None,threads=1,chunk=32):
         else:
             local = np.zeros(len(x),complex)
         if len(a):
-            filled = np.zeros((len(x),2*l),bool)
+            filled = np.zeros((len(x),len(s[0])),bool)
             filled[np.arange(len(x))[:,None],x] = True
             local += (filled[:,a]&filled[:,b])@v
         if not np.isfinite(local).all():

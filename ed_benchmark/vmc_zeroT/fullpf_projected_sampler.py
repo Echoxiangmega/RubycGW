@@ -180,13 +180,33 @@ class ProjectedSampler:
         self.global_probability = global_probability
         self.balanced_probability = balanced_probability
         self.occ = None
+        self._endpoint = None
 
-    def _initialize(self, prep):
+    def retain_endpoints(self, theta, pool, logs):
+        """Reuse complete image logs from the accepted SR line search.
+
+        Only the last chain frame is kept. A restart can recompute it
+        without consuming any random numbers or changing the trajectory.
+        """
+        last = pool.index[-self.chains:]
+        if (pool.sector is not self.sector or logs.shape!=pool.logs.shape or
+                not np.array_equal(pool.occ[last],self.occ)):
+            raise ValueError('Line search does not match the projected chain endpoints')
+        self._endpoint = (self.trial,self.sector,theta.copy(),self.occ.copy(),logs[last])
+
+    def _initialize(self, prep, theta):
         ns, nf = self.trial.g.Ns, self.trial.nf
         if self.occ is None:
             self.occ = np.stack([np.sort(self.rng.choice(ns,nf,replace=False))
                                  for i in range(self.chains)])
-        logs = image_logs(prep, self.sector, self.occ)
+        cached,self._endpoint = self._endpoint,None
+        if (cached is not None and cached[0] is self.trial and cached[1] is self.sector
+                and np.array_equal(theta,cached[2]) and np.array_equal(self.occ,cached[3])):
+            logs = cached[4]
+        else:
+            logs = image_logs(prep,self.sector,self.occ)
+        # A proposed parameter update may annihilate a subset of the
+        # previous states. Use the same node check in either path.
         for attempt in range(128):
             bad = np.flatnonzero(~np.isfinite(coherent_logs(logs,self.sector).real))
             if not len(bad):
@@ -209,7 +229,7 @@ class ProjectedSampler:
             self.occ = raw.draw(theta,self.chains,self.raw_burn-1,1)[0]
         prep = self.trial.prepare(theta)
         s, sec = parameters(prep), self.sector
-        logs = self._initialize(prep)
+        logs = self._initialize(prep,theta)
         frames = samples//self.chains
         steps = burn+frames*thin
         micro = 1 if self.direct else self.micro
