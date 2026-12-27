@@ -22,6 +22,19 @@ def measured_sector(g,cfg):
     return sec
 
 
+def measurement_config(cfg, digest, options):
+    """Record the physical sector and the measurement RNG for cross-size analyses."""
+    model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','filling','ansatz',
+                                'backflow','jastrow_shells','projection')}
+    return dict(**model,trial_kind='fullpf_vap_measurement',seed=cfg.get('seed'),
+                nf=cfg.get('nf'),rng_seed=options['seed'],chains=options['chains'],
+                eval_samples=options['samples'],eval_burn=options['eval_burn'],thin=options['thin'],
+                pair_basis=options['basis'],pair_samples=options['samples'],
+                sc_origins=options['origins'],order_image_probes=options['probes'],
+                source_run=options['run'],run_dir=options['output'],source_parameter_file='final_params.npz',
+                source_theta_sha256=digest)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
@@ -41,6 +54,8 @@ def main(argv=None):
     chain = ProjectedSampler(t,sec,a.seed,a.chains,v['micro'],False,
                              v['global_probability'],v['balanced_probability'],v.get('raw_burn',0))
     a.output.mkdir(parents=True,exist_ok=False)
+    options = {k:str(x) if isinstance(x,Path) else x for k,x in vars(a).items()}
+    write_json(a.output/'config.json',measurement_config(cfg,digest,options))
     start = perf_counter()
     x,logs,stats = chain.draw(theta,a.samples,a.eval_burn,a.thin)
     dt = perf_counter()-start
@@ -48,7 +63,8 @@ def main(argv=None):
     summary = measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj)
     summary.update(source_theta_sha256=digest,sampling_seconds=dt,sampler=stats,
                    Ns=t.g.Ns,Nf=t.nf,V=cfg['V'],t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],
-                   measurement={k:str(x) if isinstance(x,Path) else x for k,x in vars(a).items()})
+                   seed=cfg.get('seed'),evaluation_rng_seed=a.seed,observables_rng_seed=a.seed+1,
+                   measurement=options)
     write_json(a.output/'summary.json',summary)
     print(sec.description(),'sum n(k)',summary['nk_sum'],'samples',len(x))
     return summary

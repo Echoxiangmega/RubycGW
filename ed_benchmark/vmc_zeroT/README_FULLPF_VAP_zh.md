@@ -19,6 +19,24 @@ python run_fullpf_vap.py "$RAW" --output vap_GE --momentum gamma --point E \
 - 重复同一 VAP 命令并加 `--resume`、增大 `--steps` 即可续算到指定总步数。每步原子性保存 θ、链、随机数状态和轨迹。改变目标或学习率时用新目录热启动。
 - `before.json` 和 `summary.json` 提供独立能量、每格点链间误差、能量 ESS 估计和 split R-hat。`trace.csv` 中的训练能量和重加权 ESS 仅用于监测更新。应检查热化、多个随机种子、验证能量和统计误差。原始波函数的序参量不沿用到投影结果。
 
+## 200 格点以上的两段训练示例
+
+[72、216、288 格点对照和分项计时](reference_results/fullpf_vap/README.md)使用相同尺寸下的同一个起点。216 格点从 Γ 末态继续同样的 12 步时，6 点抽样训练较快，末态能量高于全求和训练。建议先在多个扇区初筛，保留低能且统计可靠的候选，末段用全求和并独立验收。以下命令给出 216 格点实例的两阶段参数。第一段用于较快探索，第二段使用完整能量和导数，保持相同的总动量。若需比较点群表示，应另开输出目录，从同一个第一段末态启动，保留相同步数的 Γ 对照。
+
+```bash
+# RAW 指向未投影训练末态的目录
+python run_fullpf_vap.py "$RAW" --output gamma_rough --momentum gamma \
+  --threads 3 --chains 32 --steps 48 --samples 512 --eval-samples 4096 \
+  --burn 6 --thin 2 --eval-burn 128 --eval-thin 4 --balanced-probability .4 \
+  --lr .02 --shift .05 --seed 923578 --probes 6
+python run_fullpf_vap.py gamma_rough --output gamma_full --momentum gamma \
+  --threads 3 --chains 32 --steps 12 --samples 256 --eval-samples 1536 \
+  --raw-burn 64 --burn 6 --thin 3 --eval-burn 64 --eval-thin 4 \
+  --balanced-probability .4 --global-filter --lr .015 --shift .05 --seed 384710 --probes 0
+```
+
+复核最后一组参数有两种互补方式。用 `run_fullpf_vap.py gamma_full --momentum gamma --steps 0` 加新的输出目录和随机种子，直接对投影态起链。也可用 `screen_fullpf_sectors.py gamma_full --energy --output check.csv` 在基底的普通链上重新估计投影能量。两者都要看链间不确定性，低权重扇区尤其需要更长的独立投影链。产出论文数据前还应增加样本和独立起点，核对能量方差、R-hat 与有效样本数。
+
 ## 采样和优化
 
 对每个占据组态 x，令 a_g = c_g ψ(g⁻¹x)，Φ = Σ a_g，M = Σ |a_g|²。反向置换后保留粒子槽位次序，Pfaffian 自动带入费米符号。TR 取带相位的和的实部。
@@ -44,6 +62,15 @@ python measure_fullpf_vap.py vap_GE --output order_GE --threads 3 --chains 16 \
 ```
 
 单独开新链，读入保存的投影配置，对每个像反向变换物理算符，复权重相干相加。输出沿用全空间 Pfaffian 的 `pair_blocks.npz`、`pair_order.json` 和各项 CSV。这里的 `--probes` 只控制算符估计，默认为 0，抽样时仍使用完整投影概率。核对 Σ_k n(k)=Nf。配对矩阵在指定键基底中计算，建议用独立链选模和验证，结合多尺寸下主本征值除以格点数、远距离关联及误差判断。单个有限系统不能确定热力学极限的超导序。
+
+对不同尺寸比较同一配对模式，可固定参考尺寸上由选模链得到的波矢和键系数，下列命令在各尺寸的保留链上复测该模式。目标格点必须支持所选动量，填充、模型与键基底相同。不要在看过保留链结果后重新选模。
+
+```bash
+python project_fullpf_mode.py order72_G order72_G order216_G order288_G \
+  --output fixed_mode.json
+```
+
+投影测量目录保存 `config.json`、投影、测量种子和基底参数哈希。若运行多次独立测量，应换用全新的采样种子。比较不同动量和点群扇区时，可从每一行的 `projection` 字段查看所测波函数的对称性。
 
 ## 超算与核对
 

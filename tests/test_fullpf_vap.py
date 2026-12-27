@@ -162,6 +162,21 @@ def test_vap_warmstart_and_resume(tmp_path):
     pav = train(root,tmp_path/'pav',0,'--tr')
     assert pav['final_parameter_sha256']==summary['final_parameter_sha256']
     assert pav['E_imag']==0.
+    from measure_fullpf_vap import main as measure
+    from project_fullpf_mode import project
+    from analyze_fullpf_order import load_point
+    output = tmp_path/'pair'
+    pair = measure([str(tmp_path/'pav'),'--output',str(output),'--samples','64',
+                    '--chains','4','--eval-burn','8','--seed','9127'])
+    assert load_point(output)['sampling_seed']==9127
+    checked = project(output,[output])
+    held = checked['projections'][0]
+    assert held['sampling_seed']==9127 and held['chains']==2
+    assert held['projection']==checked['reference_projection']==pav['projection']
+    assert held['theta_sha256']==summary['final_parameter_sha256']
+    assert held['m2']==pytest.approx(pair['sc_m2_cv'],abs=1.e-12)
+    with pytest.raises(ValueError,match='fresh remeasurements'):
+        project(output,[output],independent=True)
     np.testing.assert_array_equal(np.load(raw/'final_params.npz')['theta'],theta)
 
 @pytest.mark.parametrize('tr',[True,False])

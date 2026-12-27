@@ -95,6 +95,7 @@ def project(reference,targets,independent=False,fixed_q=None):
     if not np.isclose(np.linalg.norm(mode),1.,rtol=0.,atol=1.e-9):
         raise ValueError('Reference mode is not normalized')
     result = dict(reference=str(reference),q=q.tolist(),basis=ref['sc_basis'],
+        reference_projection=ref.get('projection'),
         fixed_q=reference.is_file() or fixed_q is not None,
         discovery_seeds=sorted(s for s in ref_seeds if s is not None),
         mode_weights=_flavors(mode),independent_remeasurements=independent,
@@ -131,7 +132,8 @@ def project(reference,targets,independent=False,fixed_q=None):
         _,far = distances(g,bonds)
         m2 = tail.real.mean(axis=1)
         distance = tail.real[:,far].mean(axis=1) if far.any() else None
-        row = dict(path=str(root),seed=summary['seed'],Ns=g.Ns,Nf=nf,chains=len(pair),
+        row = dict(path=str(root),seed=summary['seed'],projection=summary.get('projection'),
+                   Ns=g.Ns,Nf=nf,chains=len(pair),
                    sampling_seed=seed,theta_sha256=summary.get('source_theta_sha256',
                        summary.get('final_parameter_sha256')),
                    m2=float(m2.mean()),m2_error=float(_errors(m2)),
