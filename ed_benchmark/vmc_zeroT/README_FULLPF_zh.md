@@ -261,3 +261,61 @@ python ed_benchmark/vmc_zeroT/benchmark_fullpf_orbitals.py --fixed-sz \
 ```
 
 这个接口只采样给定的变分波函数。无自旋训练入口仍使用原来的哈密顿量，不能把自旋测试解读为 spinful 的能量或超导结果。
+
+### 只保存构型逆矩阵的 SR
+
+若 288 格点在精修阶段仍超出内存，可选择 `PACKED_LAYOUT=inverse`。和按活跃格点存储的 `active` 相比，这一方案在 CG 的每次矩阵向量乘法中增加运算，显著降低常驻内存。设每个构型的 backflow 轨道矩阵为 \(R\)，\(A=RFR^T\)，\(C=A^{-T}\)，则
+
+\[
+\partial_{F_{ij}}\log\operatorname{Pf}(A)=(R^T C R)_{ij},\qquad i<j .
+\]
+
+保存 \(C\) 的严格上三角和每行 \(R\) 的稀疏系数。每次乘向量时逐个构型恢复这一行导数，应用原来的均值、权重和尺度。安全性检查失败的构型保留双精度稠密导数。正常构型的主内存从每个样本 \(N_s(N_s-1)/2\) 个复数降至 \(N_f(N_f-1)/2+wN_f\) 个，w 为每行支撑宽度。没有浮点精度降级或按大小舍弃矩阵元。内存预算另需包括 Jastrow、索引、CG 工作区、按线程复用的导数缓冲区和测量数组。
+
+```bash
+GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES=4 \
+    PACKED_SR=1 PACKED_LAYOUT=inverse PACKED_SR_MIN_SAMPLES=8192 \
+    sbatch --array=0-31 ed_benchmark/vmc_zeroT/slurm_fullpf_only_cpu.sh
+
+# 从已保存训练目录复测一个精修步
+python ed_benchmark/vmc_zeroT/benchmark_fullpf_refine.py "$RUN288" \
+    --samples 8192 --storage inverse --threads 3 --output results/inverse_step
+```
+
+`PACKED_LAYOUT` 可以在续算时切换。inverse 要求 fused Numba 和自动解析导数。小于 `PACKED_SR_MIN_SAMPLES` 的阶段仍走原紧凑求解器。通过 `history.csv` 中的 `jacobian_storage`、`jacobian_bytes`、`derivative_workspace_bytes` 和 `joint_derivative_fallbacks` 核对实际运行路径。`SR_BLAS_THREADS` 单独控制求解器里的 BLAS 线程，不改变各条链和小矩阵求逆的 BLAS 限制。设置为 0 时保留环境设置。
+
+### 不预设单一质心动量的配对诊断
+
+单个 Q 的结构因子会丢失不同 Q 之间的相干项。独立重测可以保留键的绝对原胞位置，组装配对矩阵的非对角动量块。对 K 调制的 LC 或 CO 背景，可以先选择 Γ、K、K′。若要允许任意位置变化，选择 `all`，直接在所选键基底的整个实空间做本征分解。以下命令从仓库根目录执行。设置 `RUN72`、`RUN216`、`RUN288` 为同一密度、哈密顿量、相关因子和测量基底的已训练目录。
+
+```bash
+export OPENBLAS_NUM_THREADS=1
+D=ed_benchmark/vmc_zeroT
+python "$D/measure_fullpf_order.py" "$RUN216" --threads 3 --samples 4096 \
+    --mixed-q gamma k kprime --rng-seed 671216 --output results/q216
+for n in 72 288; do
+    run="RUN$n"
+    python "$D/measure_fullpf_order.py" "${!run}" --threads 3 --samples 4096 \
+        --mixed-mode results/q216/mixed_pair_mode.npz --rng-seed "$((671000+n))" \
+        --output "results/q$n"
+done
+python "$D/analyze_fullpf_order.py" results/q72 results/q216 results/q288 \
+    --mixed-mode --output results/q_scaling.json
+python "$D/measure_fullpf_order.py" "$RUN216" --mixed-q all --basis ab \
+    --threads 3 --samples 4096 --rng-seed 691216 --output results/real216
+```
+
+写 \(P_{Ra}\) 为原胞 R 的第 a 个有向配对湮灭算符。保留两个原胞指标，在发现链上求
+
+\[
+ C_{pa,qb}=\frac1{N_c}\sum_{R,T}e^{2\pi i(p\cdot R-q\cdot T)}
+ \langle P_{Ra}^\dagger P_{Tb}\rangle,\qquad
+ u_{Ra}=\sum_p e^{-2\pi i p\cdot R}v_{pa}.
+\]
+
+这里 v 为归一化本征向量，\(\sum_{Ra}|u_{Ra}|^2=N_c\)。验证链测量相同的 u。一个位移 d 的估计为 \(\sum_{Tab}u^*_{T+d,a}\langle P^\dagger_{T+d,a}P_{Tb}\rangle u_{Tb}/N_c\)。Wick 扣除也保留两个不同位置的轨道形状。对于有节点的驻波，远距均值还受调制包络影响。一起检查逐位移的曲线、占优动量和跨尺寸归一化本征值。
+
+- `sc_mixed_m2_cv`、`sc_mixed_far_cv`、`sc_mixed_vertex_far_cv` 及其 `_error` 是独立验证结果。`mixed_pair_spectrum.csv` 输出各动量权重，`mixed_pair_distance.csv` 输出逐位移关联。
+- `mixed_pair_mode.npz` 内含复系数、实空间模式和验证链曲线。跨尺寸只允许在全部所需动量同时存在时迁移。不支持的动量不会被舍弃。分析程序核对全部复系数、物理参数、键标签和摘要。
+- 可指定 `gamma k kprime m1 m2 m3` 的子集及允许的分数坐标，例如 `1/6,1/6`。单尺寸 `all` 得到的全部动量通常无法直接迁移到其他尺寸。模式维度大时应检查更换发现链后的稳定性。参数 `--mixed-max-mib` 默认 2048，只约束额外的配对矩阵，不含本征分解工作区及原有观测。
+- 即使实空间本征向量非均匀，也不能仅由一组有限样本判定平移对称性破缺。比较能量、独立优化、独立测量和多个尺寸。

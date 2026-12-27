@@ -164,6 +164,38 @@ def common_mode(points, fixed_q=None):
     return out
 
 
+def frozen_mixed(points):
+    """Screen only the same frozen Fourier coefficients and bond basis."""
+    from fullpf_mixed import mode_digest
+    rows = []
+    digest = None
+    for p in points:
+        root = Path(p['path'])
+        summary = json.loads((root/'summary.json').read_text())
+        if summary.get('sc_mixed_status')!='finite_size_only':
+            raise ValueError(f'Missing origin-resolved mixed-mode measurement in {root}')
+        with np.load(root/'mixed_pair_mode.npz',allow_pickle=False) as z:
+            q,coeff,labels,sig = z['q'],z['coeff'],z['labels'],z['signature']
+        code = mode_digest(sig,q,coeff,labels)
+        if summary.get('sc_mixed_mode_sha256')!=code:
+            raise ValueError('Saved coefficients do not match the mixed pair summary')
+        if digest is not None and code!=digest:
+            raise ValueError('Use --mixed-mode with the same reference for all sizes')
+        digest = code
+        r = {k:v for k,v in p.items() if not k.startswith(('sc_vertex_','sc_wick_'))}
+        r.update(mode=coeff.ravel(),q=q)
+        for name,key in [('eigenvalue','lambda'),('m2','m2'),('far','far')]:
+            r[name] = summary['sc_mixed_'+key+'_cv']
+            r[name+'_se'] = summary['sc_mixed_'+key+'_cv_error']
+        for key,value in summary.items():
+            if key.startswith(('sc_mixed_vertex_','sc_mixed_wick_')):
+                r[key.replace('sc_mixed_','sc_',1)] = value
+        rows.append(r)
+    report = screen(rows)
+    report['frozen_mixed_mode_sha256'] = digest
+    return report
+
+
 def rational(token):
     return float(Fraction(token))
 
@@ -177,9 +209,15 @@ def main():
                    help='Select a shared pair eigenvector and Q on pooled discovery chains')
     p.add_argument('--fixed-q',nargs=2,type=rational,metavar=('Q1','Q2'),
                    help='Restrict the shared mode to a preselected pair momentum, e.g. 1/3 1/3')
+    p.add_argument('--mixed-mode',action='store_true',help='Compare measurements of the same saved mixed-Q profile')
     a = p.parse_args()
+    if a.mixed_mode and (a.common_mode or a.fixed_q is not None):
+        p.error('Frozen mixed and single-Q projections are separate analyses')
     points = [load_point(x) for x in a.runs]
-    result = common_mode(points,a.fixed_q) if a.common_mode or a.fixed_q is not None else screen(points)
+    if a.mixed_mode:
+        result = frozen_mixed(points)
+    else:
+        result = common_mode(points,a.fixed_q) if a.common_mode or a.fixed_q is not None else screen(points)
     data = json.dumps(result, indent=2, allow_nan=False)
     if a.output:
         a.output.parent.mkdir(parents=True,exist_ok=True)

@@ -620,7 +620,9 @@ def mc_evaluation(trial, theta, occ, V, chunk, reference=None, chains=1, hop_obs
     if joint is None:
         local = trial.local_energies(occ,theta,V,chunk,hop_observer=hop_observer,progress=progress)
     else:
-        if reference is not None or joint.trial is not trial or not np.array_equal(theta,joint.theta):
+        if (reference is not None or joint.trial is not trial or joint.chunk!=chunk
+                or (joint.packed and joint.capacity!=min(len(occ),chunk*trial.pf_threads))
+                or not np.array_equal(theta,joint.theta)):
             raise ValueError('A joint derivative pool requires its original unweighted state')
         from fullpf_kernels import local_energies
         local = local_energies(trial,theta,occ,V,chunk,hop_observer,progress,joint=joint)

@@ -266,6 +266,11 @@ def make_trial(g, nf, a):
             raise ValueError('Require nonnegative shell-index and finite nonnegative pair-window')
         trial.fused_pf = (a.get('pf_engine', 'legacy') == 'fused' and
                           trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached')
+        if a.get('packed_layout','active') not in ('active','inverse'):
+            raise ValueError('Unknown packed derivative layout')
+        if a.get('packed_layout')=='inverse' and not (a.get('packed_sr') and trial.fused_pf
+                and trial.derivative_kernel=='auto'):
+            raise ValueError('--packed-layout inverse needs --packed-sr and fused Numba analytic derivatives')
         if a.get('packed_sr_min_samples',1)<1:
             raise ValueError('--packed-sr-min-samples must be positive')
         if a.get('packed_sr'):
@@ -285,6 +290,8 @@ def make_trial(g, nf, a):
             raise ValueError('Require 0 <= balanced-probability < 1 - global-probability')
         if trial.balanced_probability and not trial.fused_pf:
             raise ValueError('Balanced hops require the fused Numba Pfaffian sampler')
+        if a.get('sr_blas_threads',0)<0:
+            raise ValueError('SR BLAS thread count must be nonnegative')
         trial.pf_threads = a.get('pf_threads', 1)
         if trial.pf_threads < 1:
             raise ValueError('--pf-threads must be positive')
@@ -302,9 +309,13 @@ def source_hashes(a):
     if a.get('geometry') in ('ring3','fullpf72'):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
     if a.get('trial_kind')=='fullpf_only':
+        if a.get('mixed_measurement') is not None:
+            names.append('fullpf_mixed.py')
         if a.get('packed_sr'):
             names.append('fullpf_packed.py')
-        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_joint.py', 'fullpf_transitions.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
+            if a.get('packed_layout')=='inverse':
+                names.append('fullpf_inverse.py')
+        names.extend(['run_fullpf_only_vscan.py', 'vmc_ansatz.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_joint.py', 'fullpf_transitions.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
                       'fullpf_order.py','fullpf_measure_kernels.py','fullpf_vertex.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])
@@ -434,7 +445,7 @@ def worker(a):
                     from fullpf_joint import JointDerivatives
                     joint = JointDerivatives(trial,theta,occ,a['chunk_size'],a['max_jacobian_mib'],
                         packed=a.get('packed_sr',False) and len(occ)>=a.get('packed_sr_min_samples',1),
-                        scratch=a.get('sr_scratch_dir'))
+                        scratch=a.get('sr_scratch_dir'),layout=a.get('packed_layout','active'))
                 ev = mc_evaluation(trial,theta,occ,a['V'],a['chunk_size'],chains=a['chains'],
                     progress=progress('energy '+label),joint=joint)
             eval_seconds = time.perf_counter()-t0
@@ -475,11 +486,26 @@ def worker(a):
                     from unrestricted_sr import diagonal_scaled_direction
                     solve_sr = diagonal_scaled_direction
                     extra_sr['diagonal_floor'] = a.get('sr_diagonal_floor',1e-6)
-                direction,info = solve_sr(jac,grad,phase['sr_shift'],a['cg_tol'],a['cg_maxiter'],
-                    solver=a.get('sr_solver','auto'),dual_max_rows=a.get('sr_dual_max_rows',2048),
-                    progress=progress('SR solve '+label),sample_force=sample_force,
-                    preconditioner=a.get('sr_preconditioner','auto'),
-                    precondition_rank=a.get('sr_precondition_rank',64),**extra_sr)
+                from contextlib import nullcontext
+                blas = nullcontext()
+                sr_threads = a.get('sr_blas_threads',0)
+                if sr_threads:
+                    try:
+                        from threadpoolctl import threadpool_limits
+                        blas = threadpool_limits(limits=sr_threads,user_api='blas')
+                    except ImportError:
+                        if step==start_step:
+                            print('[SR] threadpoolctl unavailable, keeping environment BLAS settings',flush=True)
+                        sr_threads = 0
+                with blas:
+                    direction,info = solve_sr(jac,grad,phase['sr_shift'],a['cg_tol'],a['cg_maxiter'],
+                        solver=a.get('sr_solver','auto'),dual_max_rows=a.get('sr_dual_max_rows',2048),
+                        progress=progress('SR solve '+label),sample_force=sample_force,
+                        preconditioner=a.get('sr_preconditioner','auto'),
+                        precondition_rank=a.get('sr_precondition_rank',64),**extra_sr)
+                if a.get('trial_kind')=='fullpf_only':
+                    info['sr_blas_limit'] = sr_threads
+                del blas
                 del jac
                 if info['sr_regularization_retries'] and (verbose or not history or
                         history[-1].get('sr_shift_effective') != info['sr_shift_effective'] or
@@ -918,7 +944,7 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
-    mutable.update({'kernel_backend','pf_threads','sr_scratch_dir','packed_sr','packed_sr_min_samples'})
+    mutable.update({'kernel_backend','pf_threads','sr_blas_threads','sr_scratch_dir','packed_sr','packed_layout','packed_sr_min_samples'})
     mutable.add('derivative_kernel')
     mutable.update({'sr_regularization','sr_diagonal_floor'})
     mutable.add('log_level')

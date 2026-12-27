@@ -215,7 +215,7 @@ def analyze(g, pair, rho, basis='ab', spatial=None):
                          pair_distance=radial_rows,momentum_occupation=k_rows), v
 
 
-def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None):
+def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None):
     """Each random origin is uniform. Every relative displacement is retained."""
     from run_unrestricted_vmc import write_csv, write_json
     tic = time.perf_counter()
@@ -234,10 +234,21 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
         from fullpf_kernels import parameters, _map
         from fullpf_measure_kernels import accumulate
         s = parameters(p)
-        def run(i):
-            return accumulate(s, occ[i::chains].copy(), ids[i::chains].copy(), bonds, dr, spatial[i])
-        blocks = _map(run, list(range(chains)), trial.pf_threads)
+        def run(i,raw=None):
+            chain_ids = ids[i::chains].copy()
+            result = accumulate(s,occ[i::chains].copy(),chain_ids,bonds,dr,spatial[i],raw)
+            if raw is not None:
+                raw /= chain_ids.size
+            return result
+        if mixed is None:
+            blocks = _map(run,list(range(chains)),trial.pf_threads)
+        else:
+            from fullpf_mixed import MixedOrder
+            mixed = MixedOrder(g,bonds,dr,labels,chains,trial.pf_threads,mixed)
+            blocks = mixed.accumulate(run,chains)
     else:
+        if mixed is not None:
+            raise ValueError('Origin-resolved pair measurement needs the compiled kernel')
         blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr, spatial[i])
                   for i in range(chains)]
     pair, rho = map(np.stack, zip(*blocks))
@@ -255,6 +266,8 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     summary, tables, v = analyze(g, pair, rho, basis,spatial)
     if not np.isclose(summary['nk_sum'],trial.nf,atol=1.e-8,rtol=0.):
         raise FloatingPointError('Momentum occupation sum rule failed')
+    if mixed is not None:
+        summary.update(mixed.write(out,spatial))
     summary.update(sc_samples=len(occ), sc_origins_per_sample=count,
                    sc_measurement_seconds=time.perf_counter()-tic)
     for name, rows in tables.items():

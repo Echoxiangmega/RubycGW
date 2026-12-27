@@ -62,6 +62,7 @@ fi
 CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --geometry "$GEOMETRY" --L1 "$L1" --L2 "$L2" "${FILLING_ARGS[@]}"
   --global-probability "${GLOBAL_PROBABILITY:-0.05}" --balanced-probability "${BALANCED_PROBABILITY:-0}"
+  --sr-blas-threads "${SR_BLAS_THREADS:-0}"
   --pf-threads "${PF_THREADS:-${SLURM_CPUS_PER_TASK:-3}}" --pf-engine "${PF_ENGINE:-fused}"
   --pair-basis "${PAIR_BASIS:-ab}" --sc-origins "${SC_ORIGINS:-1}"
   --pair-background "${PAIR_BACKGROUND:-normal}" --pair-window "${PAIR_WINDOW:-0.15}" --shell-sector "${SHELL_SECTOR:-auto}" --shell-index "${SHELL_INDEX:-0}"
@@ -110,7 +111,7 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
   --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
 if [[ "${PACKED_SR:-0}" == 1 ]]; then
-  CMD+=(--packed-sr --packed-sr-min-samples "${PACKED_SR_MIN_SAMPLES:-1}")
+  CMD+=(--packed-sr --packed-layout "${PACKED_LAYOUT:-active}" --packed-sr-min-samples "${PACKED_SR_MIN_SAMPLES:-1}")
 fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then CMD+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
 if [[ "${COMPACT_SR:-1}" == 0 ]]; then CMD+=(--no-compact-sr); fi

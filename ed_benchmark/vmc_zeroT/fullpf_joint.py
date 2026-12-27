@@ -11,7 +11,15 @@ from numba import njit
 @njit(cache=True, nogil=True, fastmath=False)
 def write_root(buffers, b, x, filled, r, inv, gt):
     """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic."""
-    z, features, eta, valid, targets, mask, bmat, jmat, jrows, jc, nu = buffers
+    z, features, eta, valid, targets, mask, bmat, jmat, jrows, jc, nu, factors, coeff = buffers
+    if factors.shape[1]:
+        pos = 0
+        for i in range(len(x)):
+            for j in range(i+1,len(x)):
+                factors[b,pos] = inv[j,i]
+                pos += 1
+            for j in range(r.shape[1]):
+                coeff[b,i,j] = r[i,j]
     ns = len(targets)
     width = targets.shape[1]
     row = np.empty(ns,np.complex128)
@@ -61,7 +69,7 @@ def write_root(buffers, b, x, filled, r, inv, gt):
 class JointDerivatives:
     """One writer per disjoint chunk. Reduction order is independent of workers."""
 
-    def __init__(self, trial, theta, occ, chunk, max_mib, packed=False, scratch=None):
+    def __init__(self, trial, theta, occ, chunk, max_mib, packed=False, scratch=None, layout='active'):
         from fullpf_sr import PfDesign, _design_array
         from unrestricted_ansatz import FullSpaceTrial
         if (type(trial) is not FullSpaceTrial or not trial.fused_pf or trial.ansatz!='pfaffian'
@@ -77,7 +85,18 @@ class JointDerivatives:
         self.fallbacks = 0
         m = len(occ)
         self.weights = np.full(m,1./m)
-        if packed:
+        if layout not in ('active','inverse'):
+            raise ValueError('Unknown packed derivative layout')
+        self.inverse = packed and layout=='inverse'
+        # Packed kernels issue a single block per worker and then drain
+        # all results in sample order. Reuse those exact disjoint slots.
+        # Allocating tens of MiB in every new thread can retain allocator
+        # arenas well beyond the lifetime of a block.
+        self.capacity = min(m,chunk*trial.pf_threads) if packed else 0
+        if self.inverse:
+            from fullpf_inverse import InverseDesign
+            self.op = InverseDesign(trial,theta,self,chunk,max_mib,scratch)
+        elif packed:
             from fullpf_packed import PackedDesign
             self.op = PackedDesign(trial,theta,self,chunk,max_mib,scratch)
         else:
@@ -87,17 +106,28 @@ class JointDerivatives:
             self.op = PfDesign(_design_array(m,self.n+trial.nb,scratch),
                                np.empty((m,trial.nj)),self.n)
 
+        if packed:
+            self.work = np.empty((self.capacity,self.n),complex)
+
     def block(self, offset, length):
         trial, op = self.trial, self.op
         sl = slice(offset,offset+length)
         if self.packed:
-            z = np.empty((length,self.n),np.complex128)
+            begin = offset % self.capacity
+            if begin+length > self.capacity:
+                raise ValueError('Derivative block crosses a workspace boundary')
+            z = self.work[begin:begin+length]
             eta, features = op.small.z[sl],op.small.j[sl]
         else:
             z = op.z[sl,:self.n]
             eta, features = op.z[sl,self.n:],op.j[sl]
+        if self.inverse:
+            factors,coeff = op.factors[sl],op.coef[sl]
+        else:
+            factors,coeff = np.empty((0,0),complex),np.empty((0,0,0),complex)
         return (z,features,eta,np.zeros(length,bool), trial.btargets,trial.bvalid,
-                trial.bmats,trial.jmats,trial.jrows,trial.jconstants,trial.nf/trial.g.Ns)
+                trial.bmats,trial.jmats,trial.jrows,trial.jconstants,trial.nf/trial.g.Ns,
+                factors,coeff)
 
     def receive(self, start, data, occ):
         if start != self.count or not np.array_equal(self.occ[start:start+len(occ)],occ):
@@ -111,11 +141,16 @@ class JointDerivatives:
             z[ids] = dense[:,:self.n]
             j[ids] = dense[:,cut:cut+self.trial.nj].real
             eta[ids] = dense[:,cut+self.trial.nj:cut+self.trial.nj+self.trial.nb]
+            if self.inverse:
+                for b in ids:
+                    self.op.save_fallback(start+b,z[b])
             self.fallbacks += len(ids)
             self.trial.derivative_fallbacks += len(ids)
         self.count += len(occ)
         self.peak = max(self.peak,z.nbytes+j.nbytes+eta.nbytes)
-        if self.packed:
+        if self.inverse:
+            self.op.mean += self.weights[start:self.count]@z
+        elif self.packed:
             from fullpf_packed import _transfer
             op = self.op
             _transfer(op.sites,op.sizes,op.ptr,op.values,start,z,True)
@@ -131,6 +166,8 @@ class JointDerivatives:
             raise ValueError('Joint derivatives require the original uniform MC pool')
         op = self.op
         del self.op
+        if self.packed:
+            del self.work
         small = op.small if self.packed else op
         root = np.sqrt(self.weights)
         for block in (small.z,small.j):
@@ -144,5 +181,10 @@ class JointDerivatives:
                     derivative_block_bytes=self.peak,jacobian_storage=storage,
                     joint_derivatives=True,joint_derivative_fallbacks=self.fallbacks)
         if self.packed:
+            info['derivative_workspace_bytes'] = 16*self.capacity*self.n
+        if self.inverse:
+            info['jacobian_storage'] = 'inverse' if self.scratch is None else 'inverse_mapped'
+            info['inverse_factor_bytes'] = op.factors.nbytes
+        elif self.packed:
             info['active_F_fraction'] = float(op.ptr[-1]/(self.count*self.n))
         return grad,op,info

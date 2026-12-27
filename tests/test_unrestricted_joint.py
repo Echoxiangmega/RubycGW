@@ -235,3 +235,58 @@ def test_small_pfaffian_upper_triangle_with_pivoting():
         for x,log in zip(a,logpf_batch(a)):
             buf[upper] = x[upper]
             np.testing.assert_allclose(_pf_inplace(buf,n),np.exp(log),rtol=1.e-11,atol=1.e-10)
+
+@pytest.mark.parametrize('bf',['off','zero','pure','complex'])
+@pytest.mark.parametrize('mapped',[False,True])
+def test_inverse_factors_recover_entire_sr_operator(bf,mapped,tmp_path):
+    from fullpf_sr import compact_gradient
+    from unrestricted_ansatz import sr_direction
+    from unrestricted_sr import diagonal_scaled_direction
+    t,theta,x = trial_data(bf)
+    x[1::2] = x[1::2,::-1]
+    scratch = tmp_path if mapped else None
+    op = JointDerivatives(t,theta,x,4,100,True,scratch,'inverse')
+    ev = mc_evaluation(t,theta,x,3.7,4,chains=2,joint=op)
+    g,d,info = op.finish(ev)
+    grad,ref,_ = compact_gradient(t,theta,ev,4,100)
+    assert d.finite() and info['jacobian_storage'].startswith('inverse')
+    assert d.factors.shape == (len(x),t.nf*(t.nf-1)//2)
+    np.testing.assert_allclose(g,grad,atol=1.e-11,rtol=1.e-10)
+    ids = np.arange(t.nparam)
+    np.testing.assert_allclose(d.columns(ids),ref.columns(ids),atol=1.e-11,rtol=1.e-10)
+    v = np.random.default_rng(623).normal(size=t.nparam)
+    np.testing.assert_allclose(d@v,ref@v,atol=1.e-10)
+    np.testing.assert_allclose(d.T@(d@v),ref.T@(ref@v),atol=1.e-10)
+    for a in (0,1):
+        np.testing.assert_allclose(d.norms(a),ref.norms(a),atol=1.e-11)
+    f = 2*np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
+    force = np.r_[f.real,f.imag]
+    for method in (sr_direction,diagonal_scaled_direction):
+        exact,_ = method(ref,grad,.1,solver='woodbury',sample_force=force,tol=1.e-8)
+        step,check = method(d,g,.1,solver='auto',sample_force=force,preconditioner='sample-lowrank',
+                            precondition_rank=12,tol=1.e-8)
+        assert check['sr_regularization_retries']==0
+        residual = check['cg_relative_residual']
+        assert residual < 1.01e-8
+        np.testing.assert_allclose(step,exact,rtol=2.e-6,atol=2.e-6)
+    assert not list(tmp_path.iterdir())
+    with pytest.raises(MemoryError):
+        JointDerivatives(t,theta,x,4,1.e-7,True,scratch,'inverse')
+
+
+def test_inverse_dense_fallback_preserves_unsafe_rows():
+    from fullpf_sr import compact_gradient
+    t,theta,x = trial_data('complex')
+    op = JointDerivatives(t,theta,x,4,100,True,None,'inverse')
+    original = op.receive
+    def unsafe(start,data,batch):
+        data[3][0] = False
+        original(start,data,batch)
+    op.receive = unsafe
+    ev = mc_evaluation(t,theta,x,3.,4,chains=2,joint=op)
+    g,d,info = op.finish(ev)
+    refgrad,ref,_ = compact_gradient(t,theta,ev,4,100)
+    assert len(d.dense)==7 and info['joint_derivative_fallbacks']==7
+    np.testing.assert_allclose(g,refgrad,atol=1.e-11)
+    np.testing.assert_allclose(d@g,ref@refgrad,atol=1.e-10)
+    np.testing.assert_allclose(d.columns(np.arange(t.nparam)),ref.columns(np.arange(t.nparam)),atol=1.e-10)

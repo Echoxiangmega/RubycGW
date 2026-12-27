@@ -14,9 +14,12 @@ def _local_form(bonds, mode):
     sites = flat[:,positions]
     if not np.array_equal(sites[:,labels],flat):
         raise ValueError('Inconsistent translations of pair support')
-    local = np.zeros((len(positions),len(positions)),complex)
-    local[labels[::2],labels[1::2]] = mode
-    return sites, local-local.T
+    mode = np.asarray(mode)
+    if mode.shape not in ((bonds.shape[1],),bonds.shape[:2]):
+        raise ValueError('Expected a uniform mode or a mode on each cell')
+    local = np.zeros((*mode.shape[:-1],len(positions),len(positions)),complex)
+    local[...,labels[::2],labels[1::2]] = mode
+    return sites,local-local.swapaxes(-2,-1)
 
 
 def _wick_curve(green, sites, local, dr):
@@ -25,12 +28,16 @@ def _wick_curve(green, sites, local, dr):
     curve = np.zeros(nc,complex)
     # Keep peak memory bounded for large extended supports. A transpose here
     # is algebraic even for TR-broken states with complex one-body matrices.
-    width = max(1,2**19//(nc*local.size))
+    width = max(1,2**19//(nc*local.shape[-1]**2))
     for start in range(0,nc,width):
         src = sites[start:start+width]
         g = green[src[:,None,:,None],sites[None,:,None,:]]
         w = (g@local)@g.swapaxes(-2,-1)
-        values = .5*np.einsum('ab,ijab->ij',local.conj(),w)
+        if local.ndim==2:
+            values = .5*np.einsum('ab,ijab->ij',local.conj(),w)
+        else:
+            # g@local uses the ket cell. The bra cell carries its own form.
+            values = .5*np.einsum('iab,ijab->ij',local[start:start+width].conj(),w)
         np.add.at(curve,dr[start:start+width].ravel(),values.ravel())
     return curve/nc
 

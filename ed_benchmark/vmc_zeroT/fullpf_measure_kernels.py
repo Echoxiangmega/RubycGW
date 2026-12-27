@@ -19,7 +19,7 @@ def _ratio(s, reverse, work, index, x, r, a, inv, gt, h, field, safe, i,k,j,l):
 
 
 @jit
-def accumulate(s, samples, origins, bonds, differences, spatial=None):
+def accumulate(s, samples, origins, bonds, differences, spatial=None, resolved=None):
     """Ket P=c_i c_j, bra P^dag=c_l^dag c_k^dag.
 
     Replace particle slots i->k, j->l, keeping their original positions in
@@ -69,8 +69,11 @@ def accumulate(s, samples, origins, bonds, differences, spatial=None):
                         if index[l] >= 0 and l != i and l != j:
                             continue
                         if i == k and j == l:
-                            pair[dr, row, col] += 1.
-                            continue
-                        pair[dr,row,col] += _ratio(s,reverse,work,index,x,r,a,inv,gt,h,
-                                                   field,safe,i,k,j,l)
+                            value = 1.+0j
+                        else:
+                            value = _ratio(s,reverse,work,index,x,r,a,inv,gt,h,
+                                           field,safe,i,k,j,l)
+                        pair[dr,row,col] += value
+                        if resolved is not None:
+                            resolved[c,row,t,col] += value
     return pair/origins.size, rho/origins.size

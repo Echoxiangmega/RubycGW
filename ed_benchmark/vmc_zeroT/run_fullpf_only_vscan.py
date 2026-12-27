@@ -32,6 +32,8 @@ def production_parser():
                    help='Store each holomorphic derivative once in MC SR')
     p.add_argument('--packed-sr',action='store_true',
                    help='Keep only active-site F derivatives in compact MC SR (CG only)')
+    p.add_argument('--packed-layout',choices=('active','inverse'),default='active',
+                   help='Stored F derivatives or an exact factorization from each sampled inverse')
     p.add_argument('--packed-sr-min-samples',type=int,default=1,
                    help='With --packed-sr, keep smaller pools on the regular compact solver')
     p.add_argument('--sr-scratch-dir', help='Optional local scratch directory for a mapped compact SR matrix')
@@ -41,6 +43,8 @@ def production_parser():
                    help='Fraction of uniform whole-configuration proposals, in (0,1)')
     p.add_argument('--balanced-probability', type=float, default=0.,
                    help='Unconditional weight of symmetric hops preserving triangle interaction energy')
+    p.add_argument('--sr-blas-threads',type=int,default=0,
+                   help='BLAS threads in the SR solver only. Zero retains environment settings')
     p.add_argument('--pf-threads', type=int, default=1,
                    help='Number of independent chain and energy workers')
     p.add_argument('--random-seeds',type=int,default=20,

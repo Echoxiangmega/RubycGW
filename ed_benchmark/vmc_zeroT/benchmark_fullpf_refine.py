@@ -15,7 +15,9 @@ def main(argv=None):
                          ('eval-burn',64),('thin',2),('threads',3),('blas-threads',1),
                          ('rng-seed',194930),('max-jacobian-mib',5600)]:
         p.add_argument('--'+name,type=int,default=default)
-    p.add_argument('--storage', choices=('compact','packed'),default='packed')
+    p.add_argument('--sr-blas-threads',type=int,default=0)
+    p.add_argument('--sr-dual-max-rows',type=int,default=None,help='Override the training threshold')
+    p.add_argument('--storage', choices=('compact','packed','inverse'),default='packed')
     p.add_argument('--sr-scratch-dir',type=Path,help='Optional local directory for a file mapping')
     p.add_argument('--learning-rate',type=float,default=.005)
     p.add_argument('--shift',type=float,default=.05)
@@ -49,12 +51,18 @@ def main(argv=None):
         samples=a.samples,phase_samples=[a.samples],phase_learning_rates=[a.learning_rate],
         phase_sr_shifts=[a.shift],learning_rate=a.learning_rate,sr_shift=a.shift,
         rng_seed=a.rng_seed,chains=a.chains,burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,
-        eval_samples=a.eval_samples,compact_sr=True,packed_sr=a.storage=='packed',
+        eval_samples=a.eval_samples,compact_sr=True,packed_sr=a.storage!='compact',
+        packed_layout='inverse' if a.storage=='inverse' else 'active',
         packed_sr_min_samples=1,sr_solver='auto',sr_preconditioner='auto',sr_regularization='absolute',
         sr_scratch_dir=str(a.sr_scratch_dir.resolve()) if a.sr_scratch_dir else None,
         pf_engine='fused',pf_threads=a.threads,kernel_backend='numba',amplitude_kernel='cached',
         max_jacobian_mib=a.max_jacobian_mib,warm_start=str(src),warm_start_V=cfg['V'],
         warm_start_parameter_sha256=digest,log_level='verbose',progress_interval=15.,progress_bar=False)
+    cfg['sr_blas_threads'] = a.sr_blas_threads
+    if a.sr_dual_max_rows is not None:
+        if a.sr_dual_max_rows < 1:
+            p.error('SR dual threshold must be positive')
+        cfg['sr_dual_max_rows'] = a.sr_dual_max_rows
     g,nf = runner.geometry(cfg)
     if (result['Ns']!=g.Ns or result['Nf']!=nf or result['V']!=cfg['V']
             or result['torus_matrix']!=g.M.tolist()):

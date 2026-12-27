@@ -42,7 +42,7 @@ def main():
     if result.get('final_parameter_sha256')!=digest or not np.isfinite(theta).all():
         p.error('Final parameters do not match the summary')
     cfg.update(pf_engine='fused',kernel_backend='numba',pf_threads=a.threads,amplitude_kernel='cached',
-               packed_sr=False,sr_scratch_dir=None,balanced_probability=0.)
+               packed_sr=False,packed_layout='active',sr_scratch_dir=None,balanced_probability=0.)
     g,nf = runner.geometry(cfg)
     if result['Ns']!=g.Ns or result['Nf']!=nf or result['torus_matrix']!=g.M.tolist():
         p.error('Geometry does not match the summary')
