@@ -1,0 +1,393 @@
+{
+  "model": "288 spinless sites, 11/36, V=4, t=1, t1=-0.5, t2=0.5, 88 particles, 82671 real parameters, LC opposite checkpoint.",
+  "settings": "Single training step, 8192 samples, burn 16, thin 2, 32 chains, 3 sampling workers. Excludes final evaluation. Shared CPU. Active = packed over touched sites. Compact = compact complex Jacobian. Inverse = inverse factors and sparse backflow. First two records taken at different times, before the timed series.",
+  "historical": {
+    "Ns": 288,
+    "Nf": 88,
+    "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+    "final_parameter_sha256": "be4d2c3da1e373a93089bad4f697fbe1db5495699ed80d36f46a8188470d2d41",
+    "training_peak_rss_mib": 4515.30859375,
+    "control": {
+      "rng_seed": 194930,
+      "pf_threads": 3,
+      "sr_blas_threads": null,
+      "sr_dual_max_rows": 4096,
+      "packed_sr": true,
+      "packed_layout": null
+    },
+    "history": {
+      "sr_precondition_seconds": 10.169213359000423,
+      "jacobian_storage": "packed",
+      "line_search_trials": 1,
+      "sampling_seconds": 158.64769485499892,
+      "local_energy_seconds": 51.382555606000096,
+      "gradient_seconds": 65.86831063699901,
+      "direction_seconds": 59.97939176100044,
+      "line_search_seconds": 26.70402568300051,
+      "step_seconds": 362.58306966499913,
+      "train_samples": 8192,
+      "jacobian_bytes": 4438349328,
+      "E": -60.10199643799613,
+      "E_correlated_after": -62.7024939489469,
+      "acceptance": 0.287746965392562,
+      "sr_solver_used": "cg",
+      "sr_shift_effective": 0.05,
+      "cg_iterations": 48,
+      "cg_relative_residual": 1.9544202438504555e-07,
+      "learning_rate": 0.005,
+      "step_norm": 0.020263910898425493
+    },
+    "implementation": {
+      "run_unrestricted_vmc.py": "625250a4a8204c34924b147e498a6c78a36f11337f8c53dfd389694041a01f0c",
+      "fullpf_kernels.py": "8b98214f9b8ef019e59128748e0574b599c8d3a56347d79f03da1c6982e0a9c9"
+    }
+  },
+  "runs": {
+    "latest_inverse": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "4280abca038f8f4c4a5386ac2be396d7ff6f6a962c65404b6988e30675216d68",
+      "training_peak_rss_mib": 852.734375,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": true,
+        "packed_layout": "inverse"
+      },
+      "history": {
+        "sr_precondition_seconds": 0.842856782997842,
+        "jacobian_storage": "inverse",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 23.08982280100099,
+        "local_energy_seconds": 9.279564582000603,
+        "gradient_seconds": 0.510684898999898,
+        "direction_seconds": 69.79155151999657,
+        "line_search_seconds": 7.012158811001427,
+        "step_seconds": 109.68433298699892,
+        "train_samples": 8192,
+        "jacobian_bytes": 567565176,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.70249394904482,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9654582626372868e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.020263910898599507
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "0c275e5f827013e78a224cf291fb36c6282c502eb7e546dd80521d5c9b6967ea",
+        "fullpf_inverse.py": "1df1a8e075c60320d37b9a1c624fb44e829a033352c7717c01f725d02afbf2c9",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 1.7883697994713899e-13,
+        "relative_step_difference": 4.0814544434239277e-10
+      }
+    },
+    "active1": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "4545bcc93262c6baacd9e041ed4e4928ec627402a0113d7075203113ee3c0683",
+      "training_peak_rss_mib": 4533.21484375,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": true,
+        "packed_layout": "active"
+      },
+      "history": {
+        "sr_precondition_seconds": 4.188618929001677,
+        "jacobian_storage": "packed",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 22.180039247999957,
+        "local_energy_seconds": 11.836169630998484,
+        "gradient_seconds": 0.22150066399990465,
+        "direction_seconds": 25.670856651999202,
+        "line_search_seconds": 6.4175575010012835,
+        "step_seconds": 66.32671531899905,
+        "train_samples": 8192,
+        "jacobian_bytes": 4438349328,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.702493948664284,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9611959202519948e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.020263910897932093
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 2.783519942317625e-13,
+        "relative_step_difference": 2.9925849848716555e-10
+      }
+    },
+    "compact1": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "9fb5762f6faf8b5ff192918ffdd829c8488bccfa8f613cc509ced28066129650",
+      "training_peak_rss_mib": 5426.0390625,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": false,
+        "packed_layout": "active"
+      },
+      "history": {
+        "sr_precondition_seconds": 0.8698182499974791,
+        "jacobian_storage": "ram",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 22.374380384000688,
+        "local_energy_seconds": 9.717944642001385,
+        "gradient_seconds": 0.9682540120011254,
+        "direction_seconds": 14.761242652002693,
+        "line_search_seconds": 6.057150888998876,
+        "step_seconds": 53.879954584997904,
+        "train_samples": 8192,
+        "jacobian_bytes": 5417926656,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.702493948284484,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9690651617318234e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.0202639108972681
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 6.385898754235342e-13,
+        "relative_step_difference": 5.598406472877472e-10
+      }
+    },
+    "inverse1": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "4280abca038f8f4c4a5386ac2be396d7ff6f6a962c65404b6988e30675216d68",
+      "training_peak_rss_mib": 853.16796875,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": true,
+        "packed_layout": "inverse"
+      },
+      "history": {
+        "sr_precondition_seconds": 0.8828497949980374,
+        "jacobian_storage": "inverse",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 20.87309030000324,
+        "local_energy_seconds": 8.007573828999739,
+        "gradient_seconds": 0.511983620999672,
+        "direction_seconds": 58.89809514300214,
+        "line_search_seconds": 6.260562258998107,
+        "step_seconds": 94.55213666000054,
+        "train_samples": 8192,
+        "jacobian_bytes": 567565176,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.70249394904482,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9654582626372868e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.020263910898599507
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "fullpf_inverse.py": "1df1a8e075c60320d37b9a1c624fb44e829a033352c7717c01f725d02afbf2c9",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 1.7883697994713899e-13,
+        "relative_step_difference": 4.0814544434239277e-10
+      }
+    },
+    "inverse2": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "4280abca038f8f4c4a5386ac2be396d7ff6f6a962c65404b6988e30675216d68",
+      "training_peak_rss_mib": 852.546875,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": true,
+        "packed_layout": "inverse"
+      },
+      "history": {
+        "sr_precondition_seconds": 0.9858416409988422,
+        "jacobian_storage": "inverse",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 22.658982757999183,
+        "local_energy_seconds": 10.558561296002154,
+        "gradient_seconds": 0.5516723200016713,
+        "direction_seconds": 62.24855469900285,
+        "line_search_seconds": 6.7524929940009315,
+        "step_seconds": 102.77080503900288,
+        "train_samples": 8192,
+        "jacobian_bytes": 567565176,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.70249394904482,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9654582626372868e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.020263910898599507
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "fullpf_inverse.py": "1df1a8e075c60320d37b9a1c624fb44e829a033352c7717c01f725d02afbf2c9",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 1.7883697994713899e-13,
+        "relative_step_difference": 4.0814544434239277e-10
+      }
+    },
+    "compact2": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "9fb5762f6faf8b5ff192918ffdd829c8488bccfa8f613cc509ced28066129650",
+      "training_peak_rss_mib": 5426.51171875,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": false,
+        "packed_layout": "active"
+      },
+      "history": {
+        "sr_precondition_seconds": 1.0794111010000051,
+        "jacobian_storage": "ram",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 26.585047241998836,
+        "local_energy_seconds": 23.773573892998684,
+        "gradient_seconds": 4.960297450001235,
+        "direction_seconds": 17.91339906199937,
+        "line_search_seconds": 7.111404339000728,
+        "step_seconds": 80.34502750799948,
+        "train_samples": 8192,
+        "jacobian_bytes": 5417926656,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.702493948284484,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9690651617318234e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.0202639108972681
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 6.385898754235342e-13,
+        "relative_step_difference": 5.598406472877472e-10
+      }
+    },
+    "active2": {
+      "Ns": 288,
+      "Nf": 88,
+      "initial_parameter_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+      "final_parameter_sha256": "4545bcc93262c6baacd9e041ed4e4928ec627402a0113d7075203113ee3c0683",
+      "training_peak_rss_mib": 4540.69140625,
+      "control": {
+        "rng_seed": 194930,
+        "pf_threads": 3,
+        "sr_blas_threads": 3,
+        "sr_dual_max_rows": 4096,
+        "packed_sr": true,
+        "packed_layout": "active"
+      },
+      "history": {
+        "sr_precondition_seconds": 5.297011687001941,
+        "jacobian_storage": "packed",
+        "line_search_trials": 1,
+        "joint_derivative_fallbacks": 0,
+        "sampling_seconds": 21.10610452799665,
+        "local_energy_seconds": 29.159486286000174,
+        "gradient_seconds": 1.0549549110000953,
+        "direction_seconds": 32.9921521010001,
+        "line_search_seconds": 7.012839543000155,
+        "step_seconds": 91.3267089109977,
+        "train_samples": 8192,
+        "jacobian_bytes": 4438349328,
+        "E": -60.101996437996135,
+        "E_correlated_after": -62.702493948664284,
+        "acceptance": 0.287746965392562,
+        "sr_solver_used": "cg",
+        "sr_shift_effective": 0.05,
+        "cg_iterations": 48,
+        "cg_relative_residual": 1.9611959202519948e-07,
+        "learning_rate": 0.005,
+        "step_norm": 0.020263910897932093
+      },
+      "implementation": {
+        "run_unrestricted_vmc.py": "a7b1c85205bfc260e10a63178db9ce36f2a8ec5b08bea1cee123f6490e39f487",
+        "vmc_ansatz.py": "d2e76d2ac9b56a2eb36b03acfc5431c862f72ae25ece7b5a2de8409221edfcbe",
+        "fullpf_kernels.py": "ea1ff55806e1b023aa6da857cdd4185ab4f9327b3a666e32540373e2fae89cbd",
+        "fullpf_joint.py": "9637b916e464e00baeb4a28fe68dfa124a5f66d78e9e59ce99360a53dcf0f7b4"
+      },
+      "against_historical": {
+        "all_chain_ends_identical": true,
+        "max_abs_delta_parameter": 2.783519942317625e-13,
+        "relative_step_difference": 2.9925849848716555e-10
+      }
+    }
+  }
+}

@@ -216,6 +216,9 @@ python "$D/project_fullpf_mode.py" "$RUN_K" results/check_{k0,k,lc0,lc} \
 
 ## 速度和数值核对
 
+288 格点、11/36、8192 样本的[同条件对照](reference_results/fullpf_unrestricted/README.md#288-格点同条件比较三种存储)中，默认紧凑存储平均 67.1 秒，训练峰值 5.30 GiB。若节点有充足内存，可保留默认设置。内存紧时用 `PACKED_SR=1 PACKED_LAYOUT=inverse PACKED_SR_MIN_SAMPLES=8192`，平均 98.7 秒，训练峰值 0.83 GiB。两种方案都是双精度。该开关只影响达到阈值的训练步。测量和其他阶段的内存需要另估。
+
+
 默认 `PF_ENGINE=fused` 和 `COMPACT_SR=1`。需安装 Numba，用 `summary.json` 中实际的 `pf_engine` 和 `kernel_backend` 确认。NumPy 或直接计算全振幅会退回原采样路径。仅用历史路径可设 `PF_ENGINE=legacy COMPACT_SR=0 RANDOM_KIND=mixed`，历史配对输出仍由 `LEGACY_PAIRS` 控制。条件允许时使用一个进程，每个任务分配三个 CPU，`PF_THREADS=3 BLAS_THREADS=1`。短小的矩阵求逆不适合在多条链中嵌套多线程 BLAS。
 
 - 预先生成各链的随机数，独立执行整条链。每次更新包括 backflow 改变的所有行。累计 32 次接受后重建矩阵，每 8 次接受核对逆矩阵残差，病态矩阵和危险的小比值切换到直接重算。相同初态和随机数下，线程数不改变采样序列。新旧算法的随机数消费顺序不同。
