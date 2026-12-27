@@ -1,5 +1,7 @@
 # Ruby 全空间 Pfaffian VMC
 
+[216 和 288 格点可继续训练的末态、整步速度和独立复测](reference_results/fullpf_speed/README.md) 含两种 11/36 初值、13/36 的 Γ 精修、费米壳和固定配对模式。投影阶段的选项与超算脚本见[对称性恢复说明](README_FULLPF_VAP_zh.md)。
+
 入口为 `ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py`。以下命令从仓库根目录执行。模型为无自旋费米子，三角形内有密度相互作用，固定偶数粒子数，物理边界为 PBC。支持原胞坐标和倾斜环面，保留原有的四段学习率日程、续算与独立末态测量。
 
 [性能数据和验证记录](reference_results/fullpf_unrestricted/README.md) 包含 216 和 288 格点的分项计时、288 格点 8192 样本的精修步、壳层审计及独立重测。见 [13/36 电子掺杂的三分支对照](reference_results/fullpf_unrestricted/README.md#电子掺杂的-96-步与-160-步对照)、[192 步能量及配对复测](reference_results/fullpf_unrestricted/README.md#216-格点继续到-192-步) 和 [能量及配对图](reference_results/fullpf_unrestricted/electron_matched.png)。
