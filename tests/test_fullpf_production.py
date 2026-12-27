@@ -629,3 +629,62 @@ def test_packed_sr_matches_full_design_without_cutoffs(bf,mapped,tmp_path):
         assert info['sr_regularization_retries']==0
         np.testing.assert_allclose(d,exact,rtol=1.e-5,atol=1.e-6)
     np.testing.assert_allclose(j.columns(ids),ref.columns(ids),atol=1.e-11)
+
+
+def test_bare_band_readout_keeps_k_and_kprime_distinct():
+    g = primitive_geometry(3,3)
+    q,e,u,psi = spectrum(g)
+    _,dr,_ = layout(g)
+    k = np.flatnonzero(np.all(np.isclose(q,K),axis=1))[0]
+    partner = np.flatnonzero(np.all(np.isclose(q,KP),axis=1))[0]
+    # Deliberately asymmetric occupations in k and band number. The first
+    # density index is the creation site even for complex Bloch functions.
+    selected = [6*k+2,6*k+4,6*partner+1,0]
+    occ = psi[:,selected]
+    green = occ.conj()@occ.T
+    nc = g.num_cells
+    r = np.zeros((nc,6,6),complex)
+    np.add.at(r,dr,green.reshape(nc,6,nc,6).transpose(0,2,1,3)/nc)
+    report,tables,_ = analyze(g,np.zeros((4,nc,27,27),complex),np.tile(r[None],(4,1,1,1)))
+    observed = [[row[f'band_{b}'] for b in range(6)] for row in tables['momentum_occupation']]
+    target = np.zeros(g.Ns)
+    target[selected] = 1.
+    np.testing.assert_allclose(observed,target.reshape(nc,6),atol=1.e-12)
+    np.testing.assert_allclose(report['nk_sum'],4.,atol=1.e-12)
+
+
+@pytest.mark.parametrize('size',[72,216,288])
+def test_macroscopic_dimer_mode_or_localized_slater_at_equal_density(size):
+    g = primitive_geometry(6,6) if size==216 else make_ring3_supercell(
+         2 if size==72 else 4,2 if size==72 else 4,t1=-.5,t2=.5)
+    n = g.num_cells
+    m = n//2
+    origin = g.reduce((0,0))[0]
+    r = np.zeros((4,n,6,6),complex)
+    r[:,origin,0,0]=r[:,origin,3,3]=m/n
+    pair = np.zeros((4,n,27,27),complex)
+    # Uniform equal-weight sum of all subsets of m occupied intracell
+    # dimers, each with phase exp(+i K.R). Spectator bonds have only contact.
+    coherence = m*(n-m)/(n*(n-1))
+    pair[:,:,0,0] = coherence*np.exp(-2j*np.pi*np.asarray(g.reps)@K)
+    pair[:,origin,0,0] = m/n
+    pair[:,origin,9,9]=pair[:,origin,18,18]=m*(m-1)/(n*(n-1))
+    diag = np.tile([m/n,0.,0.,m/n,0.,0.],n)
+    spatial = np.tile(np.diag(diag)[None],(4,1,1))
+    result,_,_ = analyze(g,pair,r,spatial=spatial)
+    np.testing.assert_allclose([result['sc_q1'],result['sc_q2']],K)
+    np.testing.assert_allclose(result['sc_m2_cv'],m*(n-m+1)/n**2,atol=1.e-12)
+    np.testing.assert_allclose(result['sc_far_cv'],coherence,atol=1.e-12)
+    np.testing.assert_allclose(result['sc_vertex_far_cv'],coherence,atol=1.e-12)
+    # Localize m dimers instead. Evaluate the exact contact probabilities
+    # using the actual torus and retain spatial inhomogeneity in G.
+    pair.fill(0.)
+    diag = np.zeros(g.Ns)
+    diag[6*np.arange(m)]=diag[6*np.arange(m)+3]=1.
+    bonds,_,_ = layout(g)
+    contact = np.prod(diag[bonds],axis=2).mean(0)
+    for block in pair[:,origin]:
+        np.fill_diagonal(block,contact)
+    result,_,_ = analyze(g,pair,r,spatial=np.tile(np.diag(diag)[None],(4,1,1)))
+    np.testing.assert_allclose(result['sc_lambda_cv'],m/n,atol=1.e-12)
+    np.testing.assert_allclose([result['sc_vertex_m2_cv'],result['sc_far_cv']],0.,atol=1.e-12)

@@ -1,0 +1,2313 @@
+{
+  "note": "Independent LC opposite pilot remeasurements at fixed parameters, 4096 samples per size. Different RNG per control. Conditional MC errors, no optimization uncertainty. Timing includes compilation and contention.",
+  "controls": [
+    {
+      "trial": 0,
+      "measurements": [
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.0,
+          "sc_q2": 0.0,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.7423814525027327,
+          "sc_lambda_per_cell": 0.06186512104189439,
+          "sc_lambda_cv": 0.7233947289411089,
+          "sc_lambda_cv_error": 0.030273843371938558,
+          "sc_m2_cv": 0.06028289407842574,
+          "sc_m2_cv_error": 0.00252282028099488,
+          "sc_far_cv": 0.0036437738949328855,
+          "sc_far_cv_error": 0.0022934616089761556,
+          "sc_far_displacements": 5,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.8163746600784272,
+            "aligned_symmetric_0": 0.14290598369351426,
+            "aligned_pp": 0.00011584490525784409,
+            "aligned_mm": 0.003664385849202606,
+            "ab_high_orbital": 0.03693912547359768,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 22.0,
+          "sc_wick_m2_cv": 0.0460508341216628,
+          "sc_vertex_m2_cv": 0.01423205995676294,
+          "sc_vertex_m2_cv_error": 0.0023309648000779,
+          "sc_wick_far_cv": 0.0006193226329560323,
+          "sc_vertex_far_cv": 0.0030244512619768535,
+          "sc_vertex_far_cv_error": 0.0022640125034580154,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 4.136588641998969,
+          "energy_chain_error": 0.07012488469972881,
+          "energy_ess_estimate": 2353.285005733213,
+          "energy_split_rhat": 1.0017689340991132,
+          "final_sampling_seconds": 1.9619361179993575,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 235307,
+            "full_fallbacks": 0,
+            "root_rebuilds": 2129,
+            "global_attempted": 12501,
+            "global_accepted": 202
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 1199.4707595948257,
+          "Ns": 72,
+          "Nf": 22,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -21.559969026267517,
+          "E_error": 0.0724662846431935,
+          "E_per_site": -0.29944401425371553,
+          "final_acceptance": 0.25941051136363635,
+          "source_theta_sha256": "99003951fbb48540f8136153071ea46a30df08f9e2a6defb5336e1426caf70c2",
+          "E_error_per_site": 0.0010064761755999097,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 1,
+            "L2": 1,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 2,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 407343,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.3333333333333333,
+          "sc_q2": 0.8333333333333334,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.586782553876845,
+          "sc_lambda_per_cell": 0.016299515385467915,
+          "sc_lambda_cv": 0.4416295889321565,
+          "sc_lambda_cv_error": 0.02335916860320931,
+          "sc_m2_cv": 0.012267488581448792,
+          "sc_m2_cv_error": 0.0006488657945335919,
+          "sc_far_cv": 0.000780305645892989,
+          "sc_far_cv_error": 0.0010608333721352536,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.7668768509973057,
+            "aligned_symmetric_0": 0.11853050886945135,
+            "aligned_pp": 0.007748247745462684,
+            "aligned_mm": 0.004322366088161021,
+            "ab_high_orbital": 0.10252202629961915,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 66.0,
+          "sc_wick_m2_cv": 0.011986878710899825,
+          "sc_vertex_m2_cv": 0.00028060987054897207,
+          "sc_vertex_m2_cv_error": 0.0007435707350039486,
+          "sc_wick_far_cv": -4.954682323018264e-05,
+          "sc_vertex_far_cv": 0.0008298524691231715,
+          "sc_vertex_far_cv_error": 0.0011749316483582264,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 24.08947198399983,
+          "energy_chain_error": 0.1495474664525592,
+          "energy_ess_estimate": 3959.0595276594054,
+          "energy_split_rhat": 1.0008293900910599,
+          "final_sampling_seconds": 32.0787027769984,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 706264,
+            "full_fallbacks": 0,
+            "root_rebuilds": 6885,
+            "global_attempted": 37160,
+            "global_accepted": 44
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 123.41707067089371,
+          "Ns": 216,
+          "Nf": 66,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -47.45737590698146,
+          "E_error": 0.18450977492328757,
+          "E_per_site": -0.2197100736434327,
+          "final_acceptance": 0.2944873988464187,
+          "source_theta_sha256": "e6a2709bb7ee6b15aad1487c98590e833ee5e2118c6e6d3dc72686608ebcbe41",
+          "E_error_per_site": 0.0008542119209411462,
+          "settings": {
+            "geometry": "primitive",
+            "L1": 6,
+            "L2": 6,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 2,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 407487,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.08333333333333333,
+          "sc_q2": 0.3333333333333333,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.6224528479323357,
+          "sc_lambda_per_cell": 0.012967767665256993,
+          "sc_lambda_cv": 0.3838469061096606,
+          "sc_lambda_cv_error": 0.04371125662941815,
+          "sc_m2_cv": 0.007996810543951263,
+          "sc_m2_cv_error": 0.0009106511797795448,
+          "sc_far_cv": -0.0028900003471280956,
+          "sc_far_cv_error": 0.0015047167192062609,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.6843284532133982,
+            "aligned_symmetric_0": 0.17847232673075844,
+            "aligned_pp": 0.0216645207213987,
+            "aligned_mm": 0.006221444523569754,
+            "ab_high_orbital": 0.1093132548108754,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 88.0,
+          "sc_wick_m2_cv": 0.008819155578842658,
+          "sc_vertex_m2_cv": -0.0008223450348913965,
+          "sc_vertex_m2_cv_error": 0.0009354575957317747,
+          "sc_wick_far_cv": 7.56295433034156e-05,
+          "sc_vertex_far_cv": -0.002965629890431511,
+          "sc_vertex_far_cv_error": 0.0015957226590634088,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 41.325864413998715,
+          "energy_chain_error": 0.25505062671730844,
+          "energy_ess_estimate": 2028.8520322569368,
+          "energy_split_rhat": 1.0060228862263894,
+          "final_sampling_seconds": 60.086912379998466,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 941830,
+            "full_fallbacks": 0,
+            "root_rebuilds": 8977,
+            "global_attempted": 49402,
+            "global_accepted": 27
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 33.76529017544084,
+          "Ns": 288,
+          "Nf": 88,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -60.410790845779175,
+          "E_error": 0.23840094123700156,
+          "E_per_site": -0.20975969043673326,
+          "final_acceptance": 0.28867207676911155,
+          "source_theta_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+          "E_error_per_site": 0.0008277810459618109,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 2,
+            "L2": 2,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 2,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 407559,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        }
+      ],
+      "common": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.05428390828484652,
+            "m2_se": 0.001467008125202704,
+            "far": -0.0019116221326189332,
+            "far_se": 0.00225017677328396,
+            "eigenvalue": 0.6514068994181582,
+            "eigenvalue_se": 0.01760409750243245,
+            "sc_wick_m2_cv": 0.043849488738596426,
+            "sc_vertex_m2_cv": 0.010434419546250072,
+            "sc_vertex_m2_cv_error": 0.0016471574529178562,
+            "sc_wick_far_cv": -0.000495450217320667,
+            "sc_vertex_far_cv": -0.0014161719152982657,
+            "sc_vertex_far_cv_error": 0.002254829037177807,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.8585391284818863,
+            "mode_overlap": 1.0000000000000004,
+            "q": [
+              0.8333333333333334,
+              0.8333333333333334
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.014175657126288956,
+            "m2_se": 0.0009295593501819372,
+            "far": -6.092619084877918e-05,
+            "far_se": 0.0008626862382771706,
+            "eigenvalue": 0.5103236565464024,
+            "eigenvalue_se": 0.03346413660654974,
+            "sc_wick_m2_cv": 0.01324360731697926,
+            "sc_vertex_m2_cv": 0.0009320498093096984,
+            "sc_vertex_m2_cv_error": 0.0008458134709401604,
+            "sc_wick_far_cv": -0.0001492165691119401,
+            "sc_vertex_far_cv": 8.829037826316094e-05,
+            "sc_vertex_far_cv_error": 0.000928899162182328,
+            "discovery_q": [
+              0.3333333333333333,
+              0.8333333333333334
+            ],
+            "discovery_overlap": 0.49911730661785847,
+            "mode_overlap": 1.0000000000000004,
+            "q": [
+              0.8333333333333334,
+              0.8333333333333334
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.009247912767366745,
+            "m2_se": 0.001049496081735277,
+            "far": -0.0016195234853239714,
+            "far_se": 0.0012218006789559389,
+            "eigenvalue": 0.44389981283360375,
+            "eigenvalue_se": 0.050375811923293295,
+            "sc_wick_m2_cv": 0.009993763303709033,
+            "sc_vertex_m2_cv": -0.0007458505363422899,
+            "sc_vertex_m2_cv_error": 0.0010699246540013733,
+            "sc_wick_far_cv": 0.00012874854543497356,
+            "sc_vertex_far_cv": -0.0017482720307589444,
+            "sc_vertex_far_cv_error": 0.0012388350599319702,
+            "discovery_q": [
+              0.08333333333333333,
+              0.3333333333333333
+            ],
+            "discovery_overlap": 0.4576739838517292,
+            "mode_overlap": 1.0000000000000004,
+            "q": [
+              0.8333333333333334,
+              0.8333333333333334
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.037619691580771386,
+              "standard_error": 0.0035586720178966123,
+              "slope": 0.31698198714261133,
+              "reduced_chi_squared": 2.442700253612894
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.005817163693699701,
+              "standard_error": 0.0011593454487225897,
+              "slope": 0.7210886035446676,
+              "reduced_chi_squared": 0.0033021546273273483
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": 0.0001172917191628919,
+              "standard_error": 0.003550057575417675,
+              "slope": -0.004775978169155614,
+              "reduced_chi_squared": 1.3312916043645733
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.00025514161348921973,
+              "standard_error": 0.0015792502756018488,
+              "slope": -0.014469889617492217,
+              "reduced_chi_squared": 1.2744984957960943
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.8333333333333334,
+            0.8333333333333334
+          ],
+          "momenta_considered": 12,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6117850374963677,
+          "weights": {
+            "aligned_antisymmetric": 0.8596224552954599,
+            "aligned_symmetric_0": 0.10458534194558493,
+            "aligned_pp": 0.009660957273281104,
+            "aligned_mm": 0.003518908314379221,
+            "ab_high_orbital": 0.022612337171295405,
+            "outside_ab": 0.0
+          }
+        }
+      },
+      "independent": {
+        "status": "inconclusive",
+        "warnings": [
+          "different_discovery_momenta"
+        ],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.06028289407842574,
+            "m2_se": 0.00252282028099488,
+            "far": 0.0036437738949328855,
+            "far_se": 0.0022934616089761556,
+            "eigenvalue": 0.7233947289411089,
+            "eigenvalue_se": 0.030273843371938558,
+            "sc_wick_m2_cv": 0.0460508341216628,
+            "sc_vertex_m2_cv": 0.01423205995676294,
+            "sc_vertex_m2_cv_error": 0.0023309648000779,
+            "sc_wick_far_cv": 0.0006193226329560323,
+            "sc_vertex_far_cv": 0.0030244512619768535,
+            "sc_vertex_far_cv_error": 0.0022640125034580154,
+            "mode_overlap": 0.7342125573223162,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.012267488581448792,
+            "m2_se": 0.0006488657945335919,
+            "far": 0.000780305645892989,
+            "far_se": 0.0010608333721352536,
+            "eigenvalue": 0.4416295889321565,
+            "eigenvalue_se": 0.02335916860320931,
+            "sc_wick_m2_cv": 0.011986878710899825,
+            "sc_vertex_m2_cv": 0.00028060987054897207,
+            "sc_vertex_m2_cv_error": 0.0007435707350039486,
+            "sc_wick_far_cv": -4.954682323018264e-05,
+            "sc_vertex_far_cv": 0.0008298524691231715,
+            "sc_vertex_far_cv_error": 0.0011749316483582264,
+            "mode_overlap": 0.7236294108739002,
+            "q": [
+              0.3333333333333333,
+              0.8333333333333334
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.007996810543951263,
+            "m2_se": 0.0009106511797795448,
+            "far": -0.0028900003471280956,
+            "far_se": 0.0015047167192062609,
+            "eigenvalue": 0.3838469061096606,
+            "eigenvalue_se": 0.04371125662941815,
+            "sc_wick_m2_cv": 0.008819155578842658,
+            "sc_vertex_m2_cv": -0.0008223450348913965,
+            "sc_vertex_m2_cv_error": 0.0009354575957317747,
+            "sc_wick_far_cv": 7.56295433034156e-05,
+            "sc_vertex_far_cv": -0.002965629890431511,
+            "sc_vertex_far_cv_error": 0.0015957226590634088,
+            "mode_overlap": 1.0,
+            "q": [
+              0.08333333333333333,
+              0.3333333333333333
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently."
+      },
+      "gamma": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.05892336646304654,
+            "m2_se": 0.0024848565227971204,
+            "far": 0.0023123627529238085,
+            "far_se": 0.0020846742618570433,
+            "eigenvalue": 0.7070803975565585,
+            "eigenvalue_se": 0.029818278273565445,
+            "sc_wick_m2_cv": 0.04498577100521008,
+            "sc_vertex_m2_cv": 0.013937595457836448,
+            "sc_vertex_m2_cv_error": 0.002371771622681489,
+            "sc_wick_far_cv": 0.0007919837910884391,
+            "sc_vertex_far_cv": 0.001520378961835369,
+            "sc_vertex_far_cv_error": 0.0020487939407865734,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.9327632904042928,
+            "mode_overlap": 0.9999999999999993,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.013505117918142642,
+            "m2_se": 0.0008990490911958864,
+            "far": -0.0008468553742727503,
+            "far_se": 0.0009495771717901902,
+            "eigenvalue": 0.4861842450531351,
+            "eigenvalue_se": 0.03236576728305191,
+            "sc_wick_m2_cv": 0.013914085131122186,
+            "sc_vertex_m2_cv": -0.00040896721297954474,
+            "sc_vertex_m2_cv_error": 0.0009275113577043789,
+            "sc_wick_far_cv": 0.0001524223144024113,
+            "sc_vertex_far_cv": -0.000999277688675162,
+            "sc_vertex_far_cv_error": 0.0009643703295184481,
+            "discovery_q": [
+              0.3333333333333333,
+              0.8333333333333334
+            ],
+            "discovery_overlap": 0.729642366650822,
+            "mode_overlap": 0.9999999999999993,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.011124035758306465,
+            "m2_se": 0.0008929379640184916,
+            "far": 0.0028089255610696286,
+            "far_se": 0.0014518609397199055,
+            "eigenvalue": 0.5339537163987104,
+            "eigenvalue_se": 0.04286102227288759,
+            "sc_wick_m2_cv": 0.010332775628923829,
+            "sc_vertex_m2_cv": 0.0007912601293826362,
+            "sc_vertex_m2_cv_error": 0.0010373427702645797,
+            "sc_wick_far_cv": -0.0002114590523278071,
+            "sc_vertex_far_cv": 0.003020384613397436,
+            "sc_vertex_far_cv_error": 0.001516397003446007,
+            "discovery_q": [
+              0.08333333333333333,
+              0.3333333333333333
+            ],
+            "discovery_overlap": 0.7204139279601957,
+            "mode_overlap": 0.9999999999999993,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.03796590928894842,
+              "standard_error": 0.012352781808725876,
+              "slope": 0.3247616934473165,
+              "reduced_chi_squared": 16.4736364307606
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.006194832628628876,
+              "standard_error": 0.003162767020173273,
+              "slope": 0.7654915669376651,
+              "reduced_chi_squared": 5.668245452029833
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": -0.0008141122759900571,
+              "standard_error": 0.0069416265440749615,
+              "slope": 0.007512094408370076,
+              "reduced_chi_squared": 5.099389874742458
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.00023660152343461037,
+              "standard_error": 0.0032580135512957687,
+              "slope": 0.022626920159032827,
+              "reduced_chi_squared": 4.946627460152427
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.0,
+            0.0
+          ],
+          "momenta_considered": 1,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6039493503960023,
+          "weights": {
+            "aligned_antisymmetric": 0.8636181784295403,
+            "aligned_symmetric_0": 0.09555876451256579,
+            "aligned_pp": 0.005792185088611508,
+            "aligned_mm": 0.006419382208010326,
+            "ab_high_orbital": 0.028611489761271813,
+            "outside_ab": 0.0
+          }
+        }
+      }
+    },
+    {
+      "trial": 1,
+      "measurements": [
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.0,
+          "sc_q2": 0.0,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.7767761424684947,
+          "sc_lambda_per_cell": 0.06473134520570789,
+          "sc_lambda_cv": 0.7590282368959093,
+          "sc_lambda_cv_error": 0.024048820794743093,
+          "sc_m2_cv": 0.06325235307465911,
+          "sc_m2_cv_error": 0.0020040683995619243,
+          "sc_far_cv": 0.006903781609986525,
+          "sc_far_cv_error": 0.002359546190949629,
+          "sc_far_displacements": 5,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.8627723262303683,
+            "aligned_symmetric_0": 0.11596063574258189,
+            "aligned_pp": 0.002024168220384478,
+            "aligned_mm": 0.0018682042869636547,
+            "ab_high_orbital": 0.01737466551970357,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 22.0,
+          "sc_wick_m2_cv": 0.046687685806561734,
+          "sc_vertex_m2_cv": 0.016564667268097383,
+          "sc_vertex_m2_cv_error": 0.0023393299404242712,
+          "sc_wick_far_cv": 0.0008117475253684702,
+          "sc_vertex_far_cv": 0.006092034084618055,
+          "sc_vertex_far_cv_error": 0.0022792570788144084,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 5.9956979760008835,
+          "energy_chain_error": 0.09468563032496186,
+          "energy_ess_estimate": 1341.0745516144848,
+          "energy_split_rhat": 1.0141521918940564,
+          "final_sampling_seconds": 1.4318839060015307,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 149778,
+            "full_fallbacks": 0,
+            "root_rebuilds": 1357,
+            "global_attempted": 7918,
+            "global_accepted": 122
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 936.580504881414,
+          "Ns": 72,
+          "Nf": 22,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -21.625511645391352,
+          "E_error": 0.08164826131531443,
+          "E_per_site": -0.30035432840821324,
+          "final_acceptance": 0.25941685267857145,
+          "source_theta_sha256": "99003951fbb48540f8136153071ea46a30df08f9e2a6defb5336e1426caf70c2",
+          "E_error_per_site": 0.001134003629379367,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 1,
+            "L2": 1,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 408343,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.8333333333333334,
+          "sc_q2": 0.16666666666666666,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.6165406279683625,
+          "sc_lambda_per_cell": 0.017126128554676736,
+          "sc_lambda_cv": 0.4640777533928057,
+          "sc_lambda_cv_error": 0.041372986214372645,
+          "sc_m2_cv": 0.012891048705355714,
+          "sc_m2_cv_error": 0.0011492496170659068,
+          "sc_far_cv": -0.0016184409657803416,
+          "sc_far_cv_error": 0.0009754630574177924,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.7990846590930136,
+            "aligned_symmetric_0": 0.07956620190531545,
+            "aligned_pp": 0.017790688680663854,
+            "aligned_mm": 0.01781671125780337,
+            "ab_high_orbital": 0.08574173906320415,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 66.0,
+          "sc_wick_m2_cv": 0.012089359443112504,
+          "sc_vertex_m2_cv": 0.0008016892622432,
+          "sc_vertex_m2_cv_error": 0.0011822226391364086,
+          "sc_wick_far_cv": -0.00016164842963608612,
+          "sc_vertex_far_cv": -0.0014567925361442555,
+          "sc_vertex_far_cv_error": 0.0010472212984536586,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 30.638324634999663,
+          "energy_chain_error": 0.2674018444141448,
+          "energy_ess_estimate": 1236.266237810464,
+          "energy_split_rhat": 1.0105877146634659,
+          "final_sampling_seconds": 20.467505008000444,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 449498,
+            "full_fallbacks": 0,
+            "root_rebuilds": 4446,
+            "global_attempted": 23590,
+            "global_accepted": 41
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 60.40141372029594,
+          "Ns": 216,
+          "Nf": 66,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -47.178717568304734,
+          "E_error": 0.2328883745686653,
+          "E_per_site": -0.21841998874215154,
+          "final_acceptance": 0.2980967600108225,
+          "source_theta_sha256": "e6a2709bb7ee6b15aad1487c98590e833ee5e2118c6e6d3dc72686608ebcbe41",
+          "E_error_per_site": 0.0010781869192993763,
+          "settings": {
+            "geometry": "primitive",
+            "L1": 6,
+            "L2": 6,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 408487,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.8333333333333334,
+          "sc_q2": 0.08333333333333333,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.5673031871814614,
+          "sc_lambda_per_cell": 0.01181881639961378,
+          "sc_lambda_cv": 0.38235911309508225,
+          "sc_lambda_cv_error": 0.03311135413215835,
+          "sc_m2_cv": 0.007965814856147547,
+          "sc_m2_cv_error": 0.0006898198777532989,
+          "sc_far_cv": -4.561436675547679e-05,
+          "sc_far_cv_error": 0.000633509007565641,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.8380300145118046,
+            "aligned_symmetric_0": 0.06622172545603093,
+            "aligned_pp": 0.022453370558690545,
+            "aligned_mm": 0.006610474905064691,
+            "ab_high_orbital": 0.06668441456840923,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 88.0,
+          "sc_wick_m2_cv": 0.00949049079321442,
+          "sc_vertex_m2_cv": -0.0015246759370668769,
+          "sc_vertex_m2_cv_error": 0.0007002063083497396,
+          "sc_wick_far_cv": -0.0001774147021748496,
+          "sc_vertex_far_cv": 0.00013180033541937292,
+          "sc_vertex_far_cv_error": 0.000588430840288685,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 80.27009557699967,
+          "energy_chain_error": 0.2592237217857692,
+          "energy_ess_estimate": 1947.0117029577352,
+          "energy_split_rhat": 1.0112064492260897,
+          "final_sampling_seconds": 36.160235187999206,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 599688,
+            "full_fallbacks": 0,
+            "root_rebuilds": 5684,
+            "global_attempted": 31096,
+            "global_accepted": 14
+          },
+          "global_probability": 0.05,
+          "energy_ess_per_sampling_second": 53.84399998603731,
+          "Ns": 288,
+          "Nf": 88,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -60.42343286116685,
+          "E_error": 0.29357159913958875,
+          "E_per_site": -0.20980358632349602,
+          "final_acceptance": 0.2871379109172078,
+          "source_theta_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+          "E_error_per_site": 0.0010193458303457944,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 2,
+            "L2": 2,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 408559,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.05
+          }
+        }
+      ],
+      "common": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.06332349131347119,
+            "m2_se": 0.002084561891816866,
+            "far": 0.0077670697766308965,
+            "far_se": 0.0023951641113656103,
+            "eigenvalue": 0.7598818957616542,
+            "eigenvalue_se": 0.025014742701802394,
+            "sc_wick_m2_cv": 0.04522648612878815,
+            "sc_vertex_m2_cv": 0.01809700518468303,
+            "sc_vertex_m2_cv_error": 0.0023035768826663926,
+            "sc_wick_far_cv": 0.0008260127485555542,
+            "sc_vertex_far_cv": 0.006941057028075343,
+            "sc_vertex_far_cv_error": 0.0023389413856970266,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.9757464507084342,
+            "mode_overlap": 1.0000000000000016,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.015467740374527309,
+            "m2_se": 0.0010327404007659357,
+            "far": 0.000697610626371412,
+            "far_se": 0.0017857306736405998,
+            "eigenvalue": 0.5568386534829831,
+            "eigenvalue_se": 0.03717865442757368,
+            "sc_wick_m2_cv": 0.013860955902911951,
+            "sc_vertex_m2_cv": 0.0016067844716153611,
+            "sc_vertex_m2_cv_error": 0.001081662029097222,
+            "sc_wick_far_cv": 0.00020641474180524427,
+            "sc_vertex_far_cv": 0.0004911958845661683,
+            "sc_vertex_far_cv_error": 0.0017714364484902666,
+            "discovery_q": [
+              0.8333333333333334,
+              0.16666666666666666
+            ],
+            "discovery_overlap": 0.7802605457865466,
+            "mode_overlap": 1.0000000000000016,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.009988491579168205,
+            "m2_se": 0.0006627407865325961,
+            "far": -0.0019060450918124883,
+            "far_se": 0.0008123759708198939,
+            "eigenvalue": 0.47944759580007384,
+            "eigenvalue_se": 0.03181155775356461,
+            "sc_wick_m2_cv": 0.010302792052666841,
+            "sc_vertex_m2_cv": -0.00031430047349863613,
+            "sc_vertex_m2_cv_error": 0.0006782626778713661,
+            "sc_wick_far_cv": 0.00022031909057203115,
+            "sc_vertex_far_cv": -0.0021263641823845193,
+            "sc_vertex_far_cv_error": 0.0008881796770597273,
+            "discovery_q": [
+              0.8333333333333334,
+              0.08333333333333333
+            ],
+            "discovery_overlap": 0.8784313038367749,
+            "mode_overlap": 1.0000000000000016,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.043477809364818924,
+              "standard_error": 0.005618253985859559,
+              "slope": 0.3656223385573633,
+              "reduced_chi_squared": 5.175428855749336
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.007899368134626385,
+              "standard_error": 0.0010842154552905886,
+              "slope": 0.8529097375997865,
+              "reduced_chi_squared": 0.13609610359358978
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": -0.011512618983520446,
+              "standard_error": 0.002891870314137295,
+              "slope": 0.06768313028979975,
+              "reduced_chi_squared": 0.3228110426633908
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.0049000646026831655,
+              "standard_error": 0.0013133321100493786,
+              "slope": 0.15509846918023606,
+              "reduced_chi_squared": 0.6181867458583736
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.0,
+            0.0
+          ],
+          "momenta_considered": 12,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6190589243461456,
+          "weights": {
+            "aligned_antisymmetric": 0.8769075725454977,
+            "aligned_symmetric_0": 0.08042698877223722,
+            "aligned_pp": 0.0018262389639897962,
+            "aligned_mm": 0.006468132557256019,
+            "ab_high_orbital": 0.034371067161020674,
+            "outside_ab": 0.0
+          }
+        }
+      },
+      "independent": {
+        "status": "inconclusive",
+        "warnings": [
+          "different_discovery_momenta"
+        ],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.06325235307465911,
+            "m2_se": 0.0020040683995619243,
+            "far": 0.006903781609986525,
+            "far_se": 0.002359546190949629,
+            "eigenvalue": 0.7590282368959093,
+            "eigenvalue_se": 0.024048820794743093,
+            "sc_wick_m2_cv": 0.046687685806561734,
+            "sc_vertex_m2_cv": 0.016564667268097383,
+            "sc_vertex_m2_cv_error": 0.0023393299404242712,
+            "sc_wick_far_cv": 0.0008117475253684702,
+            "sc_vertex_far_cv": 0.006092034084618055,
+            "sc_vertex_far_cv_error": 0.0022792570788144084,
+            "mode_overlap": 0.8925839590160404,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.012891048705355714,
+            "m2_se": 0.0011492496170659068,
+            "far": -0.0016184409657803416,
+            "far_se": 0.0009754630574177924,
+            "eigenvalue": 0.4640777533928057,
+            "eigenvalue_se": 0.041372986214372645,
+            "sc_wick_m2_cv": 0.012089359443112504,
+            "sc_vertex_m2_cv": 0.0008016892622432,
+            "sc_vertex_m2_cv_error": 0.0011822226391364086,
+            "sc_wick_far_cv": -0.00016164842963608612,
+            "sc_vertex_far_cv": -0.0014567925361442555,
+            "sc_vertex_far_cv_error": 0.0010472212984536586,
+            "mode_overlap": 0.851532642153685,
+            "q": [
+              0.8333333333333334,
+              0.16666666666666666
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.007965814856147547,
+            "m2_se": 0.0006898198777532989,
+            "far": -4.561436675547679e-05,
+            "far_se": 0.000633509007565641,
+            "eigenvalue": 0.38235911309508225,
+            "eigenvalue_se": 0.03311135413215835,
+            "sc_wick_m2_cv": 0.00949049079321442,
+            "sc_vertex_m2_cv": -0.0015246759370668769,
+            "sc_vertex_m2_cv_error": 0.0007002063083497396,
+            "sc_wick_far_cv": -0.0001774147021748496,
+            "sc_vertex_far_cv": 0.00013180033541937292,
+            "sc_vertex_far_cv_error": 0.000588430840288685,
+            "mode_overlap": 1.0000000000000002,
+            "q": [
+              0.8333333333333334,
+              0.08333333333333333
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently."
+      },
+      "gamma": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.06332349131347108,
+            "m2_se": 0.0020845618918168634,
+            "far": 0.007767069776630889,
+            "far_se": 0.0023951641113656085,
+            "eigenvalue": 0.7598818957616529,
+            "eigenvalue_se": 0.025014742701802362,
+            "sc_wick_m2_cv": 0.045226486128788074,
+            "sc_vertex_m2_cv": 0.018097005184683008,
+            "sc_vertex_m2_cv_error": 0.002303576882666388,
+            "sc_wick_far_cv": 0.0008260127485555525,
+            "sc_vertex_far_cv": 0.006941057028075337,
+            "sc_vertex_far_cv_error": 0.002338941385697023,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.9757464507084335,
+            "mode_overlap": 0.9999999999999998,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.015467740374527287,
+            "m2_se": 0.0010327404007659338,
+            "far": 0.0006976106263714082,
+            "far_se": 0.0017857306736405985,
+            "eigenvalue": 0.5568386534829823,
+            "eigenvalue_se": 0.037178654427573614,
+            "sc_wick_m2_cv": 0.013860955902911927,
+            "sc_vertex_m2_cv": 0.0016067844716153585,
+            "sc_vertex_m2_cv_error": 0.0010816620290972153,
+            "sc_wick_far_cv": 0.00020641474180524384,
+            "sc_vertex_far_cv": 0.0004911958845661642,
+            "sc_vertex_far_cv_error": 0.0017714364484902648,
+            "discovery_q": [
+              0.8333333333333334,
+              0.16666666666666666
+            ],
+            "discovery_overlap": 0.7802605457865457,
+            "mode_overlap": 0.9999999999999998,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.009988491579168191,
+            "m2_se": 0.0006627407865325948,
+            "far": -0.0019060450918124841,
+            "far_se": 0.0008123759708198927,
+            "eigenvalue": 0.4794475958000732,
+            "eigenvalue_se": 0.03181155775356455,
+            "sc_wick_m2_cv": 0.010302792052666819,
+            "sc_vertex_m2_cv": -0.00031430047349862843,
+            "sc_vertex_m2_cv_error": 0.0006782626778713643,
+            "sc_wick_far_cv": 0.000220319090572031,
+            "sc_vertex_far_cv": -0.002126364182384515,
+            "sc_vertex_far_cv_error": 0.0008881796770597259,
+            "discovery_q": [
+              0.8333333333333334,
+              0.08333333333333333
+            ],
+            "discovery_overlap": 0.878431303836774,
+            "mode_overlap": 0.9999999999999998,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.04347780936481845,
+              "standard_error": 0.00561825398585952,
+              "slope": 0.36562233855736037,
+              "reduced_chi_squared": 5.175428855749317
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.007899368134626402,
+              "standard_error": 0.001084215455290587,
+              "slope": 0.8529097375997858,
+              "reduced_chi_squared": 0.13609610359358523
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": -0.011512618983520398,
+              "standard_error": 0.002891870314137288,
+              "slope": 0.06768313028979946,
+              "reduced_chi_squared": 0.32281104266338817
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.00490006460268316,
+              "standard_error": 0.0013133321100493776,
+              "slope": 0.15509846918023593,
+              "reduced_chi_squared": 0.6181867458583693
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.0,
+            0.0
+          ],
+          "momenta_considered": 1,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6190589243461454,
+          "weights": {
+            "aligned_antisymmetric": 0.8769075725454964,
+            "aligned_symmetric_0": 0.08042698877223707,
+            "aligned_pp": 0.0018262389639898092,
+            "aligned_mm": 0.006468132557255961,
+            "ab_high_orbital": 0.03437106716102045,
+            "outside_ab": 0.0
+          }
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "measurements": [
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.0,
+          "sc_q2": 0.0,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.7571690365134554,
+          "sc_lambda_per_cell": 0.06309741970945461,
+          "sc_lambda_cv": 0.7112894447419986,
+          "sc_lambda_cv_error": 0.044689973662560806,
+          "sc_m2_cv": 0.05927412039516655,
+          "sc_m2_cv_error": 0.003724164471880067,
+          "sc_far_cv": 0.002594012250348556,
+          "sc_far_cv_error": 0.007265796509945655,
+          "sc_far_displacements": 5,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.842183597911192,
+            "aligned_symmetric_0": 0.12164522353315202,
+            "aligned_pp": 0.002455771888574807,
+            "aligned_mm": 0.0033516349468641717,
+            "ab_high_orbital": 0.030363771720216537,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 22.0,
+          "sc_wick_m2_cv": 0.04745697722794909,
+          "sc_vertex_m2_cv": 0.011817143167217435,
+          "sc_vertex_m2_cv_error": 0.0037473078370726318,
+          "sc_wick_far_cv": 0.0008851061696656811,
+          "sc_vertex_far_cv": 0.0017089060806828743,
+          "sc_vertex_far_cv_error": 0.007311336724979503,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 5.73474198599979,
+          "energy_chain_error": 0.09165567824965912,
+          "energy_ess_estimate": 1394.1686842871457,
+          "energy_split_rhat": 1.0152816268237779,
+          "final_sampling_seconds": 1.386489104001157,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 156880,
+            "full_fallbacks": 0,
+            "root_rebuilds": 1349,
+            "global_attempted": 816,
+            "global_accepted": 12
+          },
+          "global_probability": 0.005,
+          "energy_ess_per_sampling_second": 1005.538868112145,
+          "Ns": 72,
+          "Nf": 22,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -21.686375115612094,
+          "E_error": 0.08682598713265263,
+          "E_per_site": -0.3011996543835013,
+          "final_acceptance": 0.26903028612012986,
+          "source_theta_sha256": "99003951fbb48540f8136153071ea46a30df08f9e2a6defb5336e1426caf70c2",
+          "E_error_per_site": 0.0012059164879535088,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 1,
+            "L2": 1,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 409343,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.005
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.5,
+          "sc_q2": 0.8333333333333334,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.6428469957225083,
+          "sc_lambda_per_cell": 0.017856860992291897,
+          "sc_lambda_cv": 0.44149778542839174,
+          "sc_lambda_cv_error": 0.03307002750853118,
+          "sc_m2_cv": 0.012263827373010882,
+          "sc_m2_cv_error": 0.0009186118752369771,
+          "sc_far_cv": -0.0003306285209122039,
+          "sc_far_cv_error": 0.0012897944198737687,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.7370596922741098,
+            "aligned_symmetric_0": 0.07361316107629187,
+            "aligned_pp": 0.04170548059787018,
+            "aligned_mm": 0.010414244810837385,
+            "ab_high_orbital": 0.13720742124089003,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 66.0,
+          "sc_wick_m2_cv": 0.010789724644898756,
+          "sc_vertex_m2_cv": 0.0014741027281121237,
+          "sc_vertex_m2_cv_error": 0.0008639957356665249,
+          "sc_wick_far_cv": 8.557116585359388e-07,
+          "sc_vertex_far_cv": -0.0003314842325707398,
+          "sc_vertex_far_cv_error": 0.0012663227039692306,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 29.69965442099965,
+          "energy_chain_error": 0.2315597674629637,
+          "energy_ess_estimate": 1694.540938983788,
+          "energy_split_rhat": 1.0102120003181856,
+          "final_sampling_seconds": 14.9878769930001,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 470698,
+            "full_fallbacks": 0,
+            "root_rebuilds": 4645,
+            "global_attempted": 2390,
+            "global_accepted": 6
+          },
+          "global_probability": 0.005,
+          "energy_ess_per_sampling_second": 113.06077170070198,
+          "Ns": 216,
+          "Nf": 66,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -47.43025063175836,
+          "E_error": 0.22820487779570497,
+          "E_per_site": -0.21958449366554797,
+          "final_acceptance": 0.31276210768398266,
+          "source_theta_sha256": "e6a2709bb7ee6b15aad1487c98590e833ee5e2118c6e6d3dc72686608ebcbe41",
+          "E_error_per_site": 0.0010565040638690045,
+          "settings": {
+            "geometry": "primitive",
+            "L1": 6,
+            "L2": 6,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 409487,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.005
+          }
+        },
+        {
+          "sc_basis": "ab",
+          "sc_modes": 27,
+          "sc_q1": 0.5,
+          "sc_q2": 0.0,
+          "sc_heldout_chains": 16,
+          "sc_discovery_chains": 16,
+          "sc_lambda_max": 0.62543248376403,
+          "sc_lambda_per_cell": 0.013029843411750626,
+          "sc_lambda_cv": 0.47071667083653196,
+          "sc_lambda_cv_error": 0.039147153764718425,
+          "sc_m2_cv": 0.009806597309094415,
+          "sc_m2_cv_error": 0.0008155657034316339,
+          "sc_far_cv": -0.0011495312305986349,
+          "sc_far_cv_error": 0.0010093654329789577,
+          "sc_far_displacements": 17,
+          "sc_mode_weights": {
+            "aligned_antisymmetric": 0.8378609550117727,
+            "aligned_symmetric_0": 0.0782125851998679,
+            "aligned_pp": 0.0077446501926027,
+            "aligned_mm": 0.02831405511865408,
+            "ab_high_orbital": 0.047867754477103897,
+            "outside_ab": 0.0
+          },
+          "sc_status": "finite_size_only",
+          "nk_sum": 88.0,
+          "sc_wick_m2_cv": 0.009147165976621232,
+          "sc_vertex_m2_cv": 0.0006594313324731813,
+          "sc_vertex_m2_cv_error": 0.0008260274208018281,
+          "sc_wick_far_cv": -1.9829482216108735e-05,
+          "sc_vertex_far_cv": -0.001129701748382526,
+          "sc_vertex_far_cv_error": 0.0010302926486952682,
+          "sc_samples": 4096,
+          "sc_origins_per_sample": 1,
+          "sc_measurement_seconds": 54.41458201400019,
+          "energy_chain_error": 0.27809061498242554,
+          "energy_ess_estimate": 1662.711579537987,
+          "energy_split_rhat": 1.0100800406862518,
+          "final_sampling_seconds": 37.404032473999905,
+          "final_sampler": {
+            "kernel": "fused",
+            "ratios": 627601,
+            "full_fallbacks": 0,
+            "root_rebuilds": 6015,
+            "global_attempted": 3183,
+            "global_accepted": 2
+          },
+          "global_probability": 0.005,
+          "energy_ess_per_sampling_second": 44.45273596352913,
+          "Ns": 288,
+          "Nf": 88,
+          "V": 4.0,
+          "seed": "lc_opposite",
+          "E": -59.93439943120395,
+          "E_error": 0.27062389669686865,
+          "E_per_site": -0.20810555358056926,
+          "final_acceptance": 0.3043022651176948,
+          "source_theta_sha256": "cc6d857d5bae1aa573d1885c9aa910e34e0372bc10ac91b0e0aab383fa0f2c23",
+          "E_error_per_site": 0.0009396663079752383,
+          "settings": {
+            "geometry": "fullpf72",
+            "L1": 2,
+            "L2": 2,
+            "t": 1.0,
+            "t1": -0.5,
+            "t2": 0.5,
+            "V": 4.0,
+            "filling": "11/36",
+            "chains": 32,
+            "thin": 1,
+            "burn": 8,
+            "eval_burn": 96,
+            "eval_samples": 4096,
+            "rng_seed": 409559,
+            "pair_samples": 4096,
+            "sc_origins": 1,
+            "backflow": "bond",
+            "global_probability": 0.005
+          }
+        }
+      ],
+      "common": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.057830181047630234,
+            "m2_se": 0.0034901241561901847,
+            "far": 0.0003305436848266693,
+            "far_se": 0.005942141191824266,
+            "eigenvalue": 0.6939621725715628,
+            "eigenvalue_se": 0.04188148987428222,
+            "sc_wick_m2_cv": 0.04615241714489194,
+            "sc_vertex_m2_cv": 0.011677763902738286,
+            "sc_vertex_m2_cv_error": 0.0035013513514616174,
+            "sc_wick_far_cv": 0.0010119474063756012,
+            "sc_vertex_far_cv": -0.0006814037215489312,
+            "sc_vertex_far_cv_error": 0.0060244476184057325,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.9550723270263421,
+            "mode_overlap": 0.9999999999999984,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.014473965634806895,
+            "m2_se": 0.001031152470682094,
+            "far": 7.920659837851174e-05,
+            "far_se": 0.0017649776344006883,
+            "eigenvalue": 0.5210627628530482,
+            "eigenvalue_se": 0.037121488944555386,
+            "sc_wick_m2_cv": 0.013948949344170089,
+            "sc_vertex_m2_cv": 0.0005250162906368107,
+            "sc_vertex_m2_cv_error": 0.0010677254240714217,
+            "sc_wick_far_cv": 0.00015267864322412425,
+            "sc_vertex_far_cv": -7.3472044845613e-05,
+            "sc_vertex_far_cv_error": 0.0018010968559983005,
+            "discovery_q": [
+              0.5,
+              0.8333333333333334
+            ],
+            "discovery_overlap": 0.7445492252153897,
+            "mode_overlap": 0.9999999999999984,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.011557933977091194,
+            "m2_se": 0.0012924043354570925,
+            "far": 0.0004065622401163301,
+            "far_se": 0.0020186196612079193,
+            "eigenvalue": 0.5547808309003773,
+            "eigenvalue_se": 0.062035408101940435,
+            "sc_wick_m2_cv": 0.010052051882961398,
+            "sc_vertex_m2_cv": 0.0015058820941298004,
+            "sc_vertex_m2_cv_error": 0.0013252296363926047,
+            "sc_wick_far_cv": 3.4548683790051154e-05,
+            "sc_vertex_far_cv": 0.0003720135563262782,
+            "sc_vertex_far_cv_error": 0.0020419292150338384,
+            "discovery_q": [
+              0.5,
+              0.0
+            ],
+            "discovery_overlap": 0.7514987845749074,
+            "mode_overlap": 0.9999999999999984,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.036278234892060876,
+              "standard_error": 0.011435389474206905,
+              "slope": 0.3151338764459444,
+              "reduced_chi_squared": 7.062482967382074
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.005208753981111138,
+              "standard_error": 0.002578256164651317,
+              "slope": 0.7422009778421271,
+              "reduced_chi_squared": 1.9547146357199832
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": 0.0004170636237564708,
+              "standard_error": 0.007163252749449862,
+              "slope": -0.0011687366953683552,
+              "reduced_chi_squared": 0.014494179997054001
+            },
+            {
+              "power": 1.0,
+              "intercept": 0.00026602524092233035,
+              "standard_error": 0.0030554220213700528,
+              "slope": -0.0014432583512007443,
+              "reduced_chi_squared": 0.015021106954480785
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.0,
+            0.0
+          ],
+          "momenta_considered": 12,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6301725418982296,
+          "weights": {
+            "aligned_antisymmetric": 0.874111933215041,
+            "aligned_symmetric_0": 0.08018126944268963,
+            "aligned_pp": 0.00470227370555511,
+            "aligned_mm": 0.00453682239754028,
+            "ab_high_orbital": 0.03646770123917242,
+            "outside_ab": 0.0
+          }
+        }
+      },
+      "independent": {
+        "status": "inconclusive",
+        "warnings": [
+          "different_discovery_momenta",
+          "unstable_discovery_mode"
+        ],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.05927412039516655,
+            "m2_se": 0.003724164471880067,
+            "far": 0.002594012250348556,
+            "far_se": 0.007265796509945655,
+            "eigenvalue": 0.7112894447419986,
+            "eigenvalue_se": 0.044689973662560806,
+            "sc_wick_m2_cv": 0.04745697722794909,
+            "sc_vertex_m2_cv": 0.011817143167217435,
+            "sc_vertex_m2_cv_error": 0.0037473078370726318,
+            "sc_wick_far_cv": 0.0008851061696656811,
+            "sc_vertex_far_cv": 0.0017089060806828743,
+            "sc_vertex_far_cv_error": 0.007311336724979503,
+            "mode_overlap": 0.6261560861123918,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.012263827373010882,
+            "m2_se": 0.0009186118752369771,
+            "far": -0.0003306285209122039,
+            "far_se": 0.0012897944198737687,
+            "eigenvalue": 0.44149778542839174,
+            "eigenvalue_se": 0.03307002750853118,
+            "sc_wick_m2_cv": 0.010789724644898756,
+            "sc_vertex_m2_cv": 0.0014741027281121237,
+            "sc_vertex_m2_cv_error": 0.0008639957356665249,
+            "sc_wick_far_cv": 8.557116585359388e-07,
+            "sc_vertex_far_cv": -0.0003314842325707398,
+            "sc_vertex_far_cv_error": 0.0012663227039692306,
+            "mode_overlap": 0.7837809666217982,
+            "q": [
+              0.5,
+              0.8333333333333334
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.009806597309094415,
+            "m2_se": 0.0008155657034316339,
+            "far": -0.0011495312305986349,
+            "far_se": 0.0010093654329789577,
+            "eigenvalue": 0.47071667083653196,
+            "eigenvalue_se": 0.039147153764718425,
+            "sc_wick_m2_cv": 0.009147165976621232,
+            "sc_vertex_m2_cv": 0.0006594313324731813,
+            "sc_vertex_m2_cv_error": 0.0008260274208018281,
+            "sc_wick_far_cv": -1.9829482216108735e-05,
+            "sc_vertex_far_cv": -0.001129701748382526,
+            "sc_vertex_far_cv_error": 0.0010302926486952682,
+            "mode_overlap": 1.0000000000000013,
+            "q": [
+              0.5,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently."
+      },
+      "gamma": {
+        "status": "inconclusive",
+        "warnings": [],
+        "points": [
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 72,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.05783018104763024,
+            "m2_se": 0.0034901241561901826,
+            "far": 0.0003305436848266663,
+            "far_se": 0.005942141191824261,
+            "eigenvalue": 0.6939621725715629,
+            "eigenvalue_se": 0.04188148987428219,
+            "sc_wick_m2_cv": 0.04615241714489196,
+            "sc_vertex_m2_cv": 0.011677763902738282,
+            "sc_vertex_m2_cv_error": 0.003501351351461615,
+            "sc_wick_far_cv": 0.001011947406375601,
+            "sc_vertex_far_cv": -0.0006814037215489343,
+            "sc_vertex_far_cv_error": 0.006024447618405728,
+            "discovery_q": [
+              0.0,
+              0.0
+            ],
+            "discovery_overlap": 0.9550723270263419,
+            "mode_overlap": 0.999999999999999,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 216,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.0144739656348069,
+            "m2_se": 0.0010311524706820934,
+            "far": 7.920659837851564e-05,
+            "far_se": 0.0017649776344006874,
+            "eigenvalue": 0.5210627628530484,
+            "eigenvalue_se": 0.03712148894455536,
+            "sc_wick_m2_cv": 0.013948949344170089,
+            "sc_vertex_m2_cv": 0.0005250162906368168,
+            "sc_vertex_m2_cv_error": 0.0010677254240714223,
+            "sc_wick_far_cv": 0.00015267864322412452,
+            "sc_vertex_far_cv": -7.347204484560895e-05,
+            "sc_vertex_far_cv_error": 0.0018010968559982992,
+            "discovery_q": [
+              0.5,
+              0.8333333333333334
+            ],
+            "discovery_overlap": 0.7445492252153899,
+            "mode_overlap": 0.999999999999999,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          },
+          {
+            "model": [
+              1.0,
+              -0.5,
+              0.5,
+              4.0,
+              "bond",
+              4
+            ],
+            "filling": "11/36",
+            "ns": 288,
+            "seed": "lc_opposite",
+            "basis": "ab",
+            "m2": 0.011557933977091197,
+            "m2_se": 0.001292404335457093,
+            "far": 0.00040656224011633183,
+            "far_se": 0.0020186196612079197,
+            "eigenvalue": 0.5547808309003774,
+            "eigenvalue_se": 0.062035408101940456,
+            "sc_wick_m2_cv": 0.0100520518829614,
+            "sc_vertex_m2_cv": 0.0015058820941298006,
+            "sc_vertex_m2_cv_error": 0.0013252296363926057,
+            "sc_wick_far_cv": 3.454868379005164e-05,
+            "sc_vertex_far_cv": 0.00037201355632628005,
+            "sc_vertex_far_cv_error": 0.002041929215033839,
+            "discovery_q": [
+              0.5,
+              0.0
+            ],
+            "discovery_overlap": 0.7514987845749079,
+            "mode_overlap": 0.999999999999999,
+            "q": [
+              0.0,
+              0.0
+            ],
+            "shape": [
+              [
+                1.0,
+                -0.5
+              ],
+              [
+                -0.5,
+                1.0
+              ]
+            ]
+          }
+        ],
+        "caveat": "Exploratory finite-size screen. No stiffness or thermodynamic proof. Check convergence and mode stability independently. Conditional on one shared mode. Do not choose Q or branches from holdout results.",
+        "fits": {
+          "m2": [
+            {
+              "power": 0.5,
+              "intercept": -0.03627823489206085,
+              "standard_error": 0.0114353894742069,
+              "slope": 0.31513387644594476,
+              "reduced_chi_squared": 7.062482967382069
+            },
+            {
+              "power": 1.0,
+              "intercept": -0.005208753981111129,
+              "standard_error": 0.002578256164651315,
+              "slope": 0.7422009778421276,
+              "reduced_chi_squared": 1.9547146357199814
+            }
+          ],
+          "far": [
+            {
+              "power": 0.5,
+              "intercept": 0.0004170636237564751,
+              "standard_error": 0.007163252749449838,
+              "slope": -0.0011687366953683658,
+              "reduced_chi_squared": 0.01449417999705374
+            },
+            {
+              "power": 1.0,
+              "intercept": 0.000266025240922335,
+              "standard_error": 0.0030554220213700545,
+              "slope": -0.0014432583512008124,
+              "reduced_chi_squared": 0.015021106954480537
+            }
+          ]
+        },
+        "common_mode": {
+          "q": [
+            0.0,
+            0.0
+          ],
+          "momenta_considered": 1,
+          "selection": "pooled training chains, equal weight per size, held-out estimates",
+          "training_eigenvalue": 0.6301725418982298,
+          "weights": {
+            "aligned_antisymmetric": 0.8741119332150412,
+            "aligned_symmetric_0": 0.08018126944268963,
+            "aligned_pp": 0.004702273705555123,
+            "aligned_mm": 0.00453682239754027,
+            "ab_high_orbital": 0.03646770123917242,
+            "outside_ab": 0.0
+          }
+        }
+      }
+    }
+  ]
+}

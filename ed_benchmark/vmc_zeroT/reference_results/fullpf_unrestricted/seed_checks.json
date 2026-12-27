@@ -1,0 +1,263 @@
+{
+  "t": 1,
+  "t1": -0.5,
+  "t2": 0.5,
+  "rng": 2026,
+  "jitter": 0.01,
+  "pair_window": 0.15,
+  "note": "Default 12 named and 20 stratified starts. Distinct parameter bytes do not imply different physical phases. Promotion costs describe the sampled PH branches, not minimum gaps.",
+  "cases": [
+    {
+      "Ns": 72,
+      "Nf": 22,
+      "filling": "11/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 1,
+        "k": 1,
+        "kprime": 1,
+        "any": 3
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.3036550352419214,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.23205080756887742,
+        0.23205080756887797
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 72,
+      "Nf": 26,
+      "filling": "13/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 1,
+        "k": 1,
+        "kprime": 1,
+        "any": 3
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.0793512965488887,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.23205080756887742,
+        0.23205080756887797
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 72,
+      "Nf": 18,
+      "filling": "1/4",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 3,
+        "k": 0,
+        "kprime": 0,
+        "any": 6
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 0.9668566912356494,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.23465719252889117,
+        0.23465719252889117
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 72,
+      "Nf": 24,
+      "filling": "1/3",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 1,
+        "k": 0,
+        "kprime": 0,
+        "any": 1
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.1487339926359046,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.2320508075688772,
+        0.23205080756887753
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 216,
+      "Nf": 66,
+      "filling": "11/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 9,
+        "k": 3,
+        "kprime": 3,
+        "any": 120
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.0610867556590224,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.3832886791829866,
+        0.3832886791829866
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 216,
+      "Nf": 78,
+      "filling": "13/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 9,
+        "k": 3,
+        "kprime": 3,
+        "any": 120
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 6.4008434533127705,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.3066149216962269,
+        0.30661492169622595
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 216,
+      "Nf": 54,
+      "filling": "1/4",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 47883,
+        "k": 47799,
+        "kprime": 47799,
+        "any": 1704510
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.7250693078633983,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        -1.1102230246251565e-15,
+        0.23465719252889117
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 216,
+      "Nf": 72,
+      "filling": "1/3",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 1,
+        "k": 0,
+        "kprime": 0,
+        "any": 1
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 2.695040695846237,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.2320508075688772,
+        0.23205080756887753
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 288,
+      "Nf": 88,
+      "filling": "11/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 6,
+        "k": 0,
+        "kprime": 0,
+        "any": 90
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 1.4969165209806996,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.06105512367646271,
+        0.06105512367646293
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 288,
+      "Nf": 104,
+      "filling": "13/36",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 6,
+        "k": 0,
+        "kprime": 0,
+        "any": 90
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 6.612931234097712,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.07163673803997339,
+        0.07163673803997272
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 288,
+      "Nf": 72,
+      "filling": "1/4",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 192,
+        "k": 0,
+        "kprime": 0,
+        "any": 2907
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 2.128555149155639,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.061055123676462486,
+        0.23465719252889117
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    },
+    {
+      "Ns": 288,
+      "Nf": 96,
+      "filling": "1/3",
+      "distinct_initial_parameters": 32,
+      "distinct_occupations": {
+        "gamma": 1,
+        "k": 0,
+        "kprime": 0,
+        "any": 1
+      },
+      "pair_sources": 11,
+      "min_virtual_pair_norm": 3.7990352920978414,
+      "vanishing_virtual_pairs": [],
+      "selected_bare_particle_hole_costs_K_Kprime": [
+        0.2320508075688772,
+        0.23205080756887753
+      ],
+      "fallbacks": 0,
+      "substitutions": 0
+    }
+  ]
+}

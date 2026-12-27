@@ -2,6 +2,8 @@
 
 入口为 `ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py`。以下命令从仓库根目录执行。模型为无自旋费米子，三角形内有密度相互作用，固定偶数粒子数，物理边界为 PBC。支持原胞坐标和倾斜环面，保留原有的四段学习率日程、续算与独立末态测量。
 
+[性能数据和验证记录](reference_results/fullpf_unrestricted/README.md) 包含 216 和 288 格点的分项计时、288 格点 8192 样本的精修步、壳层审计及短训练的独立重测。
+
 ## 提交和检查
 
 ```bash
