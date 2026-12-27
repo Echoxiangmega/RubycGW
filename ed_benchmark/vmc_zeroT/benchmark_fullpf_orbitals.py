@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stress test the Pfaffian sampler at two orbitals per site.
 
-This exercises only fixed-total-N algebra, including inter-orbital pairing.
-It does not implement a spinful Hamiltonian or a fixed-Sz Markov chain.
+This exercises general inter-orbital pairing with fixed total N, or with
+separate spin populations. It does not implement a spinful Hamiltonian.
 """
 import argparse
 import json
@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--threads',type=int,default=3)
     parser.add_argument('--chains',type=int,default=12)
     parser.add_argument('--samples',type=int,default=96)
+    parser.add_argument('--fixed-sz',action='store_true',help='Keep equal species populations separately fixed')
     a = parser.parse_args()
     if min(a.chains,a.threads,a.samples)<=0:
         parser.error('Use positive threads, chains and samples')
@@ -41,7 +42,11 @@ def main():
         ff = np.block([[f,mix],[-mix.T,f.conj()]])
         sites = np.vstack((ids,ids+geom.Ns))
         s = (ff,sites,np.vstack((b,b.conj())),nu,np.kron(np.eye(2),j),np.tile(rows,2))
-        occ = np.array([np.sort(rng.choice(ns,nf,replace=False)) for _ in range(a.chains)])
+        if a.fixed_sz:
+            from fullpf_sectors import random_sector,sector_draw
+            occ = random_sector(rng,a.chains,geom.Ns,n,n)
+        else:
+            occ = np.array([np.sort(rng.choice(ns,nf,replace=False)) for _ in range(a.chains)])
         worst = 0.
         # Independent dense R F R.T and pivoted logpf_batch, including double moves.
         for x in occ[:4]:
@@ -53,7 +58,13 @@ def main():
             gt,h = _products(s,x,r,inv,True)
             for count in (1,2):
                 y = x.copy()
-                y[rng.choice(nf,count,replace=False)] = rng.choice(np.setdiff1d(np.arange(ns),x),count,replace=False)
+                if a.fixed_sz:
+                    for spin in range(count):
+                        low = spin*geom.Ns
+                        pos = rng.integers(n)+spin*n
+                        y[pos] = rng.choice(np.setdiff1d(np.arange(low,low+geom.Ns),x))
+                else:
+                    y[rng.choice(nf,count,replace=False)] = rng.choice(np.setdiff1d(np.arange(ns),x),count,replace=False)
                 actual = _minor(s,x,r,inv,gt,h,y,_row_data(s,y))
                 dense = []
                 for z in (x,y):
@@ -71,17 +82,29 @@ def main():
             def run(i):
                 return _chain(s,occ[i],slots[i],empty[i],gi[i],replace,logu[i],nf,burn,2,frames,False)
             return _map(run,list(range(a.chains)),a.threads)
-        batch(1,0)
-        start = time.perf_counter()
-        result = batch(frames,4)
-        seconds = time.perf_counter()-start
-        for x,*_ in result:
-            assert np.all(np.diff(x,axis=1)>0)
+        if a.fixed_sz:
+            sector_draw(s,occ,n,rng,1,0,threads=a.threads)
+            start = time.perf_counter()
+            samples,final,stats = sector_draw(s,occ,n,rng,frames,4,threads=a.threads)
+            seconds = time.perf_counter()-start
+            assert np.all(np.diff(samples,axis=1)>0)
+            assert np.all((samples<geom.Ns).sum(axis=1)==n)
+            accepted = stats['accepted']
+        else:
+            batch(1,0)
+            start = time.perf_counter()
+            result = batch(frames,4)
+            seconds = time.perf_counter()-start
+            for x,*_ in result:
+                assert np.all(np.diff(x,axis=1)>0)
+            stats = None
+            accepted = sum(r[2] for r in result)
         attempts = a.chains*nf*(4+2*frames)
         report.append(dict(physical_sites=geom.Ns,orbitals=ns,total_particles=nf,
-                           tested='fixed-N two-orbital sampler only',chains=a.chains,threads=a.threads,
+                           tested='fixed-Sz sampler only' if a.fixed_sz else 'fixed-N two-orbital sampler only',
+                           sector_stats=stats,chains=a.chains,threads=a.threads,
                            sampling_seconds=seconds,frames=frames,proposals=attempts,
-                           proposals_per_second=attempts/seconds,acceptance=sum(r[2] for r in result)/attempts,
+                           proposals_per_second=attempts/seconds,acceptance=accepted/attempts,
                            max_scaled_ratio_error=worst,
                            compact_F_only_GiB_8192=8192*ns*(ns-1)*8/2**30))
         print(json.dumps(report[-1]),flush=True)

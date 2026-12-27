@@ -10,6 +10,8 @@ import numpy as np
 from numba import njit
 from unrestricted_compiled import _logpf_one
 from fullpf_joint import write_root
+from fullpf_transitions import (incoming, workspace, transition_minor,
+                                jastrow_field, jastrow_change)
 
 jit = njit(cache=True, nogil=True, fastmath=False, error_model="numpy")
 logpf = jit(_logpf_one)
@@ -608,7 +610,10 @@ def _minor(s, x, r, inv, gt, h, y, ry):
 def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
+    reverse = incoming(s)
+    work = workspace(s,reverse)
     for b, x in enumerate(roots):
+        field = jastrow_field(s,x)
         filled = np.full(len(s[0]), -1, np.int64)
         for i, u in enumerate(x):
             filled[u] = i
@@ -625,14 +630,13 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
             if (filled[i] < 0) == (filled[j] < 0):
                 continue
             src, dst = (i, j) if filled[i] >= 0 else (j, i)
-            y = x.copy()
-            y[filled[src]] = dst
-            ry = _row_data(s, y)
             if safe:
-                ratio = _minor(s, x, r, inv, gt, h, y, ry)
+                ratio = transition_minor(s,reverse,work,filled,r,inv,gt,h,src,dst,-1,-1)
             if not safe or not np.isfinite(ratio) or abs(ratio) < 1.e-10:
-                ratio = np.exp(logpf(_matrix(s, y, ry)) - logpf(a))
-            ratio *= np.exp(_jhop(s, x, src, dst))
+                y = x.copy()
+                y[filled[src]] = dst
+                ratio = np.exp(logpf(_matrix(s, y, _row_data(s,y))) - logpf(a))
+            ratio *= np.exp(jastrow_change(s[4],field,src,dst,-1,-1))
             out[b] += edge_t[k]*ratio
             if observe:
                 hops[b, k, int(i != src)] = ratio

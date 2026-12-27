@@ -202,7 +202,7 @@ python "$D/project_fullpf_mode.py" "$RUN_K" results/check_{k0,k,lc0,lc} \
 | 432 | 22.73 GiB | 11.36 GiB |
 | 576 | 40.43 GiB | 20.21 GiB |
 
-前两行包含默认 15 个额外实参数。后两行只估算 F 对应的导数，代表 216、288 格点各带两个自旋轨道时的规模。双轨道压力测试只固定总粒子数，未实现自旋哈密顿量、固定自旋投影的采样或自旋配对测量。分配内存时还要加上求解器、测量和运行环境的开销。
+前两行包含默认 15 个额外实参数。后两行只估算 F 对应的导数，代表 216、288 格点各带两个自旋轨道时的规模。双轨道压力测试默认固定总粒子数，使用下文的 `--fixed-sz` 可另行固定每个物种的粒子数。尚未实现自旋哈密顿量或自旋配对测量。分配内存时还要加上求解器、测量和运行环境的开销。
 
 ### 按构型压缩导数
 
@@ -236,3 +236,28 @@ D=ed_benchmark/vmc_zeroT
 python "$D/benchmark_fullpf_mixing.py" "$RUN" --samples 2048 --burn 64 \
     --repeat 2 --threads 3 --output results/proposal_check.json
 ```
+
+### 局域能和配对测量的稀疏更新
+
+两粒子转移最多改变轨道矩阵两行、四列。以稀疏分解 \(R'=R+UV^T\) 保存它们，令 \(A=RFR^T\)、\(P=FR^T\)、\(G=PA^{-1}\)、\(H=F+GP^T\)。设分解有 r 列，转移的带符号比值为
+
+\[
+(-1)^{r(r+1)/2}\operatorname{Pf}
+\begin{pmatrix}
+U^T A^{-1} U&-(I+V^T G U)^T\\
+I+V^T G U& V^T H V
+\end{pmatrix}.
+\]
+
+程序逐行查找入边，允许非对称 backflow 支撑。保留共享格点和交换槽位的费米符号。Jastrow 用预计算场 \(J(n-\nu)\) 及占据变化的完整二次项。病态根或过小比值走完整重算。这个优化只改变测量代价，不改变配对通道。
+
+### 固定自旋粒子数的采样测试
+
+`fullpf_sectors.py` 以全部上自旋轨道在前、全部下自旋轨道在后的顺序，提供单独守恒两个粒子数的 `sector_draw`。允许种间 backflow、一般复反对称配对和不等的上下自旋粒子数，总粒子数须为偶数。局部跳跃与整构型替换都在指定扇区内。测试包含同一提议的完整重算、偏极化扇区和只有异自旋配对时的行列式符号。以下命令在两个等粒子数扇区做压力测试。
+
+```bash
+python ed_benchmark/vmc_zeroT/benchmark_fullpf_orbitals.py --fixed-sz \
+    --threads 3 --chains 12 --samples 96 --output results/fixed_spin.json
+```
+
+这个接口只采样给定的变分波函数。无自旋训练入口仍使用原来的哈密顿量，不能把自旋测试解读为 spinful 的能量或超导结果。

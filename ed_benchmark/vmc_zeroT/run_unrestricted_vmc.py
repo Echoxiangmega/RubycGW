@@ -304,7 +304,7 @@ def source_hashes(a):
     if a.get('trial_kind')=='fullpf_only':
         if a.get('packed_sr'):
             names.append('fullpf_packed.py')
-        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_joint.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
+        names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_joint.py', 'fullpf_transitions.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
                       'fullpf_order.py','fullpf_measure_kernels.py','fullpf_vertex.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
         names.extend(['run_periodic72_vscan.py','periodic72_ansatz.py','supercell_ansatz.py','filling_diagnostics.py'])

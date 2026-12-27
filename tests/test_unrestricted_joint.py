@@ -182,3 +182,56 @@ def test_fused_only_and_positive_uniform_weight():
     for b in (np.nan,-.001,.95,1.):
         with pytest.raises(ValueError,match='balanced-probability'):
             make_trial(g,8,dict(a,balanced_probability=b))
+
+@pytest.mark.parametrize('bf',['off','zero','pure','complex'])
+def test_sparse_transitions_sign_contacts_and_interaction(bf):
+    from fullpf_kernels import _products,_jastrow
+    from fullpf_transitions import (transition_minor,incoming,workspace,
+                                    jastrow_field,jastrow_change)
+    t,theta,xs = trial_data(bf)
+    p = t.prepare(theta)
+    s = parameters(p)
+    reverse = incoming(s)
+    scratch = workspace(s,reverse)
+    for x in xs[:6]:
+        x = x[::-1].copy()
+        r = _row_data(s,x)
+        inv,ok = _inverse(_matrix(s,x,r))
+        assert ok
+        gt,h = _products(s,x,r,inv,True)
+        index = np.full(t.g.Ns,-1,dtype=np.int64)
+        index[x] = np.arange(len(x))
+        field = jastrow_field(s,x)
+        empty = np.flatnonzero(index<0)
+        target,values = [],[]
+        for q in range(7):
+            i,j = x[q:q+2]
+            k,l = empty[q:q+2]
+            for src,dst,u,v in [(i,k,-1,-1),(i,i,j,k),(i,j,j,k),(i,k,j,i),
+                                (i,k,j,j),(i,i,j,j),(i,j,j,i),(i,k,j,l),(i,l,j,k)]:
+                y = x.copy()
+                y[index[src]] = dst
+                if u>=0:
+                    y[index[u]] = v
+                z = transition_minor(s,reverse,scratch,index,r,inv,gt,h,src,dst,u,v)
+                dj = jastrow_change(s[4],field,src,dst,u,v)
+                np.testing.assert_allclose(dj,_jastrow(s,y)-_jastrow(s,x),atol=1.e-13)
+                target.append(y)
+                values.append(z*np.exp(dj))
+        ref = t.logpsi(np.stack(target),theta)
+        np.testing.assert_allclose(values,np.exp(ref-t.logpsi(x[None,:],theta)[0]),
+                                   rtol=2.e-10,atol=2.e-10)
+
+
+def test_small_pfaffian_upper_triangle_with_pivoting():
+    from fullpf_transitions import _pf_inplace
+    rng = np.random.default_rng(84710)
+    for n in range(2,13,2):
+        a = rng.normal(size=(100,n,n))+1j*rng.normal(size=(100,n,n))
+        a -= a.transpose(0,2,1).copy()
+        # The scratch buffer is reused with different active ranks.
+        buf = np.full((12,12),np.nan+1j*np.nan)
+        upper = np.triu_indices(n,1)
+        for x,log in zip(a,logpf_batch(a)):
+            buf[upper] = x[upper]
+            np.testing.assert_allclose(_pf_inplace(buf,n),np.exp(log),rtol=1.e-11,atol=1.e-10)
