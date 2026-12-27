@@ -143,10 +143,13 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
 class ProjectedSampler:
     """All random choices are generated on the caller thread."""
     def __init__(self, trial, sector, seed, chains, micro=None, direct=False,
-                 global_probability=.01, balanced_probability=0.):
+                 global_probability=.01, balanced_probability=0., raw_burn=0):
         self.trial, self.sector, self.direct = trial, sector, direct
         self.micro = (trial.nf if micro is None else micro)
         self.chains = chains
+        self.raw_burn = raw_burn
+        if raw_burn<0:
+            raise ValueError('Negative raw warmup')
         if chains < 1 or self.micro < 1 or not 0 <= global_probability < 1:
             raise ValueError('Invalid chain count, micro-steps or global proposal weight')
         if not 0 <= balanced_probability < 1-global_probability or (direct and balanced_probability):
@@ -174,6 +177,14 @@ class ProjectedSampler:
     def draw(self, theta, samples, burn, thin):
         if samples % self.chains or samples < self.chains or burn < 0 or thin < 1:
             raise ValueError('Use complete frames of chains, nonnegative burn and positive thin')
+        if self.occ is None and self.raw_burn:
+            # Fresh raw walkers are cheap even for a large group. Always
+            # run projected thermalization afterwards. These draws never
+            # enter the projected sample or any validation statistic.
+            from unrestricted_ansatz import Metropolis
+            seed = int(self.rng.integers(2**62))
+            raw = Metropolis(self.trial,theta,seed,self.chains)
+            self.occ = raw.draw(theta,self.chains,self.raw_burn-1,1)[0]
         prep = self.trial.prepare(theta)
         s, sec = parameters(prep), self.sector
         logs = self._initialize(prep)

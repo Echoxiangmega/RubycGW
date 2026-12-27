@@ -1,5 +1,4 @@
 """Coherent local energy and analytic SR for a projected unrestricted Pfaffian."""
-from time import perf_counter
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
@@ -79,8 +78,39 @@ class ProjectedPool:
         return logs,weights,ess
 
 
+@jit
+def probe_weights(a, budget, u):
+    """Unbiased image quadrature with a deterministic control variate.
+
+    Anchor on the largest modulus. Integrate differences to the anchor by
+    systematic probability-proportional-to-size sampling on the rest.
+    Exact nodes and underflow use the complete sum.
+    """
+    if budget == 0 or budget >= len(a):
+        return a
+    if budget < 2 or not 0 <= u < 1:
+        raise ValueError('Need >=2 probes and a uniform offset')
+    p = np.abs(a)
+    if p.min() <= 1.e-100*p.max():
+        return a
+    h = np.argmax(p)
+    p[h] = 0.
+    p *= (budget-1)/p.sum()
+    weights = np.zeros_like(a)
+    lower = 0.
+    for i in range(len(a)):
+        if i != h:
+            upper = lower+p[i]
+            hits = np.floor(upper+u) - np.floor(lower+u)
+            if hits:
+                weights[i] = a[i]*(hits/p[i])
+            lower = upper
+    weights[h] = a.sum()-weights.sum()
+    return weights
+
+
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072):
+             max_mib=3072, probes=0, offsets=None):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -91,6 +121,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     m, ng = len(occ), len(sector.coeff)
     if batch < 1 or m < 1 or logs.shape != (m,ng):
         raise ValueError('Incompatible image logs or block size')
+    if probes and (probes < 2 or offsets is None or offsets.shape != (m,2)):
+        raise ValueError('Provide independent energy and derivative offsets per sample')
     batch = min(batch,ng)
     prep = t.prepare(theta)
     s = parameters(prep)
@@ -108,8 +140,15 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
             if den == 0:
                 raise ValueError('Zero projected amplitude in energy evaluation')
             roots = _pull(sector.inverse,occ[i])
-            finite = np.flatnonzero(np.isfinite(logs[i].real))
+            wa = wd = a
+            if probes:
+                wa = probe_weights(a,probes,offsets[i,0])
+                wd = probe_weights(a,probes,offsets[i,1]) if grad else wa
             bad = ~np.isfinite(logs[i].real)
+            active = ((wa!=0)|(wd!=0)) if probes else np.ones(ng,bool)
+            if probes and np.any(a == 0):
+                active[:] = True
+            finite = np.flatnonzero(~bad & active)
             total = 0j
             for start in range(0,len(finite),batch):
                 idx = finite[start:start+batch]
@@ -119,20 +158,22 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 invalid = ~np.isfinite(el)
                 if grad:
                     data[3][:len(idx)] &= ~invalid
-                    _reduce(data,a[idx],z[i],j[i],t.norb,invalid)
+                    _reduce(data,wd[idx],z[i],j[i],t.norb,invalid)
                 bad[idx] = invalid
-                total += a[idx[~invalid]] @ el[~invalid]
+                total += wa[idx[~invalid]] @ el[~invalid]
             out[i] = total
             if bad.any():
-                failed.append((i,roots[bad],np.flatnonzero(bad),scale))
+                failed.append((i,roots[bad],np.flatnonzero(bad),scale,a,wa,wd))
         return failed
     blocks = np.array_split(np.arange(m),min(t.pf_threads,m))
     for failed in _map(run,blocks,t.pf_threads):
-        for i,roots,ops,scale in failed:
+        for i,roots,ops,scale,a,wa,wd in failed:
             for x,h in zip(roots,ops):
                 e,d = _fallback(t,theta,prep,x,logs[i,h],sector.coeff[h],scale,v,grad)
-                out[i] += e
+                out[i] += e if wa[h]==a[h] else e*(wa[h]/a[h])
                 if grad:
+                    if wd[h]!=a[h]:
+                        d *= wd[h]/a[h]
                     z[i] += d[:n]
                     j[i] += d[n:]
     for i in range(m):

@@ -163,3 +163,69 @@ def test_vap_warmstart_and_resume(tmp_path):
     assert pav['final_parameter_sha256']==summary['final_parameter_sha256']
     assert pav['E_imag']==0.
     np.testing.assert_array_equal(np.load(raw/'final_params.npz')['theta'],theta)
+
+@pytest.mark.parametrize('tr',[True,False])
+def test_probe_conditional_expectation(tr):
+    """Integrate every interval of the systematic offset, without MC noise."""
+    from fullpf_projected_sampler import _parts
+    from fullpf_projected import probe_weights
+    t,th,p = system(4)
+    s = projectors(t.g,'gamma','A2',tr)
+    x = p.occ[[177]]
+    logs = image_logs(t.prepare(th),s,x)
+    a = _parts(logs[0],s.coeff,s.real)[0]
+    size = abs(a)
+    size[np.argmax(size)] = 0.
+    budget = 4
+    boundaries = np.unique(np.r_[0.,(-np.cumsum(size)*(budget-1)/sum(size))%1,1.])
+    u = (boundaries[1:]+boundaries[:-1])/2
+    prob = np.diff(boundaries)
+    w = np.stack([probe_weights(a,budget,h) for h in u])
+    np.testing.assert_allclose(prob@w,a,atol=1.e-14)
+    np.testing.assert_allclose(w.sum(axis=1),a.sum(),atol=1.e-14)
+    exact = evaluate(t,th,s,x,logs,2.4,True)
+    offsets = np.column_stack((u,u))
+    sampled = evaluate(t,th,s,x.repeat(len(u),0),logs.repeat(len(u),0),2.4,True,
+                       probes=budget,offsets=offsets)
+    for ref,val in zip(exact,sampled):
+        np.testing.assert_allclose(prob@val,ref[0],atol=1.e-12)
+    # Independent streams: changing E offsets must not affect d log Phi.
+    offsets[:,0] = .33
+    fixed = evaluate(t,th,s,x.repeat(len(u),0),logs.repeat(len(u),0),2.4,True,
+                     probes=budget,offsets=offsets)
+    np.testing.assert_allclose(fixed[0],fixed[0][0],atol=1.e-12)
+    for ref,val in zip(sampled[1:],fixed[1:]):
+        np.testing.assert_allclose(ref,val,atol=1.e-12)
+
+@pytest.mark.parametrize('q,point,tr,node',[
+    ('gamma','A2',True,False), ('K','E',False,False), ('K','none',False,True)])
+def test_projected_order_vs_explicit_fock_transitions(q,point,tr,node):
+    from fullpf_kernels import parameters
+    from fullpf_projected_order import projected_accumulate
+    from fullpf_order import reference_accumulate,layout
+    t,th,p = system(2 if node else 4,not node)
+    if node:
+        th[:2*t.norb]=0.
+        th[0],th[3],th[7]=1.,-.3,.5
+    sec = projectors(t.g,q,point,tr)
+    vec = fock(t,p,sec)(np.exp(t.logpsi(p.occ,th)))
+    class ExactState:
+        def logpsi(self,x):
+            ids = np.searchsorted(p.H.states,(1 << (t.g.Ns-1-x)).sum(1))
+            with np.errstate(divide='ignore'):
+                return np.log(vec[ids].astype(complex))
+    prep = t.prepare(th)
+    bonds,dr,_ = layout(t.g,'ab')
+    extra = 6*np.arange(t.g.num_cells)[:,None,None]+np.array([[[0,1],[1,2],[0,2]]])
+    bonds = np.concatenate([bonds,extra],axis=1)
+    x = p.occ[abs(vec)>1.e-6][:8]
+    ids = np.tile(np.arange(t.g.num_cells),(len(x),1))
+    logs = image_logs(prep,sec,x)
+    raw = np.zeros((t.g.Ns,t.g.Ns),complex)
+    ref = np.zeros_like(raw)
+    pair,rho = projected_accumulate(parameters(prep),x,ids,bonds,dr,raw,None,
+        logs,sec.inverse,sec.coeff,sec.real,prep.jconstant,0,np.zeros(len(x)))
+    expected = reference_accumulate(ExactState(),x,ids,bonds,dr,ref)
+    assert len(x)>0 and abs(pair).sum()>0
+    for a,b in zip((pair,rho,raw),(*expected,ref)):
+        np.testing.assert_allclose(a,b,atol=1.e-10)

@@ -20,10 +20,19 @@ def read_start(run, threads, initial=False):
             or cfg.get('trial_kind') in ('slater72','periodic72')):
         raise ValueError('Need an unrestricted spinless Pfaffian run')
     _,theta,digest = read_parameters(run,initial)
+    if (run/'summary.json').is_file():
+        summary = json.loads((run/'summary.json').read_text())
+        for field in ('t','t1','t2','V','L1','L2','geometry','ansatz','jastrow_shells','backflow'):
+            if field in summary and field in cfg and cfg[field]!=summary[field]:
+                raise ValueError(f'Input {field} disagrees with the training summary')
+    else:
+        summary = {}
     cfg.update(trial_kind='fullpf_only',pf_engine='fused',kernel_backend='numba',
                mc_seed=None,sr_scratch_dir=None,packed_sr=False,packed_layout='active',
                amplitude_kernel='cached',pf_threads=threads,derivative_kernel='auto')
     g,nf = runner.geometry(cfg)
+    if summary.get('Nf',nf)!=nf or summary.get('Ns',g.Ns)!=g.Ns:
+        raise ValueError('Input particles or lattice size disagree with the training summary')
     t = runner.make_trial(g,nf,cfg)
     if theta.shape != (t.nparam,) or not np.isfinite(cfg['V']):
         raise ValueError('Incompatible parameter layout or Hamiltonian')
@@ -33,7 +42,7 @@ def read_start(run, threads, initial=False):
 def sampler(t, sec, a, stream):
     seed = np.random.SeedSequence([a.seed,stream])
     return ProjectedSampler(t,sec,seed,a.chains,a.micro,False,a.global_probability,
-                            a.balanced_probability)
+                            a.balanced_probability,a.raw_burn)
 
 
 def energy_report(t,theta,sec,v,a,stream):
@@ -63,7 +72,9 @@ def step(t,theta,chain,v,a,burn):
     drawn = perf_counter()
     sector = chain.sector
     pool = ProjectedPool(sector,occ,logs)
-    el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib)
+    offsets = chain.rng.random((len(pool.occ),2)) if a.probes else None
+    el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib,
+                      a.probes,offsets)
     evaluated = perf_counter()
     design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib)
     del z,j
@@ -126,7 +137,8 @@ def save(out,theta,chain,history,key):
     # A single atomic file owns parameters, chain configurations, RNG and trace.
     save_npz(out/'checkpoint.npz',theta=theta,step=len(history),key=key,
              history=json.dumps(history,default=lambda x:x.item(),allow_nan=False),
-             rng=json.dumps(chain.rng.bit_generator.state),occ=chain.occ)
+             rng=json.dumps(chain.rng.bit_generator.state),
+             occ=np.empty((0,0),np.int64) if chain.occ is None else chain.occ)
     runner.write_csv(out/'trace.csv',history)
 
 
@@ -137,11 +149,15 @@ def restore(out,theta,chain,key):
         hist = json.loads(data['history'].item())
         u = data['theta']
         x = data['occ']
-        if (len(hist) != int(data['step']) or u.shape != theta.shape or not np.isfinite(u).all()
-                or x.shape != (chain.chains,chain.trial.nf) or x.dtype.kind!='i'
-                or x.min()<0 or x.max()>=chain.trial.g.Ns or (np.diff(x,axis=1)<=0).any()):
+        if len(hist) != int(data['step']) or u.shape != theta.shape or not np.isfinite(u).all():
             raise ValueError('Invalid VAP checkpoint')
-        chain.occ = x
+        if hist:
+            if (x.shape != (chain.chains,chain.trial.nf) or x.dtype.kind!='i'
+                    or x.min()<0 or x.max()>=chain.trial.g.Ns or (np.diff(x,axis=1)<=0).any()):
+                raise ValueError('Invalid checkpoint walkers')
+            chain.occ = x
+        elif x.size or not np.array_equal(u,theta):
+            raise ValueError('Invalid initial checkpoint')
         chain.rng.bit_generator.state = json.loads(data['rng'].item())
     return u,hist
 
@@ -152,12 +168,13 @@ def run(a):
     v = cfg['V']
     chain = sampler(t,sector,a,0)
     out = a.output
+    if a.raw_burn and a.eval_burn==0:
+        raise ValueError('Use projected thermalization after raw warmup')
     if out.resolve()==a.run.resolve():
         raise ValueError('Use a new output directory for projected states')
     options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
     signature = {k:x for k,x in options.items() if k not in
-                 ('resume','output','steps','max_mib','run','eval_samples','eval_burn',
-                  'eval_thin','skip_before')}
+                 ('resume','output','steps','max_mib','run','skip_before')}
     model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells')}
     model.update(Ns=t.g.Ns,Nf=t.nf)
     key = hashlib.sha256(json.dumps([model,initial_hash,signature],
@@ -188,6 +205,8 @@ def run(a):
     else:
         out.mkdir(parents=True,exist_ok=False)
         save_npz(out/'initial_params.npz',theta=theta)
+        if a.steps:
+            save(out,theta,chain,history,key)
     runner.write_json(out/'config.json',cfg)
     print('VAP' if a.steps else 'PAV',model,sector.description(),flush=True)
     if a.steps and not a.skip_before and first is None:
@@ -237,15 +256,17 @@ def main(argv=None):
     p.add_argument('--skip-before',action='store_true',help='Skip independent initial PAV evaluation')
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
-                       ('burn',4),('thin',2),('eval-burn',64),('eval-thin',2),
+                       ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),
-                       ('batch',16),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5)):
+                       ('batch',16),('probes',0),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5)):
         p.add_argument('--'+name,type=int,default=value)
     for name,value in (('shift',.05),('lr',.01),('max-norm',.25),('radius',.1),
                        ('cg-tol',1.e-6),('min-ess',.6),('global-probability',.01),
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if a.probes and (a.probes<2 or a.control!='overlap'):
+        p.error('Use >=2 image probes with overlap control, or 0 for the full sum')
     if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or min(a.burn,a.eval_burn)<0
             or min(a.batch,a.threads,a.cg_maxiter,a.max_mib,a.thin,a.eval_thin,a.samples)<1
             or a.chains<2 or a.eval_samples<4*a.chains or a.eval_samples%a.chains or a.samples%a.chains

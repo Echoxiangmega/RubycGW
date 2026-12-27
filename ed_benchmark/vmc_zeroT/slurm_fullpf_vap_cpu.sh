@@ -1,0 +1,68 @@
+#!/bin/bash
+#SBATCH -J fullpf-vap
+#SBATCH --cpus-per-task=3
+#SBATCH --nodes=1
+#SBATCH --partition=C064M0256G
+#SBATCH --qos=low
+#SBATCH --output=logs/fullpf_vap_%A_%a.log
+set -euo pipefail
+
+# Launch from repository root. Supply RAW=/path/to/sr or one path per
+# line in RUN_LIST. For multiple starts, pass --array=0-(n-1) to sbatch.
+cd "${REPO:-$PWD}"
+if [[ -n "${CONDA_BASE:-}" ]]; then
+    source "$CONDA_BASE/etc/profile.d/conda.sh"
+    conda activate "${CONDA_ENV:-rubycgw}"
+fi
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+code=ed_benchmark/vmc_zeroT
+id=${SLURM_ARRAY_TASK_ID:-0}
+if [[ -n "${RUN_LIST:-}" ]]; then
+    mapfile -t runs < "$RUN_LIST"
+    RAW="${runs[$id]:?No input at this array index}"
+fi
+: "${RAW:?Set RAW to a completed full-space Pfaffian run}"
+: "${OUT_ROOT:?Set a fresh OUT_ROOT per campaign}"
+threads=${SLURM_CPUS_PER_TASK:-3}
+seed=$(( ${SEED:-30800} + id*10 ))
+dir="$OUT_ROOT/run_$id"
+mkdir -p "$dir"
+test -f "$RAW/final_params.npz" || { echo "Missing $RAW/final_params.npz" >&2; exit 2; }
+base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
+      --eval-samples "${EVAL_SAMPLES:-4096}" --eval-burn "${EVAL_BURN:-96}"
+      --raw-burn "${RAW_BURN:-64}" --thin "${THIN:-2}" --eval-thin "${EVAL_THIN:-4}"
+      --burn "${BURN:-6}" --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}"
+      --balanced-probability "${BALANCED:-0.4}" --probes "${PROBES:-0}"
+      --momentum "${MOMENTUM:-gamma}")
+run_vap() {
+    local src=$1 out=$2 n=$3 stream=$4
+    shift 4
+    local restart=()
+    if [[ -f "$out/checkpoint.npz" ]]; then
+        restart=(--resume)
+    fi
+    python -u "$code/run_fullpf_vap.py" "$src" --output "$out" --steps "$n" \
+        --seed "$((seed+stream))" "${base[@]}" "${restart[@]}" "$@"
+}
+if [[ "${SCREEN:-0}" == 1 ]]; then
+    opts=()
+    if [[ "${SCREEN_POINT:-1}" == 1 ]]; then opts=(--point); fi
+    python -u "$code/screen_fullpf_sectors.py" "$RAW" --threads "$threads" \
+        --seed "$seed" --samples "${SCREEN_SAMPLES:-1024}" "${opts[@]}" --output "$dir/weights.csv"
+fi
+src=$RAW
+# Optional translation-only stage. Otherwise start directly in the specified irrep.
+if (( ${TRANSLATION_STEPS:-0} > 0 )); then
+    run_vap "$src" "$dir/translation" "$TRANSLATION_STEPS" 1
+    src="$dir/translation"
+fi
+point=${POINT:-none}
+args=(--point "$point")
+if [[ "${TR:-0}" == 1 ]]; then args+=(--tr --phase "${PHASE:-0}"); fi
+run_vap "$src" "$dir/target" "${STEPS:-24}" 2 "${args[@]}"
+if [[ "${MEASURE:-0}" == 1 ]]; then
+    python -u "$code/measure_fullpf_vap.py" "$dir/target" --output "$dir/order" \
+        --threads "$threads" --chains "${CHAINS:-32}" --seed "$((seed+3))" \
+        --samples "${ORDER_SAMPLES:-2048}" --origins "${ORIGINS:-2}" \
+        --probes "${ORDER_PROBES:-0}" --basis "${BASIS:-ab}"
+fi

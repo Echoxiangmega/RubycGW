@@ -215,7 +215,7 @@ def analyze(g, pair, rho, basis='ab', spatial=None):
                          pair_distance=radial_rows,momentum_occupation=k_rows), v
 
 
-def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None):
+def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None, projection=None):
     """Each random origin is uniform. Every relative displacement is retained."""
     from run_unrestricted_vmc import write_csv, write_json
     tic = time.perf_counter()
@@ -236,7 +236,9 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
         s = parameters(p)
         def run(i,raw=None):
             chain_ids = ids[i::chains].copy()
-            result = accumulate(s,occ[i::chains].copy(),chain_ids,bonds,dr,spatial[i],raw)
+            args = (s,occ[i::chains].copy(),chain_ids,bonds,dr,spatial[i],raw)
+            result = (accumulate(*args) if projection is None else
+                      projection.accumulate(i,p.jconstant,*args))
             if raw is not None:
                 raw /= chain_ids.size
             return result
@@ -247,6 +249,8 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
             mixed = MixedOrder(g,bonds,dr,labels,chains,trial.pf_threads,mixed)
             blocks = mixed.accumulate(run,chains)
     else:
+        if projection is not None:
+            raise ValueError('Projected order measurements require compiled kernels')
         if mixed is not None:
             raise ValueError('Origin-resolved pair measurement needs the compiled kernel')
         blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr, spatial[i])
@@ -272,6 +276,9 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     tables.update(shell_tables)
     if mixed is not None:
         summary.update(mixed.write(out,spatial))
+    if projection is not None:
+        summary.update(projection=projection.sector.description(),
+                       order_image_probes=projection.probes)
     summary.update(sc_samples=len(occ), sc_origins_per_sample=count,
                    sc_measurement_seconds=time.perf_counter()-tic)
     for name, rows in tables.items():

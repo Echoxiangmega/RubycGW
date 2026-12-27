@@ -26,3 +26,43 @@ python run_fullpf_vap.py "$RAW" --output vap_GE --momentum gamma --point E \
 按 |a_g|²/M 抽取一个像，在该像用原始可逆 Metropolis 核做固定次数的跳跃（`--micro`，默认 Nf）。映回后以 min(1, [|Φ(y)|²/M(y)]/[|Φ(x)|²/M(x)]) 接受。因为 M(x)Q(x,y) 是各像详细平衡通量之和，该校正保证投影分布。每次完整校正算一个外层步。`--burn`、`--thin` 和验证的相应参数均按外层步计。用 `benchmark_fullpf_vap.py "$RAW" --output compare.csv` 对照每次单跳重算完整投影的实现。
 
 采样时缓存完整复振幅，重复组态只求一次能量和导数，保留原时间序列统计。对每个像累加 c_g Hψ 和 c_g ∂ψ，最后除以 Φ。遇到单像节点，直接算未归一化跃迁振幅和 Pfaffian 余子式。分块累加后只保留一份投影导数矩阵。TR 在求导后取实部。默认 `--control overlap` 限制 SR 波函数距离、参数步长和重加权 ESS。`--control energy` 额外要求相关采样能量下降。两者都不能保证独立验证能量单调下降。
+
+## 大尺寸可选加速
+
+`--probes 0` 是默认值，逐像算完整能量和 SR。若投影阶数大，建议先测 `--probes 6` 或 `8` 与完整求和的差异，再决定训练预算。只允许配合 `--control overlap`。每次采样外层接受率、分母 Φ、更新后的重加权 ESS、独立前测和末测始终用完整群。
+
+- 取 |a| 最大的像作锚点 h。对局域能量或单个导数 Y，把分子写成 Y_h Σa_g + Σ_{g≠h} a_g (Y_g−Y_h)。为后一项按 |a_g| 成比例的系统抽样分配 b−1 个点，再按期望命中次数校正。遇到节点则全算。
+- 能量和导数使用独立随机偏移，锚点可以共享。每个组态至多访问 2b−1 个不同的能量根，节点回退除外。给定组态，两个分子和梯度乘积的条件均值都与全求和一致。抽样导数的协方差含额外噪声，SR 的度量和更新方向会变，不能声称每一步等同于完整 VAP。应通过独立全投影评估比较末态。
+- 可在外层投影热化前用 `--raw-burn 64` 先跑普通 VMC。训练和验收用独立随机流，预热组态不计入统计。大尺寸检查 `energy_split_rhat` 和链间误差，不能只看外层接受率。线程数对应整条链和组态分块，限制嵌套 BLAS 线程。
+- 控制内存用 `--max-mib` 限制导数存储，减小 `--samples` 或 `--batch`。该上限不含 Python、Numba、采样和线性方程求解的所有开销。
+
+## 投影后的配对和动量分布
+
+```bash
+python measure_fullpf_vap.py vap_GE --output order_GE --threads 3 --chains 16 \
+  --samples 4096 --eval-burn 128 --thin 4 --basis ab --origins 2
+```
+
+单独开新链，读入保存的投影配置，对每个像反向变换物理算符，复权重相干相加。输出沿用全空间 Pfaffian 的 `pair_blocks.npz`、`pair_order.json` 和各项 CSV。这里的 `--probes` 只控制算符估计，默认为 0，抽样时仍使用完整投影概率。核对 Σ_k n(k)=Nf。配对矩阵在指定键基底中计算，建议用独立链选模和验证，结合多尺寸下主本征值除以格点数、远距离关联及误差判断。单个有限系统不能确定热力学极限的超导序。
+
+## 超算与核对
+
+在仓库根目录，按需调整分区、时限、资源和环境。对一批目录，`RUN_LIST` 的每行是一个训练目录，配套提交 `--array=0-31` 等对应范围。默认脚本不自动从能量筛掉扇区。
+
+```bash
+mkdir -p logs
+RAW="$RAW" OUT_ROOT=results/vap_GE POINT=E TRANSLATION_STEPS=16 \
+  STEPS=24 PROBES=8 SCREEN=1 sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_vap_cpu.sh
+```
+
+若只需要对已有 θ 直接做 Γ–E，省略 TRANSLATION_STEPS。使用不同 OUT_ROOT 比较不同参数或扇区。已有 VAP 检查点会按原配置恢复。重复同样的步数会重新独立评估，使用相同种子会重现相同随机序列。可单独运行测量脚本选择新的验收种子。
+
+```bash
+python -m pytest -q tests/test_fullpf_vap.py
+python ed_benchmark/vmc_zeroT/validate_fullpf_vap_ed.py --nf 4 --warm 16 \
+  --steps 24 --output ed4.csv
+```
+
+第二条命令通过显式 Fock 置换和完整向量导数优化 18 格点系统，独立检查生产内核的振幅、Hψ 和方向导数。基态权重按数值简并子空间求和。
+
+参考方法包括 [Tahara 和 Imada 的量子数投影与多参数 VMC](https://arxiv.org/abs/0805.4457) 以及 [Enhancing Neural Network Backflow](https://arxiv.org/abs/2510.26906) 中对称性投影的讨论。这里的波函数、辅助采样校正和导数估计针对本仓库的自旋无关 Ruby 晶格实现。
