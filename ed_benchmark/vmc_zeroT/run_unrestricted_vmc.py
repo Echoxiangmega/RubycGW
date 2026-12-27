@@ -286,6 +286,9 @@ def make_trial(g, nf, a):
         trial.global_probability = a.get('global_probability', .05)
         if not 0. < trial.global_probability < 1.:
             raise ValueError('--global-probability must lie strictly between 0 and 1')
+        trial.global_filter = a.get('global_filter',False)
+        if trial.global_filter and not trial.fused_pf:
+            raise ValueError('--global-filter requires fused Pfaffian sampling')
         trial.balanced_probability = a.get('balanced_probability',0.)
         if not 0. <= trial.balanced_probability < 1.-trial.global_probability:
             raise ValueError('Require 0 <= balanced-probability < 1 - global-probability')
@@ -795,6 +798,7 @@ def worker(a):
         if 'energy_chain_error' in summary:
             summary['E_per_site_chain_error'] = summary['energy_chain_error']/g.Ns
         summary.update(global_probability=trial.global_probability,balanced_probability=trial.balanced_probability,
+                       global_filter=trial.global_filter,
                        final_sampling_seconds=final_sampling_seconds, final_acceptance=final_acceptance,
                        final_sampler=final_sampler.last_kernel_stats)
     summary.update(order_summary)
@@ -978,7 +982,7 @@ def check_resume_settings(saved, settings):
                     geometry='primitive',measure_orders=False,pair_samples=128,pair_origins=4,
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     if settings.get('trial_kind')=='fullpf_only':
-        defaults.update(mc_seed=None,global_probability=.05,balanced_probability=0.,shell_sector='auto',shell_index=0,pair_window=.15,
+        defaults.update(mc_seed=None,global_probability=.05,global_filter=False,balanced_probability=0.,shell_sector='auto',shell_index=0,pair_window=.15,
                         pair_background='normal',packed_sr=False,
                         pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)

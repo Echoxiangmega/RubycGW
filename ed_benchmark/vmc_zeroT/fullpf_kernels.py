@@ -95,8 +95,12 @@ def _matrix(s, x, r):
 
 @jit
 def _root_logpf(matrix):
-    """Complex log Pfaffian with pivoting. Divide twice per row, not per entry."""
-    a = matrix.copy()
+    return _logpf_upper(matrix.copy())
+
+
+@jit
+def _logpf_upper(a):
+    """Destructive pivoted log Pfaffian. Access only the upper triangle."""
     n = len(a)
     value = 0j
     for k in range(0,n,2):
@@ -111,18 +115,19 @@ def _root_logpf(matrix):
         if not np.isfinite(best):
             return complex(np.nan,np.nan)
         if pivot != k+1:
-            for j in range(k,n):
+            a[k,k+1],a[k,pivot] = a[k,pivot],a[k,k+1]
+            for j in range(k+2,pivot):
+                a[k+1,j],a[j,pivot] = -a[j,pivot],-a[k+1,j]
+            a[k+1,pivot] = -a[k+1,pivot]
+            for j in range(pivot+1,n):
                 a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
-            for i in range(k,n):
-                a[i,k+1],a[i,pivot] = a[i,pivot],a[i,k+1]
             value += 1j*np.pi
         p = a[k,k+1]
         value += np.log(p)
         for i in range(k+2,n):
             u, v = a[k+1,i]/p, a[k,i]/p
             for j in range(i+1,n):
-                z = a[i,j]+(u*a[k,j]-v*a[k+1,j])
-                a[i,j],a[j,i] = z,-z
+                a[i,j] += u*a[k,j]-v*a[k+1,j]
     return value
 
 
@@ -131,7 +136,7 @@ def _root_logs(s, occ, constant):
     logs = np.empty(len(occ),np.complex128)
     for i,x in enumerate(occ):
         r = _row_data(s,x)
-        logs[i] = _root_logpf(_matrix(s,x,r)) + (_jastrow(s,x) + constant)
+        logs[i] = _logpf_upper(_matrix(s,x,r)) + (_jastrow(s,x) + constant)
     return logs
 
 
@@ -204,7 +209,15 @@ def _inverse(a):
 
 
 @jit
-def _move(s, x, r, a, inv, y, ry, slot):
+def _move_workspace(n,ns):
+    return (np.empty((3,n),np.int64),np.empty((3,n),np.complex128),
+            np.empty(3,np.int64),np.empty(n,np.complex128),np.empty(n,np.complex128),
+            np.empty((3,n),np.complex128),np.empty((6,n),np.complex128),
+            np.empty(36,np.complex128),np.empty(ns,np.complex128))
+
+
+@jit
+def _move(s, x, r, a, inv, y, ry, slot, work=None):
     """Exact rank <= 3 backflow update for one particle hop.
 
     Excluding the moving slot, R changes only in columns src and dst.
@@ -217,13 +230,14 @@ def _move(s, x, r, a, inv, y, ry, slot):
     f, sites, _, _, _, _ = s
     src, dst = x[slot], y[slot]
     n = len(x)
-    ids = np.empty((3,n),np.int64)
-    vals = np.empty((3,n),np.complex128)
-    counts = np.zeros(3,np.int64)
+    if work is None:
+        work = _move_workspace(n,len(f))
+    ids, vals, counts, left, right, rows, products, buf, tmp = work
+    counts[:] = 0
     ids[0,0], vals[0,0], counts[0] = slot, 1., 1
     # Multiple contributions at a site are combined before counting it.
-    left = np.zeros(n,np.complex128)
-    right = np.zeros(n,np.complex128)
+    left[:] = 0.
+    right[:] = 0.
     for i in range(n):
         if i != slot:
             for t in range(r.shape[1]):
@@ -245,9 +259,23 @@ def _move(s, x, r, a, inv, y, ry, slot):
                 counts[rank] += 1
         if counts[rank]:
             rank += 1
-    d = np.empty((rank,n),np.complex128)
-    for j in range(n):
-        d[0,j] = _entry(s,y,ry,slot,j)-a[slot,j] if j != slot else 0j
+    d = rows[:rank]
+    if r.shape[1] == 1:
+        for j in range(n):
+            d[0,j] = f[dst,y[j]]-a[slot,j] if j != slot else 0j
+    else:
+        # Reuse one sparse orbital contraction for all occupied partners.
+        tmp[:] = 0.
+        for t in range(ry.shape[1]):
+            site, z = sites[dst,t],ry[slot,t]
+            if z!=0.:
+                for j in range(len(f)):
+                    tmp[j] += z*f[site,j]
+        for j in range(n):
+            value = 0j
+            for t in range(ry.shape[1]):
+                value += tmp[sites[y[j],t]]*ry[j,t]
+            d[0,j] = value-a[slot,j] if j!=slot else 0j
     if rank > 1:
         primary = src if left[ids[1,0]] != 0. else dst
         for l in range(1,rank):
@@ -264,8 +292,10 @@ def _move(s, x, r, a, inv, y, ry, slot):
                 d[l,j] = h
     # wt = (inv @ [U,D.T]).T. In rank 1 only its first row is
     # needed to evaluate a proposal. Defer the rest until acceptance.
-    wt = np.zeros((2*rank,n),np.complex128)
-    small = np.zeros((2*rank,2*rank),np.complex128)
+    wt = products[:2*rank]
+    wt[:rank] = 0.
+    small = buf[:4*rank*rank].reshape(2*rank,2*rank)
+    small[:] = 0.
     if rank == 1:
         ratio = 1.+0j
         for j in range(n):
@@ -433,7 +463,7 @@ def balance_choices(rng, shape, probability, global_probability):
 
 @jit
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
-           sweep_size, burn, thin, frames, dense, balance=None):
+           sweep_size, burn, thin, frames, dense, balance=None, global_filter=False):
     x = start.copy()
     filled = np.empty(len(s[0]), np.bool_)
     saved = np.empty((frames, len(x)), np.int64)
@@ -446,11 +476,23 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
     accepted, globals_accepted, locals_seen, rebuilds, fallbacks = 0, 0, 0, 1, 0
     nbal, abal, stuck = 0, 0, 0
     since = 0
+    work = _move_workspace(len(x),len(s[0]))
     for step in range(len(slots)):
         gi = global_ids[step]
         balanced, idle = False,False
+        threshold = logu[step]
         if gi >= 0:
             y = replacements[gi].copy()
+            if global_filter:
+                # Factor the two MH tests using a single uniform variate.
+                # If the Jastrow test fails, skip the cubic Pfaffian.
+                dj = _jastrow(s,y)-_jastrow(s,x)
+                if threshold >= 2.*dj:
+                    sweep = step // sweep_size
+                    if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
+                        saved[(sweep-burn)//thin] = np.sort(x)
+                    continue
+                threshold += max(0.,2.*dj)
         else:
             locals_seen += 1
             y = x.copy()
@@ -466,7 +508,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         ry = _row_data(s, y)
         full = dense or gi >= 0 or not safe
         if not full:
-            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step])
+            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work)
             delta = np.log(abs(ratio)) + _jhop(s, x, x[slots[step]], y[slots[step]])
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
@@ -483,7 +525,7 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
             delta = trial_lp - lp
         if np.isnan(delta):
             raise FloatingPointError("Nonfinite Metropolis probability")
-        if not idle and logu[step] < 2. * delta:
+        if not idle and threshold < 2. * delta:
             abal += int(balanced)
             accepted += 1
             globals_accepted += int(gi >= 0)
@@ -549,7 +591,8 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
                               getattr(trial,'global_probability',.05))
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
-                      sampler.sweep_size, burn, thin, frames, dense, balance[b])
+                      sampler.sweep_size, burn, thin, frames, dense, balance[b],
+                      getattr(trial,'global_filter',False))
     results = _map(run, list(range(chains)), trial.pf_threads)
     sampler.occ = np.stack([r[1] for r in results])
     accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck = np.sum(
@@ -565,7 +608,37 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
 
 
 @jit
-def _products(s, x, r, inv, need_pairs):
+def _hop_support(s, edge_i, edge_j):
+    """V has support on the two orbital rows and unit endpoint vectors.
+
+    Only the cross terms V_a.T H V_b with a != b enter a Pfaffian minor.
+    For a single hop one of these two vectors is always an endpoint.
+    """
+    sites = s[1]
+    n = len(sites)
+    mask = np.zeros((n,n),np.bool_)
+    for a,b in zip(edge_i,edge_j):
+        for target in (a,b):
+            for src in (a,b):
+                for u in sites[src]:
+                    if target != u:
+                        mask[min(target,u),max(target,u)] = True
+    rows,cols = np.nonzero(mask)
+    return rows,cols,np.zeros((n,n),np.complex128)
+
+
+@jit
+def _fill_local(f,g,p,rows,cols,h):
+    for a in range(len(rows)):
+        i,j = rows[a],cols[a]
+        v = f[i,j]
+        for k in range(g.shape[1]):
+            v += g[i,k]*p[j,k]
+        h[i,j],h[j,i] = v,-v
+
+
+@jit
+def _products(s, x, r, inv, need_pairs, local=None):
     """Root contractions for all one- and two-body estimators.
 
     P = F R.T, G = P A^-1, H = F + G P.T. For a change R' = R+E V.T
@@ -582,6 +655,10 @@ def _products(s, x, r, inv, need_pairs):
     gt = -inv@pt
     if sites.shape[1] == 1 and not need_pairs:
         return gt, np.empty((0, 0), np.complex128)
+    if local is not None and not need_pairs:
+        rows, cols, h = local
+        _fill_local(f,np.ascontiguousarray(gt.T),np.ascontiguousarray(pt.T),rows,cols,h)
+        return gt, h
     h = f + gt.T@pt
     return gt, h
 
@@ -658,6 +735,9 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     reverse = incoming(s)
     work = workspace(s,reverse)
+    # Dense BLAS is competitive on the small clusters and for wide maps.
+    use_local = len(s[0]) >= 144 and 1 < s[1].shape[1] <= 8
+    local = _hop_support(s,edge_i,edge_j) if use_local else None
     for b, x in enumerate(roots):
         field = jastrow_field(s,x)
         filled = np.full(len(s[0]), -1, np.int64)
@@ -669,7 +749,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None):
         r = _row_data(s, x)
         a = _matrix(s, x, r)
         inv, safe = _inverse(a)
-        gt, h = _products(s, x, r, inv, False)
+        gt, h = _products(s, x, r, inv, False, local)
         if joint is not None and safe:
             write_root(joint,b,x,filled,r,inv,gt)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):

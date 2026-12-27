@@ -164,6 +164,9 @@ def restore(out,theta,chain,key):
 
 def run(a):
     t,theta,cfg,initial_hash = read_start(a.run,a.threads,a.initial)
+    t.global_probability = a.global_probability
+    t.balanced_probability = a.balanced_probability
+    t.global_filter = a.global_filter
     sector = projectors(t.g,a.momentum,a.point,a.tr,a.phase)
     v = cfg['V']
     chain = sampler(t,sector,a,0)
@@ -193,6 +196,7 @@ def run(a):
                samples=a.samples,eval_samples=a.eval_samples,chains=a.chains,
                burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,rng_seed=a.seed,
                global_probability=a.global_probability,balanced_probability=a.balanced_probability,
+               global_filter=a.global_filter,
                measure_orders=False,pair_basis='off',pair_samples=0,mode='mc',optimizer='sr')
     history = []
     first = None
@@ -249,6 +253,7 @@ def main(argv=None):
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--momentum',default='gamma',help='gamma, K, Kp, M, q1,q2 or off')
     p.add_argument('--point',choices=POINTS,default='none')
+    p.add_argument('--global-filter',action='store_true',help='Early Jastrow test for global proposals')
     p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
     p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
@@ -265,6 +270,8 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if not 0 < a.global_probability < 1:
+        p.error('Use 0 < --global-probability < 1')
     if a.probes and (a.probes<2 or a.control!='overlap'):
         p.error('Use >=2 image probes with overlap control, or 0 for the full sum')
     if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or min(a.burn,a.eval_burn)<0

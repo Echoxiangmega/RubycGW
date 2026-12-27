@@ -34,6 +34,7 @@ base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --burn "${BURN:-6}" --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}"
       --balanced-probability "${BALANCED:-0.4}" --probes "${PROBES:-0}"
       --momentum "${MOMENTUM:-gamma}")
+if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then base+=(--global-filter); fi
 run_vap() {
     local src=$1 out=$2 n=$3 stream=$4
     shift 4

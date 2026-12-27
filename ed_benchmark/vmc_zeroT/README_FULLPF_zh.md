@@ -426,3 +426,5 @@ python "$D/project_fullpf_mode.py" "$GAMMA_REFERENCE" "$NEW216" \
 ## 对称性恢复
 
 无约束末态可直接进行多体动量和点群权重筛选、投影后测量及投影态 SR 再优化。见 [README_FULLPF_VAP_zh.md](README_FULLPF_VAP_zh.md)。
+
+fused 采样可用 `--global-filter` 对全局随机提议先检查 Jastrow 因子，Slurm 中设置 `GLOBAL_FILTER=1`。这会改变提议的接受率并保持目标分布，默认关闭。详见上面的投影说明。

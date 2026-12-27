@@ -96,7 +96,7 @@ def coherent_logs(logs, sector):
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          micro, burn, thin, frames, direct):
+          micro, burn, thin, frames, direct, global_filter):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
@@ -117,7 +117,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
             idx = _pick(a,pick[step])
             sl = slice(step*micro,(step+1)*micro)
             result = _chain(s, inverse[idx,x], slots[sl], empties[sl], glob[sl], repl,
-                            logu[sl], micro, 0, 1, 1, False, balance[sl])
+                            logu[sl], micro, 0, 1, 1, False, balance[sl],global_filter)
             inner += result[2]
             y = np.sort(forward[idx,result[1]])
         if np.array_equal(y,x):
@@ -200,7 +200,7 @@ class ProjectedSampler:
         def run(i):
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
-                         logu[i],bal[i],pick[i],outer[i],micro,burn,thin,frames,self.direct)
+                         logu[i],bal[i],pick[i],outer[i],micro,burn,thin,frames,self.direct,getattr(self.trial,'global_filter',False))
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()

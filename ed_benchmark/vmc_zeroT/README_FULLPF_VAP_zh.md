@@ -66,3 +66,13 @@ python ed_benchmark/vmc_zeroT/validate_fullpf_vap_ed.py --nf 4 --warm 16 \
 第二条命令通过显式 Fock 置换和完整向量导数优化 18 格点系统，独立检查生产内核的振幅、Hψ 和方向导数。基态权重按数值简并子空间求和。
 
 参考方法包括 [Tahara 和 Imada 的量子数投影与多参数 VMC](https://arxiv.org/abs/0805.4457) 以及 [Enhancing Neural Network Backflow](https://arxiv.org/abs/2510.26906) 中对称性投影的讨论。这里的波函数、辅助采样校正和导数估计针对本仓库的自旋无关 Ruby 晶格实现。
+
+## 与普通 VMC 共用的 CPU 内核
+
+单粒子跃迁只需要 H=F+G Pᵀ 在两个端点与对应 backflow 行支撑之间的矩阵元。对至少 144 个轨道、支撑宽度不超过 8 的稀疏 backflow，直接计算这些元。双粒子关联保留完整 H。采样链复用秩三更新的工作数组，跳跃行先与 F 作一次收缩。计算 log Pf 时只更新上三角并保留主元交换的负号。
+
+原始 `run_fullpf_only_vscan.py` 和投影训练都可加 `--global-filter`，两个 Slurm 脚本对应 `GLOBAL_FILTER=1`，默认关闭。该选项仅用于 fused 内核。设全局均匀提议的 Jastrow 指数差为 dJ、log|Pf| 差为 dF，依次使用 min(1,exp(2dJ)) 和 min(1,exp(2dF)) 两个检验。联合接受率的正反比为 exp(2dJ+2dF)，保留目标分布。第一关失败就不算新 Pf。两因子反向补偿时联合接受率可能降低，强关联与弱关联的收益不同，建议比较 ESS/s。局域提议保持原算法。
+
+## 固定双组分的接口
+
+`fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。

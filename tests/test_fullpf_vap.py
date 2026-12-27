@@ -229,3 +229,115 @@ def test_projected_order_vs_explicit_fock_transitions(q,point,tr,node):
     assert len(x)>0 and abs(pair).sum()>0
     for a,b in zip((pair,rho,raw),(*expected,ref)):
         np.testing.assert_allclose(a,b,atol=1.e-10)
+
+def test_upper_triangle_pivots_and_local_backflow_hopping():
+    from fullpf_kernels import (parameters,_row_data,_matrix,_inverse,_products,
+                                _hop_support,_energy,_logpf_upper)
+    from unrestricted_ansatz import logpf_batch
+    rng = np.random.default_rng(226)
+    for nf in (2,6,22,50,88):
+        m = rng.normal(size=(nf,nf))+1j*rng.normal(size=(nf,nf))
+        a = m-m.T
+        b = a.copy()
+        b[np.tril_indices(nf)] = np.nan
+        actual = _logpf_upper(b)
+        expected = logpf_batch(a[None])[0]
+        assert abs(np.exp(actual-expected)-1)<2.e-10
+    assert np.isneginf(_logpf_upper(np.zeros((8,8),complex)).real)
+    t = FullSpaceTrial(primitive_geometry(6,6),78,backflow=True,kernel_backend='numba')
+    theta = .06*rng.normal(size=t.nparam)
+    prep = t.prepare(theta)
+    s = parameters(prep)
+    local = _hop_support(s,t.edge_i,t.edge_j)
+    assert len(local[0]) < t.g.Ns**2//8
+    for _ in range(2):
+        x = rng.choice(t.g.Ns,t.nf,replace=False)
+        r = _row_data(s,x)
+        inv,safe = _inverse(_matrix(s,x,r))
+        assert safe
+        gt,h = _products(s,x,r,inv,False)
+        gt2,partial = _products(s,x,r,inv,False,local)
+        np.testing.assert_allclose(gt2,gt,atol=1.e-10)
+        idx = (local[0],local[1])
+        np.testing.assert_allclose(partial[idx],h[idx],atol=1.e-10)
+        _,hpair = _products(s,x,r,inv,True,local)
+        np.testing.assert_allclose(hpair,h,atol=1.e-10)
+        # Check every Hamiltonian hop independently, with the unsorted slots.
+        energy,hop = _energy(s,x[None],t.edge_i,t.edge_j,t.edge_t,4.,True)
+        index = np.full(t.g.Ns,-1)
+        index[x] = np.arange(len(x))
+        valid = (index[t.edge_i]>=0)!=(index[t.edge_j]>=0)
+        i,j = t.edge_i[valid],t.edge_j[valid]
+        target = np.tile(x,(len(i),1))
+        target[np.arange(len(i)),np.maximum(index[i],index[j])] = np.where(index[i]>=0,j,i)
+        direct = np.exp(prep.logpsi(target)-prep.logpsi(x[None])[0])
+        np.testing.assert_allclose(hop[0,valid].sum(axis=1),direct,atol=2.e-9)
+        n = np.bincount(x//3)
+        np.testing.assert_allclose(energy[0],2*(n@(n-1))+t.edge_t[valid]@direct,atol=2.e-9)
+
+def test_two_stage_global_balance_and_replay():
+    from fullpf_kernels import _chain,parameters
+    t,th,p = system()
+    prep = t.prepare(th)
+    rng = np.random.default_rng(2703)
+    # Uniform independent proposals, with both positive and negative dJ.
+    idx = rng.integers(len(p.occ),size=701)
+    x = p.occ[idx]
+    j = prep.jastrow(x)
+    log = prep.logabspsi(x)
+    logu = np.log(rng.random(len(x)-1))
+    k = 0
+    expected = []
+    for n,u in enumerate(logu,1):
+        dj = j[n]-j[k]
+        df = log[n]-log[k]-dj
+        forward = min(0.,2*dj)+min(0.,2*df)
+        reverse = min(0.,-2*dj)+min(0.,-2*df)
+        assert abs(forward-reverse-2*(log[n]-log[k]))<1.e-12
+        if u < forward:
+            k = n
+        expected.append(x[k])
+    zero = np.zeros(len(logu),int)
+    for dense in (True,False):
+        actual = _chain(parameters(prep),x[0],zero,zero,np.arange(len(logu)),
+                        x[1:],logu,1,0,1,len(logu),dense,np.empty(0),True)[0]
+        np.testing.assert_array_equal(actual,expected)
+
+@pytest.mark.parametrize('nodes',[False,True])
+def test_fixed_spin_spatial_projection(nodes):
+    """Full 18 x 18 two-particle Hilbert space, complex hopping and onsite U."""
+    from fullpf_spin_projection import projected_spin_draw,projected_spin_energy
+    g = make_ring3_supercell(1,1,1.,-.5,.5)
+    l = g.Ns
+    rng = np.random.default_rng(473)
+    x = np.array([(i,l+j) for i in range(l) for j in range(l)])
+    pair = rng.normal(size=(l,l))+1j*rng.normal(size=(l,l))
+    if nodes:
+        pair[:6,:] = 0.
+    z = np.zeros_like(pair)
+    f = np.block([[z,pair],[-pair.T,z]])
+    s = (f,np.arange(2*l)[:,None],np.zeros((2*l,1),complex),1./l,
+         np.zeros(f.shape),np.zeros(len(f)))
+    i,j = [np.array([getattr(e,key) for e in g.edges]) for key in ('i','j')]
+    v = np.array([g.t[e.kind]+.13j for e in g.edges])
+    hop = np.r_[i,i+l],np.r_[j,j+l],np.r_[v,v.conj()]
+    onsite = np.arange(l),l+np.arange(l),np.full(l,3.)
+    h = np.zeros_like(pair)
+    h[i,j] = v
+    h += h.conj().T.copy()
+    sector = projectors(g,'K')
+    a = sum(c*pair[p][:,p] for c,p in zip(sector.coeff,sector.inverse))
+    ref = h@a+a@h.conj().T+3*np.diag(np.diag(a))
+    local = projected_spin_energy(s,x,1,sector,hop,onsite,threads=2)
+    np.testing.assert_allclose(local*a.ravel(),ref.ravel(),atol=1.e-11)
+    with pytest.raises(ValueError,match='coupling'):
+        projected_spin_energy(s,x,1,sector,hop,tuple(v[:1] for v in onsite))
+    with pytest.raises(ValueError,match='spinless'):
+        projected_spin_energy(s,x,1,projectors(g,'gamma','none',True),hop,onsite)
+    starts = x[rng.choice(len(x),8)]
+    occ,final,stats = projected_spin_draw(s,starts,1,sector,rng,2500,64,2,threads=2,
+                                          global_probability=.1,global_filter=True)
+    index = occ[:,0]*l+occ[:,1]-l
+    hist = np.bincount(index,minlength=len(x))/len(occ)
+    assert .5*np.linalg.norm(hist-abs(a.ravel())**2/np.vdot(a,a).real,1)<.10
+    np.testing.assert_array_equal(final,occ[-len(starts):])

@@ -41,6 +41,8 @@ def production_parser():
                    help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
     p.add_argument('--global-probability', type=float, default=.05,
                    help='Fraction of uniform whole-configuration proposals, in (0,1)')
+    p.add_argument('--global-filter',action='store_true',
+                   help='Two-stage Jastrow acceptance on uniform global proposals')
     p.add_argument('--balanced-probability', type=float, default=0.,
                    help='Unconditional weight of symmetric hops preserving triangle interaction energy')
     p.add_argument('--sr-blas-threads',type=int,default=0,
