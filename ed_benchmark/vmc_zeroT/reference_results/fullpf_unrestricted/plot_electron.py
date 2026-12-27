@@ -1,4 +1,4 @@
-"""Render the independent projections published in electron_matched.json."""
+"""Render matched projections through 192 steps and size comparisons through 160."""
 import argparse
 import json
 from pathlib import Path
@@ -7,8 +7,32 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-import numpy as np
 
+def load_runs(folder):
+    def read(name):
+        return json.loads((folder/name).read_text())
+
+    data = read('electron_matched.json')
+    extension = read('electron_216_extension.json')
+    energies = read('electron_216_energies.json')
+    steps = energies['steps']
+    by_branch = {run['seed']: run for run in energies['runs']}
+    for run in extension['runs']:
+        name = run['seed']
+        if (steps!=run['steps'] or run['Ns']!=216 or
+                run['source_theta_sha256']!=by_branch[name]['source_theta_sha256']):
+            raise ValueError('Mismatch between pairing and energy measurements')
+        projections = {}
+        for mode in ('K','Gamma'):
+            p = run['fixed_modes']['initial_'+mode]
+            ref = read(data['modes'][mode]['reference_file'])
+            if p['mode_sha256']!=ref['common_mode']['mode_sha256']:
+                raise ValueError('Different frozen pair coefficients')
+            projections[mode] = p
+        data['runs'].append(dict(steps=steps,Ns=216,branch=name,**projections))
+    for item in energies['differences']:
+        data['energy_differences_216'].append(dict(steps=steps,SE=item['combined_SE'],**item))
+    return data
 
 def figure(data,output):
     names=['pair_e_k','pair_e_gamma','lc_opposite']
@@ -74,7 +98,7 @@ def figure(data,output):
             legend.append(obj)
         d.legend(legend,[str(x)+' steps' for x in order],loc='best',fontsize=9,frameon=True,
                  edgecolor='none',borderpad=.25,handlelength=1,framealpha=.94)
-        fig.text(.045,.04,'Bars show one chain standard error. The 24-step pilot used a shorter schedule. No 24-step Γ run.',
+        fig.text(.045,.04,'Bars show one chain standard error. The 24-step pilot used a separate schedule and omitted the Γ run.',
                  color=muted,fontsize=9.4)
         fig.savefig(output,dpi=150,facecolor='white')
         plt.close(fig)
@@ -86,4 +110,4 @@ if __name__=='__main__':
     opts=parser.parse_args()
     if opts.output.exists() or opts.output.suffix.lower() not in ('.png','.pdf','.svg'):
         parser.error('Supply an unused .png, .pdf or .svg filename')
-    figure(json.loads(Path(__file__).with_name('electron_matched.json').read_text()),opts.output)
+    figure(load_runs(Path(__file__).parent),opts.output)

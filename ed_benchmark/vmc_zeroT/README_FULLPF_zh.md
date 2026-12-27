@@ -2,7 +2,7 @@
 
 入口为 `ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py`。以下命令从仓库根目录执行。模型为无自旋费米子，三角形内有密度相互作用，固定偶数粒子数，物理边界为 PBC。支持原胞坐标和倾斜环面，保留原有的四段学习率日程、续算与独立末态测量。
 
-[性能数据和验证记录](reference_results/fullpf_unrestricted/README.md) 包含 216 和 288 格点的分项计时、288 格点 8192 样本的精修步、壳层审计及独立重测。见 [13/36 电子掺杂的三分支对照](reference_results/fullpf_unrestricted/README.md#电子掺杂的-96-步与-160-步对照) 和 [能量及配对图](reference_results/fullpf_unrestricted/electron_matched.png)。
+[性能数据和验证记录](reference_results/fullpf_unrestricted/README.md) 包含 216 和 288 格点的分项计时、288 格点 8192 样本的精修步、壳层审计及独立重测。见 [13/36 电子掺杂的三分支对照](reference_results/fullpf_unrestricted/README.md#电子掺杂的-96-步与-160-步对照)、[192 步能量及配对复测](reference_results/fullpf_unrestricted/README.md#216-格点继续到-192-步) 和 [能量及配对图](reference_results/fullpf_unrestricted/electron_matched.png)。
 
 快速判断配对时，先在同一模式下比较不同尺寸的 `sc_m2_cv` 和 `sc_far_cv`，再核对 `sc_vertex_far_cv`、不同起点、优化历史与链间误差。若保留多个动量的相干项，使用对应的 `sc_mixed_*` 输出。单个尺寸输出 `finite_size_only`，不直接给超导与否的布尔判定。
 
