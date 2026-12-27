@@ -32,6 +32,7 @@ base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --eval-samples "${EVAL_SAMPLES:-4096}" --eval-burn "${EVAL_BURN:-96}"
       --raw-burn "${RAW_BURN:-64}" --thin "${THIN:-2}" --eval-thin "${EVAL_THIN:-4}"
       --burn "${BURN:-6}" --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}"
+      --correction-span "${CORRECTION_SPAN:-1}" --eval-probes "${EVAL_PROBES:-0}"
       --balanced-probability "${BALANCED:-0.4}"
       --momentum "${MOMENTUM:-gamma}")
 if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then base+=(--global-filter); fi
@@ -59,16 +60,16 @@ src=$RAW
 # Optional translation-only stage. Otherwise start directly in the specified irrep.
 if (( ${TRANSLATION_STEPS:-0} > 0 )); then
     run_vap "$src" "$dir/translation" "$TRANSLATION_STEPS" 1 \
-        --probes "${TRANSLATION_PROBES:-${PROBES:-0}}"
+        --full-from "${TRANSLATION_FULL_FROM:-0}" --probes "${TRANSLATION_PROBES:-${PROBES:-0}}"
     src="$dir/translation"
 fi
 point=${POINT:-none}
-args=(--point "$point" --probes "${PROBES:-0}")
+args=(--point "$point" --probes "${PROBES:-0}" --full-from "${FULL_FROM:-0}")
 if [[ "${TR:-0}" == 1 ]]; then args+=(--tr --phase "${PHASE:-0}"); fi
 run_vap "$src" "$dir/target" "${STEPS:-24}" 2 "${args[@]}"
 if [[ "${MEASURE:-0}" == 1 ]]; then
     python -u "$code/measure_fullpf_vap.py" "$dir/target" --output "$dir/order" \
         --threads "$threads" --chains "${CHAINS:-32}" --seed "$((seed+3))" \
         --samples "${ORDER_SAMPLES:-2048}" --origins "${ORIGINS:-2}" \
-        --probes "${ORDER_PROBES:-0}" --basis "${BASIS:-ab}"
+        --correction-span "${ORDER_CORRECTION_SPAN:-${CORRECTION_SPAN:-1}}" --probes "${ORDER_PROBES:-0}" --basis "${BASIS:-ab}"
 fi

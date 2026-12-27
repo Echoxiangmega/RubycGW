@@ -93,10 +93,28 @@ def coherent_logs(logs, sector):
     return _project_logs(logs, sector.coeff, sector.real)
 
 
+def correction_schedule(burn, thin, frames, micro, span):
+    """Cumulative raw hop counts at mandatory projection tests.
+
+    Use a fixed power of the same reversible kernel within an image.
+    Close a partial block at burn-in and at every requested saved frame.
+    Block lengths must not depend on states, moves or acceptance rates.
+    """
+    if not isinstance(span,(int,np.integer)) or span < 1:
+        raise ValueError('Use a positive integer correction span')
+    def blocks(length):
+        full, remainder = divmod(length,span)
+        return [span]*full + ([remainder] if remainder else [])
+    warm = blocks(burn)
+    stride = blocks(thin)
+    boundaries = np.cumsum([0]+warm+stride*frames,dtype=np.int64)*micro
+    return boundaries, len(warm), len(stride)
+
+
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          micro, burn, thin, frames, direct, global_filter):
+          boundaries, burn, thin, frames, direct, global_filter):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
@@ -115,9 +133,9 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
                 y.sort()
         else:
             idx = _pick(a,pick[step])
-            sl = slice(step*micro,(step+1)*micro)
+            sl = slice(boundaries[step],boundaries[step+1])
             result = _chain(s, inverse[idx,x], slots[sl], empties[sl], glob[sl], repl,
-                            logu[sl], micro, 0, 1, 1, False, balance[sl],global_filter)
+                            logu[sl], sl.stop-sl.start, 0, 1, 1, False, balance[sl],global_filter)
             inner += result[2]
             y = np.sort(forward[idx,result[1]])
         if np.array_equal(y,x):
@@ -143,11 +161,14 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
 class ProjectedSampler:
     """All random choices are generated on the caller thread."""
     def __init__(self, trial, sector, seed, chains, micro=None, direct=False,
-                 global_probability=.01, balanced_probability=0., raw_burn=0):
+                 global_probability=.01, balanced_probability=0., raw_burn=0, correction_span=1):
         self.trial, self.sector, self.direct = trial, sector, direct
         self.micro = (trial.nf if micro is None else micro)
         self.chains = chains
         self.raw_burn = raw_burn
+        if direct and correction_span != 1:
+            raise ValueError('Direct MH requires one correction per hop')
+        self.correction_span = correction_span
         if raw_burn<0:
             raise ValueError('Negative raw warmup')
         if chains < 1 or self.micro < 1 or not 0 <= global_probability < 1:
@@ -191,23 +212,28 @@ class ProjectedSampler:
         frames = samples//self.chains
         steps = burn+frames*thin
         micro = 1 if self.direct else self.micro
+        bounds, warm, stride = correction_schedule(burn,thin,frames,micro,self.correction_span)
+        tests = len(bounds)-1
         rng = self.rng
         slots, empty, glob, repl, logu = proposals(rng,self.chains,steps*micro,
             self.trial.g.Ns,self.trial.nf,self.global_probability)
         bal = balance_choices(rng,slots.shape,self.balanced_probability,self.global_probability)
-        pick = rng.random((self.chains,steps))
-        outer = np.log(rng.random((self.chains,steps)))
+        pick = rng.random((self.chains,tests))
+        outer = np.log(rng.random((self.chains,tests)))
         def run(i):
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
-                         logu[i],bal[i],pick[i],outer[i],micro,burn,thin,frames,self.direct,getattr(self.trial,'global_filter',False))
+                         logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,
+                         self.direct,getattr(self.trial,'global_filter',False))
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()
         images = np.stack([v[1] for v in results],axis=1).reshape(samples,-1)
         acc, moved, inner, nodes, cost = np.sum([v[2] for v in results],axis=0).tolist()
-        total = self.chains*steps
-        stats = dict(outer_steps=total, acceptance=acc/total, moved=moved/total,
+        total = self.chains*tests
+        attempts = self.chains*steps*micro
+        stats = dict(raw_hops=attempts,correction_span=self.correction_span,
+                     outer_steps=total, acceptance=acc/total, moved=moved/total,
                      proposed_nodes=nodes, projected_endpoints=cost,
-                     inner_acceptance=None if self.direct else inner/(total*micro))
+                     inner_acceptance=None if self.direct else inner/attempts)
         return occ, images, stats

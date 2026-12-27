@@ -32,6 +32,7 @@ def projected_accumulate(s, samples, origins, bonds, differences, spatial, resol
     index = np.empty(len(s[0]),np.int64)
     reverse = incoming(s)
     work = workspace(s,reverse)
+    pt = np.empty((samples.shape[1],len(s[0])),np.complex128)
     for b, physical in enumerate(samples):
         amp, den, scale, _ = _parts(logs[b],coeff,tr)
         if den == 0:
@@ -48,9 +49,9 @@ def projected_accumulate(s, samples, origins, bonds, differences, spatial, resol
             for slot,i in enumerate(x):
                 index[i] = slot
             r = _row_data(s,x)
-            a = _matrix(s,x,r)
+            a = _matrix(s,x,r,pt)
             inv,safe = _inverse(a)
-            gt,h = _products(s,x,r,inv,True)
+            gt,h = _products(s,x,r,inv,True,None,pt)
             field = jastrow_field(s,x)
             for t in origins[b]:
                 for c in range(nc):

@@ -112,23 +112,28 @@ def probe_weights(a, budget, u):
 
 
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072, probes=0, offsets=None, scratch=None):
+             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
     d log Phi/d Im. Taking the real part before forming i Z would lose
     all derivatives in the imaginary parameter coordinates.
+
+    In paired energy-only mode return two independent quadratures per
+    sample. Shared images within a pair require just one local energy.
     """
     t = trial
     m, ng = len(occ), len(sector.coeff)
+    if paired and (grad or not probes):
+        raise ValueError('Paired evaluation is for energy-only image probes')
     if batch < 1 or m < 1 or logs.shape != (m,ng):
         raise ValueError('Incompatible image logs or block size')
     if probes and (probes < 2 or offsets is None or offsets.shape != (m,2)):
-        raise ValueError('Provide independent energy and derivative offsets per sample')
+        raise ValueError('Provide two independent offsets per sample')
     batch = min(batch,ng)
     prep = t.prepare(theta)
     s = parameters(prep)
-    out = np.empty(m,complex)
+    out = np.empty((m,2) if paired else m,complex)
     n, k = t.norb+t.nb,t.nj
     resident = batch*t.pf_threads*(n+k)+m*k+(m*n if scratch is None else 0)
     if grad and 16*resident > max_mib*2**20:
@@ -149,13 +154,13 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
             wa = wd = a
             if probes:
                 wa = probe_weights(a,probes,offsets[i,0])
-                wd = probe_weights(a,probes,offsets[i,1]) if grad else wa
+                wd = probe_weights(a,probes,offsets[i,1]) if grad or paired else wa
             bad = ~np.isfinite(logs[i].real)
             active = ((wa!=0)|(wd!=0)) if probes else np.ones(ng,bool)
             if probes and np.any(a == 0):
                 active[:] = True
             finite = np.flatnonzero(~bad & active)
-            total = 0j
+            total = second = 0j
             for start in range(0,len(finite),batch):
                 idx = finite[start:start+batch]
                 if grad:
@@ -171,7 +176,12 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                     _reduce(data,wd[idx],z[i],j[i],t.norb,invalid)
                 bad[idx] = invalid
                 total += wa[idx[~invalid]] @ el[~invalid]
-            out[i] = total
+                if paired:
+                    second += wd[idx[~invalid]] @ el[~invalid]
+            if paired:
+                out[i] = total,second
+            else:
+                out[i] = total
             if bad.any():
                 failed.append((i,roots[bad],np.flatnonzero(bad),scale,a,wa,wd))
         return failed
@@ -180,7 +190,13 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
         for i,roots,ops,scale,a,wa,wd in failed:
             for x,h in zip(roots,ops):
                 e,d = _fallback(t,theta,prep,x,logs[i,h],sector.coeff[h],scale,v,grad)
-                out[i] += e if wa[h]==a[h] else e*(wa[h]/a[h])
+                # Even if one image is a node it can have nonzero H psi.
+                # In that case both weights use the complete sum.
+                if paired:
+                    for k,w in enumerate((wa,wd)):
+                        out[i,k] += e if w[h]==a[h] else e*(w[h]/a[h])
+                else:
+                    out[i] += e if wa[h]==a[h] else e*(wa[h]/a[h])
                 if grad:
                     if wd[h]!=a[h]:
                         d *= wd[h]/a[h]

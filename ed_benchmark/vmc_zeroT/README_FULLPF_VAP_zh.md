@@ -41,18 +41,38 @@ python run_fullpf_vap.py gamma_rough --output gamma_full --momentum gamma \
 
 对每个占据组态 x，令 a_g = c_g ψ(g⁻¹x)，Φ = Σ a_g，M = Σ |a_g|²。反向置换后保留粒子槽位次序，Pfaffian 自动带入费米符号。TR 取带相位的和的实部。
 
-按 |a_g|²/M 抽取一个像，在该像用原始可逆 Metropolis 核做固定次数的跳跃（`--micro`，默认 Nf）。映回后以 min(1, [|Φ(y)|²/M(y)]/[|Φ(x)|²/M(x)]) 接受。因为 M(x)Q(x,y) 是各像详细平衡通量之和，该校正保证投影分布。每次完整校正算一个外层步。`--burn`、`--thin` 和验证的相应参数均按外层步计。用 `benchmark_fullpf_vap.py "$RAW" --output compare.csv` 对照每次单跳重算完整投影的实现。
+按 |a_g|²/M 抽取一个像，在该像用原始可逆 Metropolis 核做固定次数的跳跃（`--micro`，默认 Nf）。映回后以 min(1, [|Φ(y)|²/M(y)]/[|Φ(x)|²/M(x)]) 接受。因为 M(x)Q(x,y) 是各像详细平衡通量之和，该校正保证投影分布。默认每轮完整校正一次。`--burn`、`--thin` 和验证的相应参数均按原始轮数计。用 `benchmark_fullpf_vap.py "$RAW" --output compare.csv` 对照每次单跳重算完整投影的实现。
 
-采样时缓存完整复振幅，重复组态只求一次能量和导数，保留原时间序列统计。对每个像累加 c_g Hψ 和 c_g ∂ψ，最后除以 Φ。遇到单像节点，直接算未归一化跃迁振幅和 Pfaffian 余子式。分块累加后只保留一份投影导数矩阵。TR 在求导后取实部。默认 `--control overlap` 限制 SR 波函数距离、参数步长和重加权 ESS。`--control energy` 额外要求相关采样能量下降。两者都不能保证独立验证能量单调下降。
+采样时缓存完整复振幅，默认对重复组态只求一次能量和导数，保留原时间序列统计。对每个像累加 c_g Hψ 和 c_g ∂ψ，最后除以 Φ。遇到单像节点，直接算未归一化跃迁振幅和 Pfaffian 余子式。分块累加后只保留一份投影导数矩阵。TR 在求导后取实部。默认 `--control overlap` 限制 SR 波函数距离、参数步长和重加权 ESS。`--control energy` 额外要求相关采样能量下降。两者都不能保证独立验证能量单调下降。
 
 ## 大尺寸可选加速
 
-`--probes 0` 是默认值，逐像算完整能量和 SR。若投影阶数大，建议先测 `--probes 6` 或 `8` 与完整求和的差异，再决定训练预算。只允许配合 `--control overlap`。每次采样外层接受率、分母 Φ、更新后的重加权 ESS、独立前测和末测始终用完整群。
+`--probes 0` 是默认值，逐像算完整能量和 SR。若投影阶数大，建议先测 `--probes 6` 或 `8` 与完整求和的差异，再决定训练预算。只允许配合 `--control overlap`。每次采样外层接受率、分母 Φ、更新后的重加权 ESS 始终用完整群。独立前测和末测默认使用完整群。
 
 - 取 |a| 最大的像作锚点 h。对局域能量或单个导数 Y，把分子写成 Y_h Σa_g + Σ_{g≠h} a_g (Y_g−Y_h)。为后一项按 |a_g| 成比例的系统抽样分配 b−1 个点，再按期望命中次数校正。遇到节点则全算。
 - 能量和导数使用独立随机偏移，锚点可以共享。每个组态至多访问 2b−1 个不同的能量根，节点回退除外。给定组态，两个分子和梯度乘积的条件均值都与全求和一致。抽样导数的协方差含额外噪声，SR 的度量和更新方向会变，不能声称每一步等同于完整 VAP。应通过独立全投影评估比较末态。
 - 可在外层投影热化前用 `--raw-burn 64` 先跑普通 VMC。训练和验收用独立随机流，预热组态不计入统计。大尺寸检查 `energy_split_rhat` 和链间误差，不能只看外层接受率。线程数对应整条链和组态分块，限制嵌套 BLAS 线程。
 - 控制内存用 `--max-mib` 限制导数存储，减小 `--samples` 或 `--batch`。该上限不含 Python、Numba、采样和线性方程求解的所有开销。
+
+### 如何选校正间隔和抽样精度
+
+每轮在同一个像内尝试 `--micro` 次原始跳跃。`--correction-span s` 把最多 s 轮合为同一个像内的一次提议，随后精确计算全部对称像并做 Metropolis 校正。默认 s=1。对每个固定块长，原始可逆转移核的幂仍对该像的概率可逆。块长只依赖预先设定的步数，不能按接受率或当前组态临时增减。预热结束以及每次保存样本时一定结束当前块。比如 burn=7、thin=5、s=3 时，预热分为 3+3+1，之后每个样本分为 3+2。固定总跳跃次数时，接受检验会变少，相邻样本也可能变得更相关。
+
+- `raw_hops` 统计尝试的原始跳跃数，`outer_steps` 统计校正次数，`projected_endpoints` 统计需重算全群振幅的端点数。只比较相同粒子数、模型、投影、热化与保存间隔下的效率。建议先试 1、2、4，检查链间误差、split R̂ 和能量 ESS/s。配对等慢变量要另查误差和混合。
+- `--probes 8 --full-from 17 --steps 24` 让前 16 步用抽样分子，最后 8 步完整求和。切换从 1 开始计数，按绝对步号执行。`--full-from 0` 禁用切换。接着增加总步数时保持原来的切换步号。要改变学习率、扇区或采样参数，读取前段输出作为新起点。
+- 默认 `--eval-probes 0`。只做快速筛选时可指定 `--eval-probes 4`，每个实际保存样本用两组独立偏移分别估计能量并取平均，每组预算 4 个像。两组内重复访问的像只计算一次。即便链上重复出现同一组态，每次也重新抽偏移。投影分母与采样概率始终全算，单像节点回退到完整分子。
+- 记两组独立结果为 A、B，令 δ=(A−B)/2。固定样本时，平均值的额外方差等于 δ 的条件二阶矩。每格点平均能量中这部分标准误差估计为 `probe_error_per_site`，即 ‖Re δ‖₂/(样本数 × 格点数)。它已计入 `chain_error_per_site`。抽样模式写入 `energy_method=paired_probes`，方差、R̂ 和 ESS 带 `noisy_` 前缀。它们含抽样噪声，不能用于判断波函数是否为本征态，也不要用它们来夸大混合效率。正式能量应另用新种子和 `--eval-probes 0` 验收。
+
+以下命令固定参数，比较相同数量的原始跳跃。每个间隔内完整求和与快速估计使用同一条已保存轨迹，不同间隔之间轨迹会不同。计时排除首次编译。输出同时包含挂钟和进程 CPU 秒，`precision_per_cpu_s` 等于每格点链间误差平方与 CPU 秒之积的倒数。
+
+```bash
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python benchmark_fullpf_vap.py "$VAP" --output span.csv --threads 1 \
+  --chains 16 --samples 512 --burn 64 --thin 4 --spans 1 2 4 --budgets 0 4 \
+  --balanced-probability .4 --global-filter --repeats 3 --seed 823113
+```
+
+`$VAP` 指向含有 `config.json` 和 `final_params.npz` 的基底参数目录。此例使用 Γ 平移投影，其他空间扇区需另传 `--momentum` 和 `--point`。独立复测时从目标末态重新做零步 PAV，显式指定相同的投影参数。
 
 ## 投影后的配对和动量分布
 
@@ -82,7 +102,7 @@ RAW="$RAW" OUT_ROOT=results/vap_GE POINT=E TRANSLATION_STEPS=16 \
   STEPS=24 PROBES=8 SCREEN=1 sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_vap_cpu.sh
 ```
 
-两段可以采用不同精度。例如先设 `TRANSLATION_PROBES=6` 训练 Γ，然后用 `PROBES=0` 对 Γ–E 做全求和。默认两段共用 `PROBES`。用 `SCREEN=1 SCREEN_ENERGY=1` 同时初筛各扇区能量。若已经做过独立前测，`SKIP_BEFORE=1` 可省去两个阶段的前测，末测始终保留。可用 `MICRO` 调整每次校正前的普通链提议次数，默认等于粒子数。
+两段可以采用不同精度。例如先设 `TRANSLATION_PROBES=6` 训练 Γ，然后用 `PROBES=0` 对 Γ–E 做全求和。默认两段共用 `PROBES`。用 `SCREEN=1 SCREEN_ENERGY=1` 同时初筛各扇区能量。若已经做过独立前测，`SKIP_BEFORE=1` 可省去两个阶段的前测，末测始终保留。可用 `MICRO` 调整每轮普通链提议次数，默认等于粒子数。脚本支持 `CORRECTION_SPAN`、`TRANSLATION_FULL_FROM`、`FULL_FROM`、`EVAL_PROBES`，分别控制合并轮数、平移阶段和目标阶段切回全求和的步号、验收抽样预算。序参量测量沿用训练间隔，可用 `ORDER_CORRECTION_SPAN` 或测量命令的 `--correction-span` 单独覆盖。
 
 若只需要对已有 θ 直接做 Γ–E，省略 TRANSLATION_STEPS。使用不同 OUT_ROOT 比较不同参数或扇区。已有 VAP 检查点会按原配置恢复。重复同样的步数会重新独立评估，使用相同种子会重现相同随机序列。可单独运行测量脚本选择新的验收种子。
 
@@ -104,7 +124,7 @@ python ed_benchmark/vmc_zeroT/validate_fullpf_vap_ed.py --nf 4 --warm 16 \
 
 ## 固定双组分的接口
 
-`fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
+`fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。`projected_spin_draw` 支持与单组分相同的 `correction_span` 参数。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
 
 ## 一次评估不同扇区的初始能量
 

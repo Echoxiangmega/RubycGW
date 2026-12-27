@@ -31,6 +31,7 @@ def measurement_config(cfg, digest, options):
                 eval_samples=options['samples'],eval_burn=options['eval_burn'],thin=options['thin'],
                 pair_basis=options['basis'],pair_samples=options['samples'],
                 sc_origins=options['origins'],order_image_probes=options['probes'],
+                correction_span=options.get('correction_span',1),
                 source_run=options['run'],run_dir=options['output'],source_parameter_file='final_params.npz',
                 source_theta_sha256=digest)
 
@@ -40,6 +41,8 @@ def main(argv=None):
     parser.add_argument('run',type=Path)
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--basis',choices=['ab','extended'],default='ab')
+    parser.add_argument('--correction-span',type=int,
+                        help='Override the training correction span for independent measurements')
     for name,value in (('threads',1),('chains',16),('samples',1024),('origins',1),
                        ('eval-burn',128),('thin',4),('seed',848915),('probes',0)):
         parser.add_argument('--'+name,type=int,default=value)
@@ -51,8 +54,16 @@ def main(argv=None):
     cfg = json.loads((a.run/'config.json').read_text())
     sec = measured_sector(t.g,cfg)
     v = cfg['vap']
+    if a.correction_span is None:
+        a.correction_span = v.get('correction_span',1)
+    if a.correction_span < 1:
+        parser.error('Use a positive --correction-span')
     chain = ProjectedSampler(t,sec,a.seed,a.chains,v['micro'],False,
-                             v['global_probability'],v['balanced_probability'],v.get('raw_burn',0))
+                             v['global_probability'],v['balanced_probability'],v.get('raw_burn',0),
+                             a.correction_span)
+    t.global_filter = v.get('global_filter',False)
+    t.global_probability = v['global_probability']
+    t.balanced_probability = v['balanced_probability']
     a.output.mkdir(parents=True,exist_ok=False)
     options = {k:str(x) if isinstance(x,Path) else x for k,x in vars(a).items()}
     write_json(a.output/'config.json',measurement_config(cfg,digest,options))

@@ -78,6 +78,9 @@ def test_raw_image_nodes_have_nonzero_hpsi_and_cofactors():
     assert np.any(~np.isfinite(logs.real))
     el,z,j = evaluate(t,th,s,p.occ[keep],logs,2.4,True)
     np.testing.assert_allclose(el*a[keep],(p.H.operator@a)[keep],atol=1.e-11)
+    pair = evaluate(t,th,s,p.occ[keep],logs,2.4,probes=2,paired=True,
+                    offsets=np.random.default_rng(3456).random((len(el),2)))[0]
+    np.testing.assert_allclose(pair,np.column_stack((el,el)),atol=1.e-11)
     d = np.random.default_rng(31).normal(size=len(th))
     der = (state(th+1.e-6*d)-state(th-1.e-6*d))/2.e-6
     np.testing.assert_allclose(np.hstack([z,1j*z,j])@d*a[keep],der[keep],atol=1.e-9)
@@ -94,14 +97,16 @@ def test_forbidden_combinations():
     assert len(projectors(primitive_geometry(6,6),'gamma','A2').coeff) == 216
 
 
-@pytest.mark.parametrize('direct',[True,False])
-def test_projected_markov_distribution(direct):
+@pytest.mark.parametrize('direct,span',[(True,1),(False,1),(False,2)])
+def test_projected_markov_distribution(direct,span):
     t,th,p = system(2)
     sec = projectors(t.g,'K','c3+')
     a = fock(t,p,sec)(np.exp(t.logpsi(p.occ,th)))
     prob = abs(a)**2/np.vdot(a,a).real
-    sampler = ProjectedSampler(t,sec,313,8,5,direct,global_probability=.15)
+    sampler = ProjectedSampler(t,sec,313,8,5,direct,global_probability=.15,correction_span=span)
     occ,logs,stats = sampler.draw(th,32000,128,2)
+    assert stats['outer_steps'] == (128*8+32000*2)//span
+    assert stats['raw_hops'] == (128*8+32000*2)*(1 if direct else 5)
     assert 0 < stats['moved'] <= stats['acceptance'] <= 1
     pool = ProjectedPool(sec,occ,logs)
     np.testing.assert_array_equal(pool.occ[pool.index],occ)
@@ -204,11 +209,19 @@ def test_probe_conditional_expectation(tr):
                        probes=budget,offsets=offsets)
     for ref,val in zip(exact,sampled):
         np.testing.assert_allclose(prob@val,ref[0],atol=1.e-12)
+    # Both estimates must separately integrate to the complete energy.
+    paired = evaluate(t,th,s,x.repeat(len(u),0),logs.repeat(len(u),0),2.4,
+                      paired=True,probes=budget,offsets=offsets)[0]
+    np.testing.assert_allclose(prob@paired,np.repeat(exact[0],2),atol=1.e-12)
     # Independent streams: changing E offsets must not affect d log Phi.
     offsets[:,0] = .33
     fixed = evaluate(t,th,s,x.repeat(len(u),0),logs.repeat(len(u),0),2.4,True,
                      probes=budget,offsets=offsets)
     np.testing.assert_allclose(fixed[0],fixed[0][0],atol=1.e-12)
+    paired = evaluate(t,th,s,x.repeat(len(u),0),logs.repeat(len(u),0),2.4,
+                      paired=True,probes=budget,offsets=offsets)[0]
+    np.testing.assert_allclose(paired[:,0],fixed[0],atol=1.e-12)
+    np.testing.assert_allclose(paired[:,1],sampled[0],atol=1.e-12)
     for ref,val in zip(sampled[1:],fixed[1:]):
         np.testing.assert_allclose(ref,val,atol=1.e-12)
 
@@ -351,7 +364,8 @@ def test_fixed_spin_spatial_projection(nodes):
         projected_spin_energy(s,x,1,projectors(g,'gamma','none',True),hop,onsite)
     starts = x[rng.choice(len(x),8)]
     occ,final,stats = projected_spin_draw(s,starts,1,sector,rng,2500,64,2,threads=2,
-                                          global_probability=.1,global_filter=True)
+                                          global_probability=.1,global_filter=True,
+                                          correction_span=2 if nodes else 1)
     index = occ[:,0]*l+occ[:,1]-l
     hist = np.bincount(index,minlength=len(x))/len(occ)
     assert .5*np.linalg.norm(hist-abs(a.ravel())**2/np.vdot(a,a).real,1)<.10
@@ -454,3 +468,125 @@ def test_independent_probe_masks_with_recycled_workspace():
         assert not bad.any()
         np.testing.assert_allclose(z,w@np.column_stack((ref[0],ref[2])),atol=1.e-13)
         np.testing.assert_allclose(j,w@ref[1],atol=1.e-13)
+
+@pytest.mark.parametrize('width',[1,3,5,7])
+def test_shared_pfaffian_products(width):
+    """Complex bilinear contractions, including padding and repeated sites."""
+    from fullpf_kernels import _matrix, _green, _row_data, _products
+    rng = np.random.default_rng(790+width)
+    ns = 37
+    x = rng.choice(ns,16,replace=False)
+    sites = rng.integers(ns,size=(ns,width))
+    sites[:,0] = np.arange(ns)
+    z = rng.normal(size=(ns,ns))+1j*rng.normal(size=(ns,ns))
+    f = z-z.T
+    w = .07*(rng.normal(size=sites.shape)+1j*rng.normal(size=sites.shape))
+    if width==1:
+        w.fill(0)
+    else:
+        sites[::3,-1] = sites[::3,0]
+        w[::2,-1] = 0.
+    s = (f,sites,w,len(x)/ns,np.zeros((ns,ns)),np.zeros(ns))
+    r = _row_data(s,x)
+    dense = np.zeros((len(x),ns),complex)
+    np.add.at(dense,(np.arange(len(x))[:,None],sites[x]),r)
+    pt = np.full_like(dense,np.nan)
+    a = _matrix(s,x,r,pt)
+    np.testing.assert_array_equal(a,_matrix(s,x,r))
+    np.testing.assert_allclose(a,dense@f@dense.T,atol=1.e-12)
+    np.testing.assert_allclose(pt,(f@dense.T).T,atol=1.e-12)
+    inv = np.linalg.inv(a)
+    gt,base = _green(s,x,r,inv)
+    g,h = _products(s,x,r,inv,True,None,pt)
+    np.testing.assert_allclose(pt,base,atol=1.e-12)
+    np.testing.assert_allclose(g,gt,atol=1.e-12)
+    np.testing.assert_allclose(h,f+gt.T@base,atol=1.e-12)
+
+
+def test_projection_correction_boundaries():
+    from fullpf_projected_sampler import correction_schedule
+    edges,warm,stride = correction_schedule(7,5,3,4,3)
+    assert (warm,stride)==(3,2)
+    np.testing.assert_array_equal(np.diff(edges),np.array([3,3,1,3,2,3,2,3,2])*4)
+    for burn in (0,1,2,7):
+        for thin in (1,2,5):
+            for span in (1,2,3,10):
+                edges,warm,stride = correction_schedule(burn,thin,4,3,span)
+                assert np.all((np.diff(edges)>0) & (np.diff(edges)<=3*span))
+                np.testing.assert_array_equal(edges[warm::stride],3*(burn+thin*np.arange(5)))
+    with pytest.raises(ValueError,match='positive integer'):
+        correction_schedule(0,1,2,5,0)
+    t,th,_ = system()
+    sec = projectors(t.g,'K')
+    with pytest.raises(ValueError,match='Direct MH'):
+        ProjectedSampler(t,sec,12,4,direct=True,correction_span=2)
+    def draw(span,threads):
+        t.pf_threads = threads
+        chain = ProjectedSampler(t,sec,4421,4,5,balanced_probability=.3,correction_span=span)
+        return chain.draw(th,60,7,5)
+    x,ll,info = draw(3,1)
+    y,ly,info2 = draw(3,2)
+    assert info==info2 and info['outer_steps']==4*(3+15*2)
+    assert info['raw_hops']==4*5*(7+15*5)
+    np.testing.assert_array_equal(x,y)
+    np.testing.assert_array_equal(ll,ly)
+    np.testing.assert_allclose(ll,image_logs(t.prepare(th),sec,x))
+
+
+def test_vap_probe_schedule_restart(tmp_path):
+    import csv,json
+    from run_fullpf_vap import main
+    src = tmp_path/'raw'
+    src.mkdir()
+    model = dict(geometry='ring3',L1=1,L2=1,nf=4,t=1.,t1=-.5,t2=.5,
+                 filling='2/9',V=2.4,ansatz='pfaffian',backflow='bond',
+                 jastrow_shells=4,trial_kind='fullpf_only')
+    (src/'config.json').write_text(json.dumps(model))
+    np.savez(src/'final_params.npz',theta=system()[1])
+    def train(out,steps,*more,span=2,start=3):
+        return main([str(src),'--output',str(out),'--steps',str(steps),'--samples','32',
+                     '--chains','4','--burn','3','--eval-samples','64','--eval-burn','7',
+                     '--thin','3','--point','A1','--probes','3','--full-from',str(start),
+                     '--correction-span',str(span),'--skip-before',*more])
+    out = tmp_path/'partial'
+    train(out,2)
+    resumed = train(out,4,'--resume')
+    full = train(tmp_path/'whole',4)
+    for key in ('final_parameter_sha256','E_per_site','sampler'):
+        assert resumed[key]==full[key]
+    with (out/'trace.csv').open() as fp:
+        rows = list(csv.DictReader(fp))
+    assert [r['probes'] for r in rows]==['3','3','0','0']
+    assert [r['full_sum'] for r in rows]==['False','False','True','True']
+    assert resumed['sampler']['outer_steps']==4*(4+16)
+    assert resumed['energy_method']=='complete'
+    paired = train(tmp_path/'screen',4,'--eval-probes','3')
+    assert paired['final_parameter_sha256']==full['final_parameter_sha256']
+    assert paired['sampler']==full['sampler']
+    assert paired['energy_method']=='paired_probes' and paired['probe_error_per_site']>0
+    assert 'variance_per_site' not in paired and 'noisy_energy_split_rhat' in paired
+    with pytest.raises(ValueError,match='Cannot resume'):
+        train(out,5,'--resume',span=1)
+    with pytest.raises(ValueError,match='Cannot resume'):
+        train(out,5,'--resume',start=4)
+
+
+def test_screening_variance_and_repeated_rows():
+    from run_fullpf_vap import validation_values
+    t,th,p = system()
+    sec = projectors(t.g,'gamma','A2')
+    x = np.repeat(p.occ[[440]],64,axis=0)
+    logs = image_logs(t.prepare(th),sec,x)
+    values,diag = validation_values(t,th,sec,2.4,x,logs,16,4,912)
+    assert diag['unique']==1 and values.real.std()>.01
+    offsets = np.random.default_rng(912).random((len(x),2))
+    pair = np.column_stack([evaluate(t,th,sec,x,logs,2.4,probes=4,offsets=off)[0]
+                            for off in (offsets,offsets[:,::-1])])
+    np.testing.assert_allclose(values,pair.mean(axis=1),atol=1.e-12)
+    diff = (pair[:,0]-pair[:,1])/2
+    np.testing.assert_allclose(diag['probe_error_per_site'],np.linalg.norm(diff.real)/(t.g.Ns*len(x)))
+    np.testing.assert_allclose(diag['probe_variance_per_site'],np.mean(abs(diff)**2)/t.g.Ns)
+    for budget in (0,len(sec.coeff)):
+        exact,info = validation_values(t,th,sec,2.4,x,logs,16,budget,912)
+        assert info['energy_method']=='complete' and info['probe_error_per_site']==0.
+        np.testing.assert_array_equal(exact,np.repeat(exact[0],len(x)))

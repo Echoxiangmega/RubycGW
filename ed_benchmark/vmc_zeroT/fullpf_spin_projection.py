@@ -8,7 +8,7 @@ from dataclasses import replace
 import numpy as np
 from fullpf_sectors import _check_sector, _edges, sector_local_energy, sector_proposals
 from fullpf_kernels import _map, _root_logs
-from fullpf_projected_sampler import _walk, _images, _parts
+from fullpf_projected_sampler import _walk, _images, _parts, correction_schedule
 
 
 def spin_maps(sector,sites):
@@ -36,7 +36,8 @@ def check_hamiltonian(sec,sites,hopping,density):
 
 
 def projected_spin_draw(s, starts, n_up, sector, rng, frames, burn=16, thin=2,
-                        threads=1, global_probability=.01, micro=None, global_filter=False):
+                        threads=1, global_probability=.01, micro=None, global_filter=False,
+                        correction_span=1):
     """Use nonzero projected starts. Never move a slot across spin sectors."""
     s,x,l,u,d = _check_sector(s,starts,n_up)
     sec = spin_maps(sector,l)
@@ -44,22 +45,26 @@ def projected_spin_draw(s, starts, n_up, sector, rng, frames, burn=16, thin=2,
     micro = u+d if micro is None else micro
     if min(threads,frames,thin,micro)<1 or burn<0:
         raise ValueError('Invalid projected chain settings')
+    bounds,warm,stride = correction_schedule(burn,thin,frames,micro,correction_span)
+    tests = len(bounds)-1
     slots,empty,gi,repl,logu = sector_proposals(rng,len(x),steps*micro,l,u,d,global_probability)
-    pick = rng.random((len(x),steps))
-    outer = np.log(rng.random((len(x),steps)))
+    pick = rng.random((len(x),tests))
+    outer = np.log(rng.random((len(x),tests)))
     def run(i):
         log = _images(s,0.,sec.inverse,x[i:i+1])[0]
         return _walk(s,0.,sec.inverse,sec.forward,sec.coeff,False,x[i],log,
                      slots[i],empty[i],gi[i],repl,logu[i],np.empty(0),pick[i],outer[i],
-                     micro,burn,thin,frames,False,global_filter)
+                     bounds,warm,stride,frames,False,global_filter)
     results = _map(run,list(range(len(x))),threads)
     occ = np.stack([v[0] for v in results],axis=1).reshape(-1,u+d)
     if not np.all((occ<l).sum(1)==u):
         raise RuntimeError('Broken spin-sector conservation')
     acc,moved,inner,nodes,cost = np.sum([v[2] for v in results],axis=0).tolist()
-    total = steps*len(x)
+    total = tests*len(x)
+    attempts = steps*len(x)*micro
     return occ,occ[-len(x):].copy(),dict(acceptance=acc/total,moved=moved/total,
-        inner_acceptance=inner/(total*micro),nodes=nodes,projected_endpoints=cost)
+        raw_hops=attempts,correction_span=correction_span,outer_steps=total,
+        inner_acceptance=inner/attempts,nodes=nodes,projected_endpoints=cost)
 
 
 def _node(s,x,hop,scale):

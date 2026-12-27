@@ -65,8 +65,12 @@ def _entry(s, x, r, i, j):
 
 
 @jit
-def _matrix(s, x, r):
-    """R F R.T with one contiguous row of R F as scratch."""
+def _matrix(s, x, r, pt=None):
+    """Form R F R.T and optionally retain P.T = -R F for Green functions.
+
+    The scalar product is bilinear, including for complex backflow. A single
+    scratch row suffices when the only consumer is the signed log Pfaffian.
+    """
     f,sites = s[0],s[1]
     n = len(x)
     a = np.empty((n,n),np.complex128)
@@ -74,22 +78,39 @@ def _matrix(s, x, r):
         for i in range(n):
             for j in range(n):
                 a[i,j] = f[x[i],x[j]]
+            if pt is not None:
+                for j in range(len(f)):
+                    pt[i,j] = -f[x[i],j]
         return a
-    tmp = np.empty(len(f),np.complex128)
-    for i in range(n):
+    buf = np.empty(len(f) if pt is None else 0,np.complex128)
+    for i,u in enumerate(x):
         a[i,i] = 0.
-        tmp[:] = 0.
-        for t in range(r.shape[1]):
-            site = sites[x[i],t]
-            z = r[i,t]
-            if z != 0.:
-                for u in range(len(f)):
-                    tmp[u] += z*f[site,u]
-        for j in range(i):
-            h = 0j
+        tmp = buf if pt is None else pt[i]
+        if r.shape[1] == 5:
+            # Ruby bond backflow: fuse the five contiguous reads in a
+            # single pass. Keep the original summation order and precision.
+            s0,s1,s2,s3,s4 = sites[u,0],sites[u,1],sites[u,2],sites[u,3],sites[u,4]
+            z0,z1,z2,z3,z4 = r[i,0],r[i,1],r[i,2],r[i,3],r[i,4]
+            for j in range(len(f)):
+                tmp[j] = -(z0*f[s0,j]+z1*f[s1,j]+z2*f[s2,j]+z3*f[s3,j]+z4*f[s4,j])
+            for j in range(i):
+                h = 0j
+                for t in range(5):
+                    h += tmp[sites[x[j],t]]*r[j,t]
+                a[i,j],a[j,i] = -h,h
+        else:
+            tmp[:] = 0.
             for t in range(r.shape[1]):
-                h += tmp[sites[x[j],t]]*r[j,t]
-            a[i,j],a[j,i] = h,-h
+                site = sites[u,t]
+                z = -r[i,t]
+                if z != 0.:
+                    for j in range(len(f)):
+                        tmp[j] += z*f[site,j]
+            for j in range(i):
+                h = 0j
+                for t in range(r.shape[1]):
+                    h += tmp[sites[x[j],t]]*r[j,t]
+                a[i,j],a[j,i] = -h,h
     return a
 
 
@@ -652,14 +673,18 @@ def _green(s, x, r, inv):
 
 
 @jit
-def _products(s, x, r, inv, need_pairs, local=None):
+def _products(s, x, r, inv, need_pairs, local=None, right=None):
     """Root contractions for all one- and two-body estimators.
 
     P = F R.T, G = P A^-1, H = F + G P.T. For a change R' = R+E V.T
     it suffices to gather E.T inv E, V.T G E and V.T H V on sparse support.
     """
     f, sites = s[0],s[1]
-    gt, pt = _green(s,x,r,inv)
+    if right is None:
+        gt, pt = _green(s,x,r,inv)
+    else:
+        pt = right
+        gt = -inv@pt
     if sites.shape[1] == 1 and not need_pairs:
         return gt, np.empty((0, 0), np.complex128)
     if local is not None and not need_pairs:
@@ -753,6 +778,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     reverse, work, local = _energy_scratch(s,edge_i,edge_j) if scratch is None else scratch
+    pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
     for b, x in enumerate(roots):
         need_energy = mask is None or mask[b,0]
         need_grad = joint is not None and (mask is None or mask[b,1])
@@ -760,19 +786,18 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
         for i, u in enumerate(x):
             filled[u] = i
         r = _row_data(s, x)
-        a = _matrix(s, x, r)
+        a = _matrix(s, x, r, pt)
         inv, safe = _inverse(a)
         if not need_energy:
             if joint is not None and need_grad and safe:
-                gt, _ = _green(s,x,r,inv)
-                write_root(joint,b,x,filled,r,inv,gt)
+                write_root(joint,b,x,filled,r,inv,pt,True)
             continue
         field = jastrow_field(s,x)
         for i, u in enumerate(x):
             for j in range(i):
                 if x[j] // 3 == u // 3:
                     out[b] += v
-        gt, h = _products(s, x, r, inv, False, local)
+        gt, h = _products(s, x, r, inv, False, local, pt)
         if joint is not None and need_grad and safe:
             write_root(joint,b,x,filled,r,inv,gt)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):

@@ -9,8 +9,12 @@ from numba import njit
 
 
 @njit(cache=True, nogil=True, fastmath=False)
-def write_root(buffers, b, x, filled, r, inv, gt):
-    """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic."""
+def write_root(buffers, b, x, filled, r, inv, product, from_right=False):
+    """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic.
+
+    Supply gt for a joint evaluation. If from_right, supply only (F R.T).T
+    and calculate the sparse subset of gt needed for the eta derivatives.
+    """
     z, features, eta, valid, targets, mask, bmat, jmat, jrows, jc, nu, factors, coeff = buffers
     if factors.shape[1]:
         pos = 0
@@ -32,7 +36,14 @@ def write_root(buffers, b, x, filled, r, inv, gt):
             if not mask[site,t]:
                 continue
             u = targets[site,t]
-            h = gt[i,u]*((1. if filled[u] >= 0 else 0.)-nu)
+            if from_right:
+                # The derivative basis can be wider than the active R.
+                value = 0j
+                for k in range(len(x)):
+                    value -= inv[i,k]*product[k,u]
+            else:
+                value = product[i,u]
+            h = value*((1. if filled[u] >= 0 else 0.)-nu)
             for k in range(len(bmat)):
                 eta[b,k] += bmat[k,site,u]*h
         if r.shape[1] == 1:

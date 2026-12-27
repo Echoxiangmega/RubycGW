@@ -42,7 +42,31 @@ def read_start(run, threads, initial=False):
 def sampler(t, sec, a, stream):
     seed = np.random.SeedSequence([a.seed,stream])
     return ProjectedSampler(t,sec,seed,a.chains,a.micro,False,a.global_probability,
-                            a.balanced_probability,a.raw_burn)
+                            a.balanced_probability,a.raw_burn,a.correction_span)
+
+
+def validation_values(t,theta,sec,v,occ,logs,batch,probes,seed):
+    """Full orbit sums by default, paired stochastic numerators on request.
+
+    Conditional on the entire Markov history, the two energy estimates
+    have independent noise, including across repeats of the same state.
+    The mean square half-difference estimates the extra variance of their
+    average. It is already included in the chain error.
+    """
+    pool = ProjectedPool(sec,occ,logs)
+    stats = dict(unique=len(pool.occ),eval_probes=probes)
+    if not probes or probes>=len(sec.coeff):
+        local,_,_ = evaluate(t,theta,sec,pool.occ,pool.logs,v,batch=batch)
+        stats.update(energy_method='complete',probe_error_per_site=0.)
+        return local[pool.index],stats
+    offsets = np.random.default_rng(seed).random((len(occ),2))
+    pair,_,_ = evaluate(t,theta,sec,occ,logs,v,batch=batch,
+                        probes=probes,offsets=offsets,paired=True)
+    delta = (pair[:,0]-pair[:,1])*.5
+    stats.update(energy_method='paired_probes',probe_replicas=2,
+                 probe_error_per_site=np.linalg.norm(delta.real)/(len(occ)*t.g.Ns),
+                 probe_variance_per_site=np.mean(abs(delta)**2)/t.g.Ns)
+    return pair.mean(axis=1),stats
 
 
 def energy_report(t,theta,sec,v,a,stream):
@@ -50,15 +74,23 @@ def energy_report(t,theta,sec,v,a,stream):
     chain = sampler(t,sec,a,stream)
     occ,logs,stats = chain.draw(theta,a.eval_samples,a.eval_burn,a.eval_thin)
     split = perf_counter()
-    pool = ProjectedPool(sec,occ,logs)
-    local,_,_ = evaluate(t,theta,sec,pool.occ,pool.logs,v,batch=a.batch)
-    values = local[pool.index]
+    values,method = validation_values(t,theta,sec,v,occ,logs,a.batch,a.eval_probes,
+                                      np.random.SeedSequence([a.seed,stream,1]))
     mean = values.mean()
     result = energy_diagnostics(values,a.chains)
-    result.update(E=mean.real,E_imag=mean.imag,E_per_site=mean.real/t.g.Ns,
-                  variance_per_site=np.mean(abs(values-mean.real)**2)/t.g.Ns,
+    variance = np.mean(abs(values-mean.real)**2)/t.g.Ns
+    if method['energy_method']=='complete':
+        result['variance_per_site'] = variance
+    else:
+        # Do not report probe noise as a property of the wavefunction.
+        # ESS and R-hat here are for the noisy energy estimator only.
+        result['noisy_variance_per_site'] = variance
+        for name in ('energy_ess_estimate','energy_split_rhat'):
+            if name in result:
+                result['noisy_'+name] = result.pop(name)
+    result.update(E=mean.real,E_imag=mean.imag,E_per_site=mean.real/t.g.Ns,**method,
                   block_error_per_site=block_error(values,a.chains)/t.g.Ns,
-                  samples=len(values),unique=len(pool.occ),sampler=stats,
+                  samples=len(values),sampler=stats,
                   sampling_seconds=split-start,evaluation_seconds=perf_counter()-split,
                   seed_stream=stream)
     if 'energy_chain_error' in result:
@@ -66,15 +98,18 @@ def energy_report(t,theta,sec,v,a,stream):
     return result
 
 
-def step(t,theta,chain,v,a,burn):
+def step(t,theta,chain,v,a,burn,iteration):
     start = perf_counter()
     occ,logs,stats = chain.draw(theta,a.samples,burn,a.thin)
     drawn = perf_counter()
     sector = chain.sector
     pool = ProjectedPool(sector,occ,logs)
-    offsets = chain.rng.random((len(pool.occ),2)) if a.probes else None
+    # Absolute (one-based) index makes the schedule independent of --steps
+    # when resuming. No extra random numbers are consumed during exact SR.
+    probes = 0 if a.full_from and iteration >= a.full_from else a.probes
+    offsets = chain.rng.random((len(pool.occ),2)) if probes else None
     el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib,
-                      a.probes,offsets,a.sr_scratch_dir)
+                      probes,offsets,a.sr_scratch_dir)
     evaluated = perf_counter()
     design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib,a.sr_scratch_dir)
     del z,j
@@ -114,6 +149,7 @@ def step(t,theta,chain,v,a,burn):
     row = dict(E_per_site=energy/t.g.Ns,
                reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
                **stats,unique=len(pool.occ),samples=a.samples,accepted=accepted,
+               probes=probes,full_sum=not probes or probes>=len(sector.coeff),
                step_norm=np.linalg.norm(delta) if accepted else 0.,
                gradient_norm=np.linalg.norm(g),ess_fraction=ess,backtracks=attempt,
                sampling_seconds=drawn-start,energy_gradient_seconds=evaluated-drawn,
@@ -178,6 +214,13 @@ def run(a):
     options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
     signature = {k:x for k,x in options.items() if k not in
                  ('resume','output','steps','max_mib','sr_scratch_dir','run','skip_before')}
+    # Preserve the resume key of runs made before these optional controls.
+    if signature['correction_span'] == 1:
+        signature.pop('correction_span')
+    if signature['eval_probes'] == 0:
+        signature.pop('eval_probes')
+    if signature['full_from'] == 0:
+        signature.pop('full_from')
     model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells')}
     model.update(Ns=t.g.Ns,Nf=t.nf)
     key = hashlib.sha256(json.dumps([model,initial_hash,signature],
@@ -222,7 +265,7 @@ def run(a):
         runner.write_json(out/'before.json',first)
         print('PAV E/N',first['E_per_site'],flush=True)
     for i in range(len(history),a.steps):
-        theta,row = step(t,theta,chain,v,a,a.burn if i else a.eval_burn)
+        theta,row = step(t,theta,chain,v,a,a.burn if i else a.eval_burn,i+1)
         history.append(dict(step=i+1,**row))
         save(out,theta,chain,history,key)
         print(f"{i+1}/{a.steps} E/N={row['E_per_site']:.9f} moved={row['moved']:.3f} "
@@ -242,8 +285,8 @@ def run(a):
                                                               first['chain_error_per_site'])
     save_npz(out/'final_params.npz',theta=theta)
     runner.write_json(out/'summary.json',summary)
-    print('E/N',result['E_per_site'],'chain error',result.get('chain_error_per_site'),
-          'split Rhat',result.get('energy_split_rhat'),flush=True)
+    print(result['energy_method'],'E/N',result['E_per_site'],'chain error',result.get('chain_error_per_site'),
+          'split Rhat',result.get('energy_split_rhat',result.get('noisy_energy_split_rhat')),flush=True)
     return summary
 
 
@@ -260,6 +303,12 @@ def main(argv=None):
     p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
     p.add_argument('--resume',action='store_true',help='Resume VAP to --steps total updates attempted')
     p.add_argument('--skip-before',action='store_true',help='Skip independent initial PAV evaluation')
+    p.add_argument('--eval-probes',type=int,default=0,
+                   help='Screening only. Two independent quadratures of this many images each. 0 is exact')
+    p.add_argument('--correction-span',type=int,default=1,
+                   help='Max raw sweeps in one image per projected MH test, capped at frame boundaries')
+    p.add_argument('--full-from',type=int,default=0,
+                   help='Use complete image sums for training starting at this 1-based step (0 disables)')
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
@@ -275,6 +324,10 @@ def main(argv=None):
         p.error('Use an existing --sr-scratch-dir')
     if not 0 < a.global_probability < 1:
         p.error('Use 0 < --global-probability < 1')
+    if a.eval_probes<0 or a.eval_probes==1:
+        p.error('Use 0 for full energy evaluation or --eval-probes >=2 for paired screening')
+    if a.correction_span<1 or a.full_from<0 or (a.full_from and not a.probes):
+        p.error('Need positive --correction-span and nonnegative --full-from with --probes')
     if a.probes and (a.probes<2 or a.control!='overlap'):
         p.error('Use >=2 image probes with overlap control, or 0 for the full sum')
     if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or min(a.burn,a.eval_burn)<0
