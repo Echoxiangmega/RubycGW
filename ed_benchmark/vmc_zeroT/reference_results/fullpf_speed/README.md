@@ -34,6 +34,7 @@ python run_fullpf_vap.py "$d/electron_gamma" --output check_gamma --momentum gam
 | [hole_control](hole_control) | 216，66 | 从 hole_raw 再做 20 步普通 SR |
 | [hole_long](hole_long) | 216，66 | 同一普通轨迹延长至追加 128 步 |
 | [hole_gamma](hole_gamma) | 216，66 | 从 hole_raw 追加 20 步 Γ VAP |
+| [hole_refined](hole_refined) | 216，66 | 在 hole_gamma 上再做 20 步完整 Γ SR |
 | [pair_raw](pair_raw) | 216，66 | 11/36，`pair_e_k` 起步的 48 步普通 SR |
 | [pair_long](pair_long) | 216，66 | 从 pair_raw 追加 128 步普通 SR |
 | [pair_gamma](pair_gamma) | 216，66 | 从 pair_raw 追加 20 步 Γ VAP |
@@ -62,7 +63,7 @@ python run_fullpf_vap.py "$d/electron_gamma" --output check_gamma --momentum gam
 
 [逐项计时](training.csv)为训练各步合计，包含首步，不计独立能量验收、写盘及中断。时间来自共享 CPU，100 和 128 步对照的实际耗时位于 Γ 20 步的两侧。三条普通数据取自同一条优化轨迹。表中误差为 2048 个样本的链间标准误，不包含初态、优化随机流、未充分热化等系统误差。直接比较同一步数会高估投影的单位时间收益。
 
-[普通态独立验收](raw216.csv)中，48 步末态的第一次短测为 −0.229778 ± 0.000838，明显低于多种子结果。原样重放短测时，普通局域能量与恒等投影逐样本最大绝对差为 2.85 × 10⁻¹⁴ 以内。重用相同链和随机数状态[追加八批样本](continuation216.csv)，累计 18,432 样本得到 −0.226371 ± 0.000455。可在 `check_raw.py` 命令上加 `--extend continuation.csv` 重放。
+[普通态独立验收](raw216.csv)中，48 步末态的第一次短测为 −0.229778 ± 0.000838，明显低于多种子结果。原样重放短测时，普通局域能量与恒等投影逐样本最大绝对差为 2.84 × 10⁻¹⁴。重用相同链和随机数状态[追加八批样本](continuation216.csv)，累计 18,432 样本得到 −0.226371 ± 0.000455。可在 `check_raw.py` 命令上加 `--extend continuation.csv` 重放。
 
 另用 6 组新种子，各 32 条链、8192 样本。关闭局域预筛为 −0.225671 ± 0.000362，开启为 −0.225444 ± 0.000262。开减关的配对差为 +0.000227 ± 0.000493。这里的误差按六个种子间的标准误计算。没有观测到显著的预筛偏移，单次短测的误差也未覆盖不同随机流的全部波动。
 
@@ -77,7 +78,40 @@ python run_fullpf_vap.py "$d/electron_gamma" --output check_gamma --momentum gam
 
 两路采用不同训练和验收流，Γ 减普通为 **−0.012673 ± 0.001593**。两个起点上 Γ VAP 都比各自的普通长程对照能量低，但换起点引起的末态能量差更大。`lc_opposite` 初值的 Γ 末态更低，不能凭初值标签判定最终相。这里只测试了两个初值，不能宣称已找到全局最优变分态。
 
+### 在 Γ 末态上完整精修
 
+另从 `hole_gamma` 起步，用完整能量和导数再做 20 步 Γ SR。第二段改用步长 0.015，新随机流，保留每步 256 样本。末态单独起链用 4096 样本验收。下方原 20 步对照及其配对表保持不变，另列精修末态的独立测量。
+
+```bash
+python run_fullpf_vap.py "$d/hole_gamma" --output refine_gamma --momentum gamma \
+  --threads 1 --chains 16 --steps 20 --samples 256 --eval-samples 4096 \
+  --raw-burn 64 --eval-burn 192 --eval-thin 4 --thin 3 --burn 6 --lr .015 --shift .05 \
+  --seed 192338 --probes 0 --correction-span 2 --balanced-probability .4 \
+  --global-filter --local-filter --skip-before
+```
+
+20 次更新均接受，训练实耗 310 秒，其中采样 81 秒，能量与导数 213 秒，SR 求解 3 秒，步长控制 14 秒。E/N 为 **−0.295804 ± 0.000705**，split R-hat 1.008，能量 ESS 约 1472，方差每格点 0.166。相对精修前 4096 样本的新链验收，变化为 −0.036173 ± 0.001115。两个阶段的步长、训练预算和参数都不同，不能把全部收益归因于切换完整求和。最后阶段仍在降能量，未证实收敛。
+
+同一末态关闭局域预筛、更换种子，用 32 条链、2048 个样本[直接复测](recheck_refined.json)得到 −0.297252 ± 0.001006，split R-hat 为 1.024，比首次验收高，建议进一步延长链。另用 [8192 样本普通链重投影](after_refined.csv)估得 −0.297519 ± 0.000514，Γ 权重 0.5833 ± 0.0037。两次直接法相差约 1.18 个合并标准误，未对三次结果择低或合并。
+
+精修后另做[配对与壳层测量](order_refined)。用第一阶段保留的旧模式 Q = (1/3, 5/6)，扣 Wick 后远距关联为 −0.00328 ± 0.00217。另在精修态的新发现链上选出 Q = (1/6, 2/3)，其初筛留出远距顶角为 +0.00509 ± 0.00272。冻结该模式后换用完整求和的 16 条新链，远距顶角变为 +0.00102 ± 0.00183。初筛中的正相关没有在独立复测中得到确认。两者的复系数和独立结果分别见 [previous_mode.json](order_refined/previous_mode.json) 和 [refined_mode.json](order_refined/refined_mode.json)。[完整测量](order_refined/complete.json)的动量占据数之和为 66，裸边界壳期望粒子数 24.92 ± 0.38，满壳与空壳占据差 0.861 ± 0.038。
+
+复测时先用 `recheck_saved.sh new_pair order` 得到原模式，再执行下面的命令。两个固定模式共用同一批新链，不能当作两次独立重复。
+
+```bash
+python run_fullpf_vap.py "$d/hole_refined" --output refine_check --momentum gamma \
+  --steps 0 --threads 2 --chains 32 --eval-samples 2048 --raw-burn 64 --eval-burn 192 \
+  --eval-thin 4 --correction-span 2 --balanced-probability .4 --global-filter --seed 194513
+python screen_fullpf_sectors.py "$d/hole_refined" --output after_refined.csv \
+  --chains 32 --samples 8192 --threads 2 --seed 839019 --burn 192 --thin 4 --energy
+common=(--chains 16 --origins 1 --basis ab --samples 1024 --thin 4 --eval-burn 192 --correction-span 2)
+python measure_fullpf_vap.py "$d/hole_refined" --output refine_discovery \
+  --threads 1 --probes 6 --seed 924778 "${common[@]}"
+python measure_fullpf_vap.py "$d/hole_refined" --output refine_complete \
+  --threads 2 --probes 0 --seed 970888 "${common[@]}"
+python project_fullpf_mode.py new_pair/order216 refine_complete --independent --output previous_mode.json
+python project_fullpf_mode.py refine_discovery refine_complete --independent --output refined_mode.json
+```
 
 ## 288 格点电子掺杂
 
@@ -99,7 +133,7 @@ python run_fullpf_vap.py "$d/electron_gamma" --output check_gamma --momentum gam
 
 ## 费米壳层和配对
 
-[216 格点](order216)采用 `hole_gamma`， [288 格点](order288)采用 `electron_gamma`。每个状态独立跑两次，每次 1024 样本、16 链，原始预热 64，投影热化 192，间隔 4，每样本随机取一个原胞为原点，覆盖全部相对位移。采用 `ab` 的 27 种有向键。保持费米反对称性，不施加赝自旋 SU(2)。
+[216 格点](order216)采用 `hole_gamma`，[288 格点](order288)采用 `electron_gamma`。每个状态独立跑两次，每次 1024 样本、16 链，原始预热 64，投影热化 192，间隔 4，每样本随机取一个原胞为原点，覆盖全部相对位移。采用 `ab` 的 27 种有向键。保持费米反对称性，不施加赝自旋 SU(2)。
 
 1. `discovery.json` 每次用 6 点抽样估计观测量分子，采样权重及分母完整求和。用前 8 条链选择质心动量和模式，后 8 条链做留出检验。
 2. `fixed.json` 保存上一步选定的动量、全部复系数，及新种子生成的 16 条链在这个固定模式下的完整投影结果。对应 `project_fullpf_mode.py --independent`。下表使用这份文件。远距取最短周期距离至少为最大距离的 75%，排除重叠支撑后，两例各剩 17 个位移。
@@ -215,7 +249,7 @@ python benchmark_fullpf_orbitals.py --fixed-sz --energy-u 8 --threads 1 \
 
 ## 回归测试
 
-在仓库根目录执行以下命令。本轮 343 个相关测试全部通过，环境中有一条来自 AnyIO 的 pytest 弃用警告。测试覆盖带费米符号的小系统 Fock 空间投影、节点与能量导数、跨版本断点、抽样校正、费米壳层、固定自旋粒子数的空间投影等。另用上一轮 72 格点未投影检查点在新版恢复到原有第 32 步，4096 样本验收的能量、虚部、方差、链间误差和参数哈希与旧结果一致。
+在仓库根目录执行以下命令。本轮 343 个相关测试全部通过，环境中有一条来自 AnyIO 的 pytest 弃用警告。测试覆盖带费米符号的小系统 Fock 空间投影、节点与能量导数、跨版本断点、抽样校正、费米壳层、固定自旋粒子数的空间投影等。用 Bash 本地运行了两阶段 Slurm 脚本，确认重复相同步数时可复用两份验收，增加目标步数时仅对目标阶段追加优化。未向超算提交作业。另用上一轮 72 格点未投影检查点在新版恢复到原有第 32 步，4096 样本验收的能量、虚部、方差、链间误差和参数哈希与旧结果一致。
 
 ```bash
 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m pytest -q \
