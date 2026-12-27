@@ -1,0 +1,70 @@
+{
+  "model": "216 sites, K start, 192 steps, 13/36, t=1, t1=-0.5, t2=+0.5, V=4. Same frozen state and seed 941001 throughout.",
+  "protocol": "32 chains, 8192 samples, burn 128, thin 2, 3 sampling workers, BLAS 1. Energy only vs AB, 4 origins, all Q and all off-diagonal Q blocks. Time includes sampling, energy, and requested observables, before final summary serialization. Shared host.",
+  "exact_match": [
+    "E",
+    "E_per_site",
+    "E_error",
+    "variance",
+    "energy_chain_error",
+    "energy_split_rhat",
+    "energy_ess_estimate",
+    "final_sampler",
+    "source_theta_sha256",
+    "evaluation_rng_seed"
+  ],
+  "runs": [
+    {
+      "name": "only1",
+      "E_per_site": -0.27929431685591793,
+      "E_per_site_chain_error": 0.00025480070051262486,
+      "variance_per_site": 0.09166256427239532,
+      "final_evaluation_seconds": 26.734367386001395,
+      "final_sampling_seconds": 22.156203425001877,
+      "sc_samples": 0,
+      "final_acceptance": 0.15042630709134616,
+      "energy_ess_estimate": 5615.690831137648,
+      "source_theta_sha256": "d007658794a7fcc0bda309f8ccf637526304734cc193547c8eee7056998ddadb",
+      "sc_status": "not_measured"
+    },
+    {
+      "name": "all1",
+      "E_per_site": -0.27929431685591793,
+      "E_per_site_chain_error": 0.00025480070051262486,
+      "variance_per_site": 0.09166256427239532,
+      "final_evaluation_seconds": 112.10951750300228,
+      "final_sampling_seconds": 19.020006049002404,
+      "sc_samples": 8192,
+      "final_acceptance": 0.15042630709134616,
+      "energy_ess_estimate": 5615.690831137648,
+      "source_theta_sha256": "d007658794a7fcc0bda309f8ccf637526304734cc193547c8eee7056998ddadb",
+      "sc_status": "finite_size_only"
+    },
+    {
+      "name": "all2",
+      "E_per_site": -0.27929431685591793,
+      "E_per_site_chain_error": 0.00025480070051262486,
+      "variance_per_site": 0.09166256427239532,
+      "final_evaluation_seconds": 92.97727089199907,
+      "final_sampling_seconds": 19.801466685999912,
+      "sc_samples": 8192,
+      "final_acceptance": 0.15042630709134616,
+      "energy_ess_estimate": 5615.690831137648,
+      "source_theta_sha256": "d007658794a7fcc0bda309f8ccf637526304734cc193547c8eee7056998ddadb",
+      "sc_status": "finite_size_only"
+    },
+    {
+      "name": "only2",
+      "E_per_site": -0.27929431685591793,
+      "E_per_site_chain_error": 0.00025480070051262486,
+      "variance_per_site": 0.09166256427239532,
+      "final_evaluation_seconds": 22.288997350999125,
+      "final_sampling_seconds": 18.75552716799939,
+      "sc_samples": 0,
+      "final_acceptance": 0.15042630709134616,
+      "energy_ess_estimate": 5615.690831137648,
+      "source_theta_sha256": "d007658794a7fcc0bda309f8ccf637526304734cc193547c8eee7056998ddadb",
+      "sc_status": "not_measured"
+    }
+  ]
+}
