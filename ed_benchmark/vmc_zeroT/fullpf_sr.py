@@ -4,7 +4,6 @@ For real parameter ordering [Re F, Im F, v, Re eta, Im eta] the centered
 complex design is [Z_F, i Z_F, J, Z_eta, i Z_eta]. Store Z only once.
 J is real for logarithmic derivatives on a nonzero Monte Carlo pool.
 """
-from functools import cached_property
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
 from scipy.linalg.blas import zherk
@@ -44,7 +43,9 @@ class PfDesign:
         u = self.z.T @ (a-1j*b)
         return self._pack(u.real, -u.imag, self.j.T@a)
 
-    @cached_property
+    # A cached LinearOperator would hold a bound method of self, retaining the
+    # entire Jacobian until Python's cyclic collector runs in a later SR step.
+    @property
     def T(self):
         return LinearOperator(self.shape[::-1], matvec=self.transpose_product, dtype=float)
 
@@ -141,14 +142,37 @@ class PfDesign:
         return apply
 
 
-def compact_gradient(trial, theta, ev, chunk, max_jacobian_mib, progress=None):
+def _design_array(m, n, scratch):
+    if scratch is None:
+        return np.empty((m,n),complex)
+    # Anonymous file on the chosen scratch filesystem. The mapping owns its
+    # lifetime after close. Unlink on creation also handles preempted jobs.
+    import errno
+    import os
+    import shutil
+    import tempfile
+    size = m*n*np.dtype(complex).itemsize
+    if shutil.disk_usage(scratch).free < size:
+        raise OSError(errno.ENOSPC, f'Need {size} bytes for mapped SR matrix', scratch)
+    with tempfile.TemporaryFile(dir=scratch,prefix='pf_sr_') as tmp:
+        if hasattr(os,'posix_fallocate'):
+            try:
+                os.posix_fallocate(tmp.fileno(),0,size)
+            except OSError as error:
+                if error.errno not in (errno.ENOSYS,errno.EOPNOTSUPP):
+                    raise
+        tmp.truncate(size)
+        return np.memmap(tmp,dtype=complex,mode='r+',shape=(m,n))
+
+
+def compact_gradient(trial, theta, ev, chunk, max_jacobian_mib, progress=None, scratch=None):
     if trial.ansatz != 'pfaffian' or ev.psi is not None:
         raise ValueError('Compact SR requires unrestricted Pfaffian MC')
     m, n, b, j = len(ev.occ), trial.norb, trial.nb, trial.nj
     size = m * (16*(n+b)+8*j)
     if size > max_jacobian_mib*2**20:
         raise MemoryError(f'Compact Jacobian needs {size/2**20:.1f} MiB')
-    z, real = np.empty((m, n+b), complex), np.empty((m, j))
+    z, real = _design_array(m,n+b,scratch), np.empty((m, j))
     peak = 0
     for a in range(0, m, chunk):
         sl = slice(a, min(a+chunk, m))
@@ -167,4 +191,5 @@ def compact_gradient(trial, theta, ev, chunk, max_jacobian_mib, progress=None):
     force = 2*np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
     grad = design.transpose_product(np.concatenate((force.real, force.imag)))
     return grad, design, dict(jacobian_bytes=size, derivative_block_bytes=peak,
+                              jacobian_storage='ram' if scratch is None else 'mapped',
                               gradient_bytes=grad.nbytes)

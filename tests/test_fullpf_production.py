@@ -522,3 +522,68 @@ def test_inhomogeneous_wick_projection_cross_chain_and_jackknife(basis):
     direct = values[0,0].real
     out,_,_ = vertex(np.repeat(greens[:1],n,axis=0),bonds,dr,v,phi,np.tile(direct,(n,1)),far)
     np.testing.assert_allclose([out['sc_vertex_far_cv'],out['sc_vertex_m2_cv']],0.,atol=1.e-12)
+
+
+def test_transpose_does_not_retain_full_jacobian_between_steps():
+    import gc
+    import weakref
+    from fullpf_sr import PfDesign
+    # Force reference counting to release a completed solve without relying
+    # on a future GC cycle. Two 288-site refresh pools could exceed 10 GiB.
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        op = PfDesign(np.ones((32,110),complex),np.ones((32,7)),106)
+        ref = weakref.ref(op.z)
+        vec = op.T@np.ones(64)
+        assert np.isfinite(vec).all()
+        del op
+        assert ref() is None
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
+def test_local_scratch_design_matches_ram_and_leaves_no_files(tmp_path):
+    t,theta = trial_data()
+    x = Metropolis(t,theta,55,8).draw(theta,48,1,1)[0]
+    ev = mc_evaluation(t,theta,x,4.,8,chains=8)
+    f = 2*np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
+    force = np.r_[f.real,f.imag]
+    saved = []
+    for scratch in [None,tmp_path]:
+        grad,jac,alloc = compact_gradient(t,theta,ev,8,512,scratch=scratch)
+        assert isinstance(jac.z,np.memmap) == (scratch is not None)
+        assert alloc['jacobian_storage']==('ram' if scratch is None else 'mapped')
+        d1,_ = sr_direction(jac,grad,.075,solver='woodbury',sample_force=force)
+        d2,_ = diagonal_scaled_direction(jac,grad,.075,solver='cg',
+                    sample_force=force,preconditioner='sample-lowrank',precondition_rank=5)
+        saved.append((grad,d1,d2))
+        del jac
+    for a,b in zip(*saved):
+        np.testing.assert_allclose(a,b,rtol=1.e-9,atol=1.e-10)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize('background',['normal','lc_same','lc_opposite','ps_co_even','ps_co_odd'])
+def test_coexistence_seed_keeps_same_reference_and_changes_pair_mode(background):
+    g = make_ring3_supercell(2,2,t1=-.5,t2=.5)
+    t = FullSpaceTrial(g,22,random_kind='stratified',kernel_backend='numpy')
+    t.pair_background = background
+    determinant = t.initialize(background,jitter=0.,rng_seed=495)
+    ref = t.seed_diagnostics
+    names = ('gamma','k','kprime','m1','m2','m3')
+    for name,target in zip(names,((0.,0.),K,KP,*M)):
+        theta = t.initialize('pair_e_'+name,jitter=0.,rng_seed=495)
+        d = t.seed_diagnostics
+        assert d['matched_shell'] and d['pair_background']==background
+        assert d['virtual_pair_norm']>1.e-6
+        np.testing.assert_allclose(d['determinant_kinetic'],ref['determinant_kinetic'])
+        np.testing.assert_allclose(d['bare_band_weights'],ref['bare_band_weights'],atol=1.e-12)
+        np.testing.assert_allclose(d['realized_q'],target)
+        added = t.unpack(theta-determinant)[0]
+        for i,p in enumerate(g.translations()):
+            np.testing.assert_allclose(added[np.ix_(p,p)],np.exp(2j*np.pi*target[i])*added,atol=1.e-11)
+    small,_ = trial_data()
+    with pytest.raises(ValueError,match='absent'):
+        stratified(small,'pair_e_k',.09,0.,4)

@@ -30,6 +30,7 @@ def production_parser():
                    help='Also measure historical far s/d/f projections')
     p.add_argument('--compact-sr', action=argparse.BooleanOptionalAction, default=True,
                    help='Store each holomorphic derivative once in MC SR')
+    p.add_argument('--sr-scratch-dir', help='Optional local scratch directory for a mapped compact SR matrix')
     p.add_argument('--pf-engine', choices=['legacy', 'fused'], default='fused',
                    help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
     p.add_argument('--global-probability', type=float, default=.05,
@@ -42,6 +43,9 @@ def production_parser():
     p.add_argument('--shell-sector',choices=['auto','any','gamma','k','kprime'],default='auto',
                    help='Total momentum of the common bare determinant before adding order sources')
     p.add_argument('--shell-index', type=int, default=0, help='Shared open-shell tie breaking, stratified mode')
+    p.add_argument('--pair-background',default='normal',
+                   choices=['normal','lc_opposite','lc_same','ps_co_even','ps_co_odd'],
+                   help='Matched reference for the structured pair sources')
     p.add_argument('--pair-window', type=float, default=.15, help='Smooth two-leg filter width in energy units, 0 disables')
     p.add_argument('--random-amplitude',type=float,default=.5)
     p.add_argument('--seed-index',type=int,help='Zero-based index in --list-seeds')

@@ -246,6 +246,24 @@ def _determinant(u):
     return u[:, ::2]@u[:, 1::2].T-u[:, 1::2]@u[:, ::2].T
 
 
+def _matched_basis(g, trial, psi, ref_counts, label, strength):
+    """Rotate occupied Bloch subspaces while preserving each n(k)."""
+    if label.startswith('lc'):
+        h = one_body_seed_hamiltonian(g, label, strength, trial.star)
+    else:
+        pattern = np.array([1., -.5, -.5])
+        sign = 1 if label.endswith('even') else -1
+        h = one_body_seed_hamiltonian(g, 'normal', 0., trial.star)
+        h.flat[::g.Ns+1] += strength*np.tile(np.r_[pattern, sign*pattern], len(ref_counts))
+    blocks = []
+    for k, count in enumerate(ref_counts):
+        if count:
+            basis = psi[:, 6*k:6*k+6]
+            _, vecs = np.linalg.eigh(basis.conj().T@(h@basis))
+            blocks.append(basis@vecs[:, :count])
+    return np.column_stack(blocks)
+
+
 def stratified(trial, seed, amplitude, jitter, rng_seed, shell_index=0, window=.15):
     """Return full packed F and a diagnostic for the pre-jitter determinant."""
     from periodic72_ansatz import RANDOM_PATTERN
@@ -271,7 +289,7 @@ def stratified(trial, seed, amplitude, jitter, rng_seed, shell_index=0, window=.
         cycle = index // len(PLAN)
         if index % len(PLAN) == 15:
             requested = M[cycle % 3]
-        if cycle and label in ('CO','CDW','LC','pair_E'):
+        elif cycle and label in ('CO','CDW','LC','pair_E'):
             requested = None
         q0 = _choose(q, requested, rng)
         if label in ('normal_noise', 'pair_noise'):
@@ -305,21 +323,25 @@ def stratified(trial, seed, amplitude, jitter, rng_seed, shell_index=0, window=.
                 raise
             label = 'normal_noise'
             metadata.update(fallback=str(error), realized_q=None)
-    if label in ('lc_same','lc_opposite','ps_co_even','ps_co_odd'):
-        if label.startswith('lc'):
-            h = one_body_seed_hamiltonian(g, label, strength, trial.star)
-        else:
-            pattern = np.array([1., -.5, -.5])
-            sign = 1 if label.endswith('even') else -1
-            h = one_body_seed_hamiltonian(g, 'normal', 0., trial.star)
-            h.flat[::g.Ns+1] += strength*np.tile(np.r_[pattern, sign*pattern], len(q))
-        blocks = []
-        for k, count in enumerate(ref_counts):
-            if count:
-                basis = psi[:, 6*k:6*k+6]
-                _, vecs = np.linalg.eigh(basis.conj().T@(h@basis))
-                blocks.append(basis@vecs[:, :count])
-        u = np.column_stack(blocks)
+    gamma_fields = ('lc_same','lc_opposite','ps_co_even','ps_co_odd')
+    explicit = dict(zip(('pair_e_gamma','pair_e_k','pair_e_kprime','pair_e_m1','pair_e_m2','pair_e_m3'),
+                        ((0.,0.),K,KP,*M)))
+    if label in explicit:
+        q0 = np.array(explicit[label])
+        if not np.allclose(g.M.T@q0,np.rint(g.M.T@q0)):
+            raise ValueError('Requested pair momentum is absent from this torus')
+        metadata.update(requested_q=q0,realized_q=q0,q_substituted=False)
+        label = 'pair_E'
+    if label.startswith('pf_') or label in ('pair_E','pair_all','pair_nnn'):
+        bg = getattr(trial,'pair_background','normal')
+        metadata.update(pair_background=bg,background_strength=0. if bg=='normal' else amplitude,
+                        realized_q=q0)
+        if bg!='normal':
+            if bg not in gamma_fields:
+                raise ValueError(f'Unknown pairing background: {bg}')
+            u = _matched_basis(g,trial,psi,ref_counts,bg,amplitude)
+    if label in gamma_fields:
+        u = _matched_basis(g,trial,psi,ref_counts,label,strength)
     elif label in ('CO', 'CDW', 'LC', 'sd', 'isd', 'sdw'):
         h = one_body_seed_hamiltonian(g, 'normal', 0., trial.star)
         if label == 'sdw':

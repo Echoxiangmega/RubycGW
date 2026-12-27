@@ -84,6 +84,22 @@ OPENBLAS_NUM_THREADS=1 python "$D/run_fullpf_only_vscan.py" \
 每个审计记录给出 `determinant_kinetic` 和 `determinant_interaction_per_V`。用前者加上 V 乘以后者得到行列式的期望能。后者来自三角形内逐键的 Wick 公式 \(n_i n_j-|\langle c_i^\dagger c_j\rangle|^2\)。配对、jitter、Jastrow 和 backflow 尚未加入。用它核对裸占据与初始场造成的能差。实际能量比较请看独立末态的 `E_per_site`、`E_error/Ns`，并对训练时间、样本数和随机起点做收敛检查。
 
 
+### 共存与有限动量配对
+
+`PAIR_BACKGROUND` 可选 `normal`、`lc_same`、`lc_opposite`、`ps_co_even`、`ps_co_odd`。可以在相同的壳层占据上先加入 Γ 处的 LC 或 CO 场，再加入同一配对扰动。此选项只影响 `pf_*`、`pair_e_*` 和编号随机的有结构配对源，不改变其他种子或训练自由度。使用默认输出路径时，不同背景的目录会自动分开。自设 `OUT_ROOT` 时请自行区分。
+
+```bash
+# 同一随机轨道张量，分别把质心波矢设在 Γ、K、K′、M1、M2、M3
+for bg in normal lc_opposite ps_co_even; do
+    PAIR_BACKGROUND="$bg" GEOMETRY=primitive L1=6 L2=6 V_VALUES=4 FILLING=11/36 \
+        PRESET_SEEDS="pair_e_gamma pair_e_k pair_e_kprime pair_e_m1 pair_e_m2 pair_e_m3" \
+        RANDOM_SEEDS=0 sbatch --array=0-5 "$D/slurm_fullpf_only_cpu.sh"
+done
+```
+
+`RNG_SEED` 改变轨道张量。具名配对源要求目标波矢确实存在。带权重窗口按相同规则作用后再统一范数。这里的 Q 指配对扰动的质心波矢，和 `SHELL_SECTOR` 选择的多粒子总动量不同。初态包含行列式和配对扰动的叠加。结果中的 LC、CO 和配对需要分别测量，不从种子名称判断保留了哪种序。
+
+
 ## 怎样判断配对长程序
 
 粒子数投影后每个有限系统上 \(\langle c_i c_j\rangle=0\)。掺杂后的赝自旋 SU(2) 不能用来删掉配对分量。对有向 AB 键，E 双重态中允许任意复 2 × 2 矩阵，交换完整的轨道与格点指标仍须满足 \(F_{ij}=-F_{ji}\)。在 A 取 W、B 取 Wσy 的对齐基下，反对称分量和三个对称分量都能参与。它们是轨道分解。具体能否混合还要看剩余晶格对称性和有序背景。真实自旋模型需再引入自旋指标。
@@ -150,3 +166,16 @@ C_{kl,ij}^{\rm vertex}=\langle P_{kl}^\dagger P_{ij}\rangle
 - 旧全构型替换概率是 5%，默认保留。其余提议为均匀选择一个占据轨道和一个空轨道进行交换。两种提议对称。`GLOBAL_PROBABILITY` 必须在 0 和 1 之间，减小它可能降低穿越节点分隔区域的能力。查看 `history.csv` 的 `sampler_*` 列以及 `summary.json` 的 `final_sampler`。比较 `energy_ess_estimate`、`energy_split_rhat` 和独立链误差。能量有效样本数是方差比估计，不能用来代替配对统计或线搜索重加权的 ESS。
 - 利用 \(\partial_{\operatorname{Im} F}\log\Psi=i\partial_{\operatorname{Re} F}\log\Psi\) 存储复导数，复 backflow 同理，Jastrow 导数单独按实数存。保留原实数 SR 方程和正则化。设样本数为 M、实参数个数为 p，默认当 \(2M<p\) 且 \(2M\le4096\) 时用样本空间 Cholesky。小系统 \(p\le\min(2M,8192)\) 用参数空间 Cholesky。其余情况用检查残差的 CG。可调 `SR_DUAL_MAX_ROWS`。检查 `cg_relative_residual`、`sr_regularization_retries`、`sr_shift_effective`，区分固定正则化与自适应加强。内存预算参数 `MAX_JACOBIAN_MIB` 只限制导数矩阵本身。
 - `history.csv` 分开记录 `sampling_seconds`、`local_energy_seconds`、`gradient_seconds`、`direction_seconds` 和 `line_search_seconds`。末态独立采样、历史投影和新配对测量另计。要模拟高统计量重测，可先用 `PAIR_SAMPLES=512` 筛选，再对已选分支用 `measure_fullpf_order.py` 独立重测。新测量目录也能直接参与标度比较。
+
+### 受限内存与本地临时盘
+
+默认导数矩阵驻留内存。可将 `SR_SCRATCH_DIR` 指向计算节点上已存在、有足够空间的本地 SSD 目录，使用匿名临时文件映射，精度仍为 complex128。程序逐步释放映射，目录无需保存中间文件。只有全空间 Pfaffian 的紧凑 MC SR 使用这一选项。在 `history.csv` 查看 `jacobian_storage`。避免 tmpfs 和共享网络文件系统。内存不足时磁盘读写会显著拖慢多轮 CG，映射也无法解决其他工作区的内存不足。使用 `--resume` 切换计算节点时可重新指定临时目录。
+
+| 格点或自旋轨道数 | 8192 样本展开的实导数矩阵 | 紧凑导数矩阵 |
+|---:|---:|---:|
+| 216 | 5.67 GiB | 2.84 GiB |
+| 288 | 10.09 GiB | 5.05 GiB |
+| 432 | 22.73 GiB | 11.36 GiB |
+| 576 | 40.43 GiB | 20.21 GiB |
+
+前两行包含默认 15 个额外实参数。后两行只估算 F 对应的导数，代表 216、288 格点各带两个自旋轨道时的规模。双轨道压力测试只固定总粒子数，未实现自旋哈密顿量、固定自旋投影的采样或自旋配对测量。分配内存时还要加上求解器、测量和运行环境的开销。

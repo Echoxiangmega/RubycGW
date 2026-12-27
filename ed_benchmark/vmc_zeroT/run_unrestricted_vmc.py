@@ -258,11 +258,19 @@ def make_trial(g, nf, a):
         trial.shell_sector = a.get('shell_sector', 'auto')
         if trial.random_kind!='stratified' and (trial.shell_index or trial.shell_sector!='auto'):
             raise ValueError('Explicit shell controls require --random-kind stratified')
+        trial.pair_background = a.get('pair_background','normal')
+        if trial.random_kind!='stratified' and trial.pair_background!='normal':
+            raise ValueError('Pair backgrounds require --random-kind stratified')
         trial.pair_window = a.get('pair_window', .15)
         if trial.shell_index < 0 or not np.isfinite(trial.pair_window) or trial.pair_window < 0:
             raise ValueError('Require nonnegative shell-index and finite nonnegative pair-window')
         trial.fused_pf = (a.get('pf_engine', 'legacy') == 'fused' and
                           trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached')
+        if a.get('sr_scratch_dir') is not None:
+            if not Path(a['sr_scratch_dir']).is_dir():
+                raise ValueError('--sr-scratch-dir must be an existing directory')
+            if not (a.get('compact_sr') and a.get('mode')=='mc' and a.get('optimizer')=='sr'):
+                raise ValueError('--sr-scratch-dir requires compact MC SR')
         trial.global_probability = a.get('global_probability', .05)
         if not 0. < trial.global_probability < 1.:
             raise ValueError('--global-probability must lie strictly between 0 and 1')
@@ -424,7 +432,7 @@ def worker(a):
             if compact_sr:
                 from fullpf_sr import compact_gradient
                 grad,jac,alloc = compact_gradient(trial,theta,fit_ev,a['chunk_size'],
-                    a['max_jacobian_mib'],progress('gradient '+label))
+                    a['max_jacobian_mib'],progress('gradient '+label),scratch=a.get('sr_scratch_dir'))
             else:
                 grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
                     store_jacobian=a['optimizer']=='sr',max_jacobian_mib=a['max_jacobian_mib'],
@@ -884,7 +892,7 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
-    mutable.update({'kernel_backend','pf_threads'})
+    mutable.update({'kernel_backend','pf_threads','sr_scratch_dir'})
     mutable.add('derivative_kernel')
     mutable.update({'sr_regularization','sr_diagonal_floor'})
     mutable.add('log_level')
@@ -899,6 +907,7 @@ def check_resume_settings(saved, settings):
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     if settings.get('trial_kind')=='fullpf_only':
         defaults.update(global_probability=.05,shell_sector='auto',shell_index=0,pair_window=.15,
+                        pair_background='normal',
                         pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)
