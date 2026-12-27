@@ -142,16 +142,16 @@ class PfDesign:
         return apply
 
 
-def _design_array(m, n, scratch):
+def _design_array(m, n, scratch, dtype=complex):
     if scratch is None:
-        return np.empty((m,n),complex)
+        return np.empty((m,n),dtype)
     # Anonymous file on the chosen scratch filesystem. The mapping owns its
     # lifetime after close. Unlink on creation also handles preempted jobs.
     import errno
     import os
     import shutil
     import tempfile
-    size = m*n*np.dtype(complex).itemsize
+    size = m*n*np.dtype(dtype).itemsize
     if shutil.disk_usage(scratch).free < size:
         raise OSError(errno.ENOSPC, f'Need {size} bytes for mapped SR matrix', scratch)
     with tempfile.TemporaryFile(dir=scratch,prefix='pf_sr_') as tmp:
@@ -162,7 +162,7 @@ def _design_array(m, n, scratch):
                 if error.errno not in (errno.ENOSYS,errno.EOPNOTSUPP):
                     raise
         tmp.truncate(size)
-        return np.memmap(tmp,dtype=complex,mode='r+',shape=(m,n))
+        return np.memmap(tmp,dtype=dtype,mode='r+',shape=(m,n))
 
 
 def compact_gradient(trial, theta, ev, chunk, max_jacobian_mib, progress=None, scratch=None):

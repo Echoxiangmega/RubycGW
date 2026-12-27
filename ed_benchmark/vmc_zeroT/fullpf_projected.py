@@ -2,7 +2,7 @@
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
-from fullpf_sr import PfDesign
+from fullpf_sr import PfDesign, _design_array
 
 
 def _workspace(t, batch):
@@ -110,7 +110,7 @@ def probe_weights(a, budget, u):
 
 
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072, probes=0, offsets=None):
+             max_mib=3072, probes=0, offsets=None, scratch=None):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -128,9 +128,12 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     s = parameters(prep)
     out = np.empty(m,complex)
     n, k = t.norb+t.nb,t.nj
-    if grad and 16*(m+batch*t.pf_threads)*(n+k) > max_mib*2**20:
+    resident = batch*t.pf_threads*(n+k)+m*k+(m*n if scratch is None else 0)
+    if grad and 16*resident > max_mib*2**20:
         raise MemoryError('Projected derivatives exceed --max-mib. Reduce samples, batch or threads')
-    z = np.zeros((m,n),complex) if grad else None
+    z = _design_array(m,n,scratch) if grad else None
+    if grad:
+        z.fill(0.)
     j = np.zeros((m,k),complex) if grad else None
     def run(rows):
         data = _workspace(t,batch) if grad else None
@@ -187,7 +190,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     return out,z,j
 
 
-def sr_system(t, sector, weights, local, z, j, max_mib=3072):
+def sr_system(t, sector, weights, local, z, j, max_mib=3072, scratch=None):
     """Center and scale in place. Return real SR design, gradient and force."""
     mean = weights@local
     root = np.sqrt(weights)
@@ -201,15 +204,18 @@ def sr_system(t, sector, weights, local, z, j, max_mib=3072):
     else:
         # Real TR projection, or a future noninvariant Jastrow channel.
         rows = len(weights) if sector.real else 2*len(weights)
-        if z.nbytes+j.nbytes+8*rows*t.nparam > max_mib*2**20:
+        if scratch is None and z.nbytes+j.nbytes+8*rows*t.nparam > max_mib*2**20:
             raise MemoryError('Expanded projected derivative layout exceeds --max-mib')
-        design = np.empty((rows,t.nparam))
+        design = _design_array(rows,t.nparam,scratch,float)
         offset = 0
         for a, imaginary in ((z[:,:n],False),(z[:,:n],True),(j,False),
                              (z[:,n:],False),(z[:,n:],True)):
             width = a.shape[1]
             dst = design[:,offset:offset+width]
-            dst[:len(weights)] = -a.imag if imaginary else a.real
+            if imaginary:
+                np.negative(a.imag,out=dst[:len(weights)])
+            else:
+                dst[:len(weights)] = a.real
             if not sector.real:
                 dst[len(weights):] = a.real if imaginary else a.imag
             offset += width

@@ -74,9 +74,9 @@ def step(t,theta,chain,v,a,burn):
     pool = ProjectedPool(sector,occ,logs)
     offsets = chain.rng.random((len(pool.occ),2)) if a.probes else None
     el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib,
-                      a.probes,offsets)
+                      a.probes,offsets,a.sr_scratch_dir)
     evaluated = perf_counter()
-    design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib)
+    design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib,a.sr_scratch_dir)
     del z,j
     d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                           solver='auto',dual_max_rows=a.dual_rows,sample_force=f)
@@ -177,7 +177,7 @@ def run(a):
         raise ValueError('Use a new output directory for projected states')
     options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
     signature = {k:x for k,x in options.items() if k not in
-                 ('resume','output','steps','max_mib','run','skip_before')}
+                 ('resume','output','steps','max_mib','sr_scratch_dir','run','skip_before')}
     model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells')}
     model.update(Ns=t.g.Ns,Nf=t.nf)
     key = hashlib.sha256(json.dumps([model,initial_hash,signature],
@@ -253,6 +253,7 @@ def main(argv=None):
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--momentum',default='gamma',help='gamma, K, Kp, M, q1,q2 or off')
     p.add_argument('--point',choices=POINTS,default='none')
+    p.add_argument('--sr-scratch-dir',type=Path,help='Existing local directory for file-backed SR derivatives')
     p.add_argument('--global-filter',action='store_true',help='Early Jastrow test for global proposals')
     p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
@@ -270,6 +271,8 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if a.sr_scratch_dir is not None and not a.sr_scratch_dir.is_dir():
+        p.error('Use an existing --sr-scratch-dir')
     if not 0 < a.global_probability < 1:
         p.error('Use 0 < --global-probability < 1')
     if a.probes and (a.probes<2 or a.control!='overlap'):

@@ -385,3 +385,24 @@ def test_screen_noncommuting_point_and_translation():
         np.testing.assert_allclose(raw.weights@w,np.vdot(vec,vec),atol=1.e-11)
         np.testing.assert_allclose(raw.weights@data[i,name][0],
                                    np.vdot(vec,p.H.operator@vec),atol=1.e-11)
+
+@pytest.mark.parametrize('tr',[False,True])
+def test_mapped_projected_derivatives_match_in_memory(tmp_path,tr):
+    t,th,p = system()
+    sec = projectors(t.g,'gamma','A1',tr)
+    x = p.occ[420:448]
+    logs = image_logs(t.prepare(th),sec,x)
+    valid = np.isfinite(coherent_logs(logs,sec))
+    x,logs = x[valid],logs[valid]
+    w = np.ones(len(x))/len(x)
+    products = []
+    for scratch in (None,tmp_path):
+        el,z,j = evaluate(t,th,sec,x,logs,2.4,True,scratch=scratch)
+        assert isinstance(z,np.memmap)==(scratch is not None)
+        op,g,f = sr_system(t,sec,w,el,z,j,scratch=scratch)
+        if tr:
+            assert isinstance(op,np.memmap)==(scratch is not None)
+        products.append((op@g,g,f))
+    for a,b in zip(*products):
+        np.testing.assert_allclose(a,b,atol=1.e-11)
+    assert not list(tmp_path.iterdir())
