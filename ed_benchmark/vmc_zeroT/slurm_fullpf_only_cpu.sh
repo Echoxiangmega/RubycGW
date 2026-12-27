@@ -108,6 +108,9 @@ CMD=(python -u ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py
   --cont-shift "${CONT_SHIFT:-0.10}" --cont-shift-mid "${CONT_SHIFT_MID:-0.05}"
   --cont-shift-transition "${CONT_SHIFT_TRANSITION:-0.05}"
   --cont-shift-refine "${CONT_SHIFT_REFINE:-0.05}")
+if [[ "${PACKED_SR:-0}" == 1 ]]; then
+  CMD+=(--packed-sr --packed-sr-min-samples "${PACKED_SR_MIN_SAMPLES:-1}")
+fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then CMD+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
 if [[ "${COMPACT_SR:-1}" == 0 ]]; then CMD+=(--no-compact-sr); fi
 if [[ "${LEGACY_PAIRS:-1}" == 0 ]]; then CMD+=(--no-legacy-pairs); fi

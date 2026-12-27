@@ -266,6 +266,12 @@ def make_trial(g, nf, a):
             raise ValueError('Require nonnegative shell-index and finite nonnegative pair-window')
         trial.fused_pf = (a.get('pf_engine', 'legacy') == 'fused' and
                           trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached')
+        if a.get('packed_sr_min_samples',1)<1:
+            raise ValueError('--packed-sr-min-samples must be positive')
+        if a.get('packed_sr'):
+            if not (a.get('compact_sr') and a.get('mode')=='mc' and a.get('optimizer')=='sr'
+                    and trial.kernel_backend=='numba' and a.get('sr_solver')!='woodbury'):
+                raise ValueError('--packed-sr requires Numba compact MC SR and --sr-solver auto or cg')
         if a.get('sr_scratch_dir') is not None:
             if not Path(a['sr_scratch_dir']).is_dir():
                 raise ValueError('--sr-scratch-dir must be an existing directory')
@@ -291,6 +297,8 @@ def source_hashes(a):
     if a.get('geometry') in ('ring3','fullpf72'):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
     if a.get('trial_kind')=='fullpf_only':
+        if a.get('packed_sr'):
+            names.append('fullpf_packed.py')
         names.extend(['run_fullpf_only_vscan.py', 'periodic72_decay_schedule.py', 'fullpf_kernels.py', 'fullpf_sr.py', 'fullpf_seeds.py', 'filling_diagnostics.py',
                       'fullpf_order.py','fullpf_measure_kernels.py','fullpf_vertex.py','fullpf_stats.py'])
     if a.get('geometry') == 'periodic72':
@@ -430,8 +438,11 @@ def worker(a):
             compact_sr = (a.get('trial_kind') == 'fullpf_only' and a.get('compact_sr', False)
                           and exact is None and a['optimizer'] == 'sr')
             if compact_sr:
-                from fullpf_sr import compact_gradient
-                grad,jac,alloc = compact_gradient(trial,theta,fit_ev,a['chunk_size'],
+                if a.get('packed_sr') and len(fit_ev.occ)>=a.get('packed_sr_min_samples',1):
+                    from fullpf_packed import packed_gradient as gradient_builder
+                else:
+                    from fullpf_sr import compact_gradient as gradient_builder
+                grad,jac,alloc = gradient_builder(trial,theta,fit_ev,a['chunk_size'],
                     a['max_jacobian_mib'],progress('gradient '+label),scratch=a.get('sr_scratch_dir'))
             else:
                 grad,jac,alloc = energy_gradient(trial,theta,fit_ev,a['chunk_size'],
@@ -892,7 +903,7 @@ def check_resume_settings(saved, settings):
     # Solver controls may change to recover a failed solve; the physical
     # system, ansatz, initialization and sampling distribution stay fixed.
     mutable = {'output','steps','anchor_iter','cont_iter','time_budget','cg_tol','cg_maxiter','sr_shift','sr_solver','sr_dual_max_rows','max_jacobian_mib','default_v_range','progress_interval','amplitude_kernel','max_backtracks','max_step_norm','min_ess_fraction','wavefunction_radius','validation_fraction','validation_sigma'}
-    mutable.update({'kernel_backend','pf_threads','sr_scratch_dir'})
+    mutable.update({'kernel_backend','pf_threads','sr_scratch_dir','packed_sr','packed_sr_min_samples'})
     mutable.add('derivative_kernel')
     mutable.update({'sr_regularization','sr_diagonal_floor'})
     mutable.add('log_level')
@@ -907,7 +918,7 @@ def check_resume_settings(saved, settings):
                     scan_mode='independent',direction='up',V_min=None,V_max=None,V_step=None,sweep_size=None)
     if settings.get('trial_kind')=='fullpf_only':
         defaults.update(global_probability=.05,shell_sector='auto',shell_index=0,pair_window=.15,
-                        pair_background='normal',
+                        pair_background='normal',packed_sr=False,
                         pf_engine='legacy',compact_sr=False,pair_basis='off')
     saved = dict(defaults,**saved)
     settings = dict(defaults,**settings)

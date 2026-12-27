@@ -711,6 +711,10 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     if not finite or not np.all(np.isfinite(gradient)):
         raise FloatingPointError('Nonfinite SR derivatives/force; checkpoint is preserved')
     if solver not in ('cg','auto','woodbury'):raise ValueError(solver)
+    if getattr(jac,'cg_only',False):
+        if solver=='woodbury':
+            raise ValueError('Packed derivatives support checked CG only')
+        solver = 'cg'
     if preconditioner not in ('auto','diagonal','sample-lowrank') or precondition_rank < 1:
         raise ValueError('Invalid SR preconditioner/rank')
     p = len(gradient)
@@ -738,7 +742,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
     sample_fallback = None
     if (preconditioner != 'diagonal' and sample_force is not None and rows < p
-            and (rows >= 4096 or preconditioner == 'sample-lowrank')):
+            and (rows >= 4096 or preconditioner == 'sample-lowrank' or getattr(jac,'cg_only',False))):
         from unrestricted_sr import sample_cg_direction
         design = jac if real_design else np.concatenate([jac.real,jac.imag])
         try:

@@ -587,3 +587,45 @@ def test_coexistence_seed_keeps_same_reference_and_changes_pair_mode(background)
     small,_ = trial_data()
     with pytest.raises(ValueError,match='absent'):
         stratified(small,'pair_e_k',.09,0.,4)
+
+
+@pytest.mark.parametrize("bf",[False,True])
+@pytest.mark.parametrize("mapped",[False,True])
+def test_packed_sr_matches_full_design_without_cutoffs(bf,mapped,tmp_path):
+    pytest.importorskip('numba')
+    from fullpf_packed import packed_gradient
+    t,theta = trial_data(bf,'numba')
+    t.pf_threads = 2
+    if bf:
+        # Entries down to roundoff must stay active.
+        theta[-1] = 1.e-16
+    x = Metropolis(t,theta,927,6).draw(theta,42,1,1)[0]
+    ev = mc_evaluation(t,theta,x,3.8,8,chains=6)
+    # A nonuniform centered operator also supports reweighted pools.
+    ev.weights[:] = np.arange(1,len(x)+1)
+    ev.weights[:] /= ev.weights.sum()
+    g,ref,_ = compact_gradient(t,theta,ev,8,512)
+    p,j,meta = packed_gradient(t,theta,ev,8,512,scratch=tmp_path if mapped else None)
+    assert j.finite() and 0. < meta['active_F_fraction'] <= 1.
+    np.testing.assert_allclose(g,p,atol=1.e-10)
+    ids = np.arange(t.nparam)
+    np.testing.assert_allclose(j.columns(ids),ref.columns(ids),atol=1.e-11)
+    for axis in (0,1):
+        np.testing.assert_allclose(j.norms(axis),ref.norms(axis),atol=1.e-11)
+    y = np.random.default_rng(25).standard_normal(t.nparam)
+    np.testing.assert_allclose(j@y,ref@y,atol=1.e-10)
+    np.testing.assert_allclose(j.T@(j@y),ref.T@(ref@y),atol=1.e-10)
+    with pytest.raises(ValueError,match='CG'):
+        sr_direction(j,p,.05,solver='woodbury')
+    with pytest.raises(MemoryError):
+        packed_gradient(t,theta,ev,8,1.e-6)
+    z = 2*np.sqrt(ev.weights)*(ev.local-ev.weights@ev.local)
+    force = np.r_[z.real,z.imag]
+    for method in (sr_direction,diagonal_scaled_direction):
+        exact,_ = method(ref,g,.1,solver='woodbury',sample_force=force)
+        d,info = method(j,p,.1,solver='auto',sample_force=force,preconditioner='sample-lowrank',
+                        precondition_rank=17,tol=1.e-8)
+        assert info['cg_relative_residual']<1.01e-8
+        assert info['sr_regularization_retries']==0
+        np.testing.assert_allclose(d,exact,rtol=1.e-5,atol=1.e-6)
+    np.testing.assert_allclose(j.columns(ids),ref.columns(ids),atol=1.e-11)

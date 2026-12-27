@@ -30,6 +30,10 @@ def production_parser():
                    help='Also measure historical far s/d/f projections')
     p.add_argument('--compact-sr', action=argparse.BooleanOptionalAction, default=True,
                    help='Store each holomorphic derivative once in MC SR')
+    p.add_argument('--packed-sr',action='store_true',
+                   help='Keep only active-site F derivatives in compact MC SR (CG only)')
+    p.add_argument('--packed-sr-min-samples',type=int,default=1,
+                   help='With --packed-sr, keep smaller pools on the regular compact solver')
     p.add_argument('--sr-scratch-dir', help='Optional local scratch directory for a mapped compact SR matrix')
     p.add_argument('--pf-engine', choices=['legacy', 'fused'], default='fused',
                    help='Fused Numba Markov chains and hopping. NumPy or full amplitudes use legacy.')
