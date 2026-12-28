@@ -28,6 +28,39 @@ seed=$(( ${SEED:-30800} + id*10 ))
 dir="$OUT_ROOT/run_$id"
 mkdir -p "$dir"
 test -f "$RAW/final_params.npz" || { echo "Missing $RAW/final_params.npz" >&2; exit 2; }
+# New default: same per-level workflow as --restore-symmetry in raw VMC.
+# Set STAGED_SYMMETRY=0 for the historical single-target continuation.
+if [[ "${STAGED_SYMMETRY:-1}" == 1 ]]; then
+    if [[ "${SCREEN:-0}" == 1 && ! -f "$dir/weights.csv" ]]; then
+        opts=()
+        if [[ "${SCREEN_POINT:-1}" == 1 ]]; then opts+=(--point); fi
+        if [[ "${SCREEN_ENERGY:-0}" == 1 ]]; then opts+=(--energy); fi
+        python -u "$code/screen_fullpf_sectors.py" "$RAW" --threads "$threads" \
+            --seed "$seed" --samples "${SCREEN_SAMPLES:-1024}" "${opts[@]}" --output "$dir/weights.csv"
+    fi
+    staged=(python -u "$code/run_fullpf_symmetry_stages.py" "$RAW" --output "$dir/stages"
+        --threads "$threads" --chains "${CHAINS:-32}" --seed "${SEED:-30800}"
+        --momentum "${MOMENTUM:-gamma}" --point "${POINT:-A1}" --phase "${PHASE:-0}"
+        --translation-steps "${TRANSLATION_STEPS:-${STEPS:-24}}"
+        --point-steps "${POINT_STEPS:-${STEPS:-24}}" --tr-steps "${TR_STEPS:-${STEPS:-24}}"
+        --samples "${SAMPLES:-512}" --eval-samples "${EVAL_SAMPLES:-4096}" --order-samples "${ORDER_SAMPLES:-2048}"
+        --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}" --thin "${THIN:-2}"
+        --eval-thin "${EVAL_THIN:-4}" --burn "${BURN:-6}" --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}"
+        --correction-span "${CORRECTION_SPAN:-1}" --eval-probes "${EVAL_PROBES:-0}"
+        --balanced-probability "${BALANCED:-0.4}" --probes "${PROBES:-0}" --full-from "${FULL_FROM:-0}"
+        --correlation-probes "${CORRELATION_PROBES:-0}" --order-probes "${ORDER_PROBES:-0}"
+        --origins "${ORIGINS:-2}" --basis "${BASIS:-ab}" --intermediate-basis "${INTERMEDIATE_BASIS:-off}"
+        --x-order "${X_ORDER:-S_LC_opposite}" --y-order "${Y_ORDER:-CO_ps_xy_qmax}"
+        --scan-root "${SCAN_ROOT:-$OUT_ROOT}")
+    if [[ "${TR:-1}" == 0 ]]; then staged+=(--no-tr); fi
+    if [[ "${AUTO_SCAN:-1}" == 0 ]]; then staged+=(--no-auto-scan); fi
+    if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then staged+=(--global-filter); fi
+    if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then staged+=(--local-filter); fi
+    if [[ -n "${MICRO:-}" ]]; then staged+=(--micro "$MICRO"); fi
+    if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then staged+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
+    "${staged[@]}"
+    exit
+fi
 base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --eval-samples "${EVAL_SAMPLES:-4096}" --eval-burn "${EVAL_BURN:-96}"
       --raw-burn "${RAW_BURN:-64}" --thin "${THIN:-2}" --eval-thin "${EVAL_THIN:-4}"

@@ -181,6 +181,9 @@ def collect(root,raw_roots=()):
             warnings.append(f'Unverified target, skipping: {d}')
             continue
         tc=read(target/'config.json'); ts=read(target/'summary.json')
+        meta=read(target/'symmetry_stage_meta.json')
+        if meta and not meta.get('is_final',False):
+            continue  # Staged workflow intermediate points have their own plots.
         if tc.get('trial_kind')!='fullpf_vap' or not ts:
             warnings.append(f'Not a complete projected training run: {target}')
             continue

@@ -150,5 +150,28 @@ if [[ "${LEGACY_PAIRS:-1}" == 0 ]]; then CMD+=(--no-legacy-pairs); fi
 if [[ -f "$OUT/settings.json" && "${RESUME:-auto}" != 0 ]]; then CMD+=(--resume); fi
 if [[ "${SWEEP_SIZE:-auto}" != auto ]]; then CMD+=(--sweep-size "$SWEEP_SIZE"); fi
 if [[ -n "${TIME_BUDGET:-}" ]]; then CMD+=(--time-budget "$TIME_BUDGET"); fi
+# Optional full sequential symmetry restoration after each completed raw V
+# point. The raw continuation path in V is unchanged.
+if [[ "${RESTORE_SYMMETRY:-0}" == 1 ]]; then
+  CMD+=(--restore-symmetry --sym-momentum "${SYM_MOMENTUM:-gamma}" --sym-point "${SYM_POINT:-A1}"
+    --sym-translation-steps "${SYM_TRANSLATION_STEPS:-24}" --sym-point-steps "${SYM_POINT_STEPS:-24}"
+    --sym-tr-steps "${SYM_TR_STEPS:-24}" --sym-phase "${SYM_PHASE:-0}"
+    --sym-samples "${SYM_SAMPLES:-512}" --sym-eval-samples "${SYM_EVAL_SAMPLES:-4096}"
+    --sym-order-samples "${SYM_ORDER_SAMPLES:-2048}" --sym-chains "${SYM_CHAINS:-${CHAINS:-32}}"
+    --sym-threads "$PF_THREADS" --sym-burn "${SYM_BURN:-6}" --sym-eval-burn "${SYM_EVAL_BURN:-96}"
+    --sym-raw-burn "${SYM_RAW_BURN:-64}" --sym-thin "${SYM_THIN:-2}" --sym-eval-thin "${SYM_EVAL_THIN:-4}"
+    --sym-lr "${SYM_LR:-0.01}" --sym-shift "${SYM_SHIFT:-0.05}"
+    --sym-correction-span "${SYM_CORRECTION_SPAN:-1}" --sym-probes "${SYM_PROBES:-0}"
+    --sym-eval-probes "${SYM_EVAL_PROBES:-0}" --sym-correlation-probes "${SYM_CORRELATION_PROBES:-0}"
+    --sym-order-probes "${SYM_ORDER_PROBES:-0}" --sym-full-from "${SYM_FULL_FROM:-0}"
+    --sym-basis "${SYM_BASIS:-ab}" --sym-intermediate-basis "${SYM_INTERMEDIATE_BASIS:-off}"
+    --sym-x-order "${SYM_X_ORDER:-S_LC_opposite}" --sym-y-order "${SYM_Y_ORDER:-CO_ps_xy_qmax}"
+    --sym-scan-root "${SCAN_ROOT:-$OUT_ROOT}" --sym-tag "${SYM_TAG:-default}")
+  if [[ "${SYM_TR:-1}" == 0 ]]; then CMD+=(--no-sym-tr); fi
+  if [[ "${SYM_AUTO_SCAN:-1}" == 0 ]]; then CMD+=(--no-sym-auto-scan); fi
+  if [[ -n "${SYM_MICRO:-}" ]]; then CMD+=(--sym-micro "$SYM_MICRO"); fi
+elif [[ "${RESTORE_SYMMETRY:-}" == 0 ]]; then
+  CMD+=(--no-restore-symmetry)
+fi
 echo "[array] seed=$SEED, index=$ARRAY_ID/$TASKS, shell=${SHELL_SECTOR:-auto}/${SHELL_INDEX:-0}, Ns=$((UNIT*L1*L2)), chains=${CHAINS:-32}, direction=$DIRECTION"
 if [[ -n "${SLURM_JOB_ID:-}" ]]; then srun "${CMD[@]}"; else "${CMD[@]}"; fi

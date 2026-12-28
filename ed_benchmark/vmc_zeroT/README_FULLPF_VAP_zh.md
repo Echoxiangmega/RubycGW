@@ -261,3 +261,120 @@ Slurm 可设置 `AUTO_SCAN=0` 禁用自动绘图，`SCAN_RAW_ROOT=/path/to/raw`
 原始 CO/CDW 表示：`S_CO_E_over_Ntriangle` 是三角形内部电荷 E 模，
 `S_CO_N_over_Ntriangle` 是三角形总电荷 N 模，两者不是同一个结构因子。
 `S_CO_over_Ntriangle` 是完整微观站点电荷模式，可能同时包含这两部分。
+
+## 从一开始选择逐级恢复对称性，或者从老 PF 结果启动
+
+这不是早期超胞 constrained ansatz，也不改变无超胞限制的 full-space
+Pfaffian。仍使用 `run_fullpf_vap.py`、相干投影采样和原来的加速 SR；
+新增的是训练调度和逐级测量。默认阶段为：
+
+1. **raw**：用原 fullpf VMC 正常优化，不加空间或时间反演投影。
+2. **translation**：从 raw 最终参数初始化，在指定总动量扇区优化。
+3. **point**：从上一步的最终参数初始化，保持同一总动量，同时加点群投影。
+4. **time_reversal**：从上一步初始化，同时保留前两种投影，并施加 spinless
+   时间反演投影（实波函数规范）。
+
+默认 Γ、C3v A1、TR 开启。这里的“全部”指**所选的平移、点群、TR**
+投影，并非自动搜索所有动量和 irrep；也没有将规范补偿的 C6/C2 误当作已
+投影量子数。A1/A2/E、c3、c3+/c3- 可自行选，具体可用性取决于 torus。
+单独的 K 或 K′、复 C3 本征扇区被 TR 交换，因此不能同时要求这一单独
+扇区且 TR 不变。此类设置会在正式 raw 训练前拒绝；若要研究单一 K，
+设置 `SYM_TR=0`（续跑脚本为 `TR=0`）。真正联合 K/K′ 的表示
+不等同于单一动量本征态，本流程不会将两者混淆。
+
+原先 `run_fullpf_vap.py --tr` 已经支持 TR，但老 Slurm 默认 `TR=0`；
+因此老结果是否考虑 TR，应以 `config.json` 的 `projection.time_reversal`
+为准，而非仅凭文件夹名称。现在 staged workflow 默认 `TR=1`。
+
+### 1. 新计算：沿用原 PF 扫 V 提交
+
+```bash
+RESTORE_SYMMETRY=1 SYM_MOMENTUM=gamma SYM_POINT=A1 SYM_TR=1 \
+  SYM_TRANSLATION_STEPS=24 SYM_POINT_STEPS=24 SYM_TR_STEPS=24 \
+  SYM_BASIS=off SYM_ORDER_SAMPLES=2048 \
+  sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_only_cpu.sh
+```
+
+将这些环境变量加入原先已经使用的几何、填充、V、采样等提交设置即可。
+`RESTORE_SYMMETRY=0` 只进行 raw 训练。每个 V 的 raw 跑完才开始该 V
+的逐级投影，下一 V 的 raw warm start **仍从上一 V 的 raw 参数**
+出发，不会误用对称性恢复后的参数。原 raw checkpoint/setting 格式
+保持兼容。命令行入口可使用：
+
+```bash
+python ed_benchmark/vmc_zeroT/run_fullpf_only_vscan.py [原来的参数] \
+  --restore-symmetry --sym-momentum gamma --sym-point A1 --sym-tr \
+  --sym-translation-steps 24 --sym-point-steps 24 --sym-tr-steps 24
+```
+
+`--resume --output <原目录>` 会继承该目录的 symmetry_workflow.json，重用
+已完成的逐级状态和测量，继续未完成的 checkpoint；不必重新训练原 raw。
+改变物理扇区或阶段预算建议使用新 `--sym-tag` / `SYM_TAG`。
+每个阶段步数为 0 时仍然做 PAV 和关联测量；正数则做 VAP 后测量。
+`SYM_BASIS=ab`（Slurm 默认）保留最终阶段的 SC/n(k)，
+`SYM_BASIS=off` 仅测 LC/CO/CDW 和量子数，默认中间阶段只测后者；
+可用 `SYM_INTERMEDIATE_BASIS=ab` 打开中间阶段配对测量。
+
+### 2. 已完成 unrestricted PF 的启动方式
+
+```bash
+RAW=/path/to/old/V_4/pfaffian/seed/sr OUT_ROOT=/path/to/stage_scan \
+  MOMENTUM=gamma POINT=A1 TR=1 \
+  TRANSLATION_STEPS=24 POINT_STEPS=24 TR_STEPS=24 BASIS=off \
+  sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_vap_cpu.sh
+```
+
+`RUN_LIST` 和 Slurm array 的方式不变（一行一个已完成 raw 目录）。
+该脚本默认走逐级流程，所有级别都进行关联测量；`STAGED_SYMMETRY=0`
+保留旧的单目标 VAP/PAV 入口及旧参数语义。也可直接运行新入口：
+
+```bash
+python ed_benchmark/vmc_zeroT/run_fullpf_symmetry_stages.py OLD_RAW \
+  --output OUT_ROOT/seed_stages --momentum gamma --point A1 --tr \
+  --translation-steps 24 --point-steps 24 --tr-steps 24 --basis off
+```
+
+老 raw 数据若已经测量关联，直接使用旧的数值。若没有这些微观关联输出，
+额外以 identity projector 测量**同一份 raw 参数**，并不重新优化或换
+初态。某个种子若在目标投影扇区无法找到非零初态，将标记该阶段未完成，
+不会把它误当作最终候选或伪造关联量。
+
+### 3. 每个 V 的二维关联轨迹图
+
+每个完成的 raw seed 的各阶段和父参数 SHA 保存在
+`symmetry_stages.json`。自动分析在 `SCAN_ROOT/scan/symmetry_paths/V_4/`
+等每 V 子目录生成：
+
+- **`lowest_each_symmetry_LC_CO.png`**：每个对称性级别独立按
+  独立测量的最低能量选 seed（可能换 seed），用箭头连接各级的
+  ((S_{LC,opposite}, CO_{ps,xy,max}))。
+- **`final_winner_seed_LC_CO.png`**：只选择最终指定对称性级别中
+  能量最低的已完成 workflow，用其哈希验证的同一 raw seed 和同一
+  参数传递链回溯全部级别，绝不在中间改换 seed。
+- `symmetry_trajectory.csv`：两个选择策略的各级数据、seed、sector、
+  关联与误差、能量及近似能量差、来源与参数哈希。未测量阶段为空，
+  不会补零；候选计数标在图上，不完整或不可用的 workflow 在
+  `warnings.txt` 中报告。
+
+默认横轴 `S_LC_opposite`，纵轴 `CO_ps_xy_qmax`，完全使用旧 VMC
+原归一化；`--x-order` 和 `--y-order` 可选择任意已输出的关联字段，
+例如 `S_LC_opposite_intertriangle`、`S_CO_E_over_Ntriangle` 或
+`CO_ps_even_xy_qmax`。也支持简称 `LC_opposite`、`CO`、`CO_even`、
+`CO_E`、`CDW`。新计算使用 `SYM_X_ORDER/SYM_Y_ORDER`，续跑使用
+`X_ORDER/Y_ORDER`。两图的物理含义不同：第一图是各级最优候选包络，
+第二图是固定最终赢家的实际参数传递链。能量近简并时不能据此断言唯一
+基态，查看 CSV 的能量差和标准误。
+
+整个 array 或多个 V 目录用同一个 `SCAN_ROOT`。大量 array 任务可用
+`SYM_AUTO_SCAN=0` / `AUTO_SCAN=0` 禁止每个任务自动绘图，待所有任务
+完成后执行一次：
+
+```bash
+python ed_benchmark/vmc_zeroT/collect_fullpf_symmetry_stages.py SCAN_ROOT \
+  --x-order S_LC_opposite --y-order CO_ps_xy_qmax
+python ed_benchmark/vmc_zeroT/collect_fullpf_vap_scan.py SCAN_ROOT
+```
+
+后一命令仍输出之前的关联随 V 曲线；对 staged workflow 只把最终对称性
+级别视为 projected 结果，避免将中间较少约束的 VAP 与全对称 VAP 混为一条
+“最低能量”曲线。

@@ -1075,7 +1075,7 @@ def worker_exit_description(code):
     return f'exit status {code}'
 
 
-def main(result_name='comparison'):
+def main(result_name='comparison', point_callback=None, preflight=None):
     a = resolve_arguments()
     if a['worker_config']:
         worker(json.loads(a['worker_config'].read_text())); return
@@ -1083,6 +1083,8 @@ def main(result_name='comparison'):
     for key in ('V_min','V_max','V_step'):
         a[key] = None
     g,nf = geometry(a)
+    if preflight is not None:
+        preflight(g,a)
     if a['bfgs_depth'] is None:
         scale = 2 if a['geometry']=='fullpf72' else 1
         a['bfgs_depth'] = scale*min(a['L1'],a['L2'])
@@ -1220,6 +1222,9 @@ def main(result_name='comparison'):
                         print('[scan progress] ['+'#'*filled+'-'*(24-filled)+f'] {100*fraction:.1f}% ({len(summaries)}/{total} branch-points)',flush=True)
                     write_csv(out/f'{result_name}.csv',[{k:v for k,v in r.items() if k!='notes'} for r in summaries])
                     previous[key] = row
+                    if point_callback is not None and row['steps_completed'] >= config['steps']:
+                        # Never substitute the projected parameters into the next raw V warm start.
+                        point_callback(run,row,a)
                     if a['scan_mode']=='continuation' and row['steps_completed'] < config['steps']:
                         print(f'[paused] V={V:g}, {seed}/{opt}: incomplete training; resume this output before advancing V',flush=True)
                         return

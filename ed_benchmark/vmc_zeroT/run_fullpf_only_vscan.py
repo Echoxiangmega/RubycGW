@@ -182,9 +182,58 @@ def main():
         for i,name in enumerate(seed_candidates(a.seeds,a.random_seeds)):
             print(f'{i}\t{name}')
         return
+    # Parse workflow controls separately so old raw settings/checkpoints remain
+    # unchanged and an omitted --restore-symmetry can be inherited on resume.
+    import json
+    from pathlib import Path
+    import run_fullpf_symmetry_stages as staged
+    sp=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
+    sp.add_argument('--restore-symmetry',action=argparse.BooleanOptionalAction,default=None,
+                    help='After completing each raw V point, train nested physical symmetry stages')
+    staged.add_options(sp,'sym-')
+    if '--help' in sys.argv or '-h' in sys.argv:
+        production_parser().print_help()
+        print('\nOptional sequential symmetry restoration:')
+        sp.print_help()
+        return
+    sym,raw_args=sp.parse_known_args(sys.argv[1:])
+    sys.argv=[sys.argv[0],*raw_args]
+    flags=vars(sym)
+    workflow={}
+    scan_context={}
+    def preflight(g,a):
+        root=Path(a['output']).resolve()
+        saved=root/'symmetry_workflow.json'
+        old=json.loads(saved.read_text()) if saved.exists() else {}
+        active=flags['restore_symmetry'] if flags['restore_symmetry'] is not None else old.get('enabled',False)
+        if not active:
+            return
+        inherited=old.get('options',{})
+        if not inherited:
+            inherited=dict(threads=a.get('pf_threads',1),chains=a['chains'])
+        opts=staged.resolved(flags,inherited)
+        staged.plan(g,opts)  # reject incompatible TR/K or point/torus before training
+        if not a.get('measure_orders',False):
+            print('[symmetry] raw orders disabled; identity-state measurement will provide the baseline',flush=True)
+        if saved.exists() and old.get('options',{}).get('tag')==opts['tag']:
+            keys=set(opts)-{'x_order','y_order','auto_scan','scan_root'}
+            if any(old['options'].get(k)!=opts[k] for k in keys):
+                raise ValueError('Saved staged workflow options changed; use a new --sym-tag')
+        workflow.update(opts)
+        scan_context['root']=root
+        # Store in the raw scan root, not the immutable raw training settings.
+        root.mkdir(parents=True,exist_ok=True)
+        runner.write_json(saved,dict(enabled=True,options=opts))
+    def after_point(run,row,a):
+        if workflow:
+            suffix='' if workflow['tag']=='default' else '_'+workflow['tag']
+            staged.run_workflow(run,run/('symmetry_stages'+suffix),workflow)
     runner.parser=production_parser
     runner.resolve_arguments=resolve_fullpf_arguments
-    runner.main(result_name='fullpf_branch_scan')
+    runner.main(result_name='fullpf_branch_scan',point_callback=after_point,preflight=preflight)
+    # Analyze once per completed/paused seed scan, not after every V point.
+    if workflow:
+        staged.scan(Path(workflow.get('scan_root') or scan_context['root']),workflow)
 
 
 if __name__=='__main__':
