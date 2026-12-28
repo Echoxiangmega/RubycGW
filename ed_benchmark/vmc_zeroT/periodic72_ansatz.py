@@ -131,6 +131,7 @@ class Periodic72Trial(FullSpaceTrial):
             seed = 'random_'+kind
             amplitude = self.random_amplitude
         form = {'pf_s':'s','pf_dplus':'d+','pf_dminus':'d-',
+                'pf_dxy':'dxy','pf_dx2y2':'dx2y2',
                 'pf_f_ab':'f_ab','pf_f_nnn':'f_nnn'}.get(seed)
         rng = np.random.default_rng(rng_seed)
         if seed == 'sdw':
