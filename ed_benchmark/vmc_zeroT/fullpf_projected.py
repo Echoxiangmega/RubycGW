@@ -2,12 +2,12 @@
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
-from fullpf_sr import PfDesign, _design_array
+from fullpf_sr import PfDesign, RealTRDesign, _design_array
 
 
-def _workspace(t, batch):
+def _workspace(t, batch, norb=None):
     # Thread-local, recycled across samples and symmetry blocks.
-    return (np.empty((batch,t.norb),complex), np.empty((batch,t.nj)),
+    return (np.empty((batch,t.norb if norb is None else norb),complex), np.empty((batch,t.nj)),
             np.empty((batch,t.nb),complex), np.zeros(batch,bool),
             t.btargets,t.bvalid,t.bmats,t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns,
             np.empty((0,0),complex),np.empty((0,0,0),complex))
@@ -112,7 +112,7 @@ def probe_weights(a, budget, u):
 
 
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False):
+             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -134,7 +134,15 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     prep = t.prepare(theta)
     s = parameters(prep)
     out = np.empty((m,2) if paired else m,complex)
-    n, k = t.norb+t.nb,t.nj
+    norb = t.norb if restriction is None else restriction.norb
+    orbit = None if restriction is None else restriction.signed_orbit
+    if restriction is not None and (restriction.g is not t.g or restriction.nj!=t.nj or restriction.nb!=t.nb):
+        raise ValueError("Incompatible periodic derivative map")
+    if restriction is not None:
+        from fullpf_periodic_projection import restrict
+        restrict(t,restriction,theta)
+    n, k = norb+t.nb,t.nj
+    full_n = t.norb+t.nb
     resident = batch*t.pf_threads*(n+k)+m*k+(m*n if scratch is None else 0)
     if grad and 16*resident > max_mib*2**20:
         raise MemoryError('Projected derivatives exceed --max-mib. Reduce samples, batch or threads')
@@ -143,7 +151,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
         z.fill(0.)
     j = np.zeros((m,k),complex) if grad else None
     def run(rows):
-        data = _workspace(t,batch) if grad else None
+        data = _workspace(t,batch,norb) if grad else None
         work = _energy_scratch(s,t.edge_i,t.edge_j)
         failed = []
         for i in rows:
@@ -169,11 +177,11 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 # Never read a skipped derivative row from a recycled workspace.
                 mask = np.column_stack((wa[idx]!=0,wd[idx]!=0)) if probes and grad else None
                 el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
-                                False,data,mask,work)
+                                False,data,mask,work,orbit)
                 invalid = ~np.isfinite(el)
                 if grad:
                     data[3][:len(idx)] &= ~invalid
-                    _reduce(data,wd[idx],z[i],j[i],t.norb,invalid)
+                    _reduce(data,wd[idx],z[i],j[i],norb,invalid)
                 bad[idx] = invalid
                 total += wa[idx[~invalid]] @ el[~invalid]
                 if paired:
@@ -200,8 +208,12 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 if grad:
                     if wd[h]!=a[h]:
                         d *= wd[h]/a[h]
-                    z[i] += d[:n]
-                    j[i] += d[n:]
+                    if restriction is None:
+                        z[i] += d[:n]
+                    else:
+                        z[i,:norb] += restriction.expand.T@d[:t.norb]
+                        z[i,norb:] += d[t.norb:full_n]
+                    j[i] += d[full_n:]
     for i in range(m):
         den = _parts(logs[i],sector.coeff,sector.real)[1]
         out[i] = (out[i].real if sector.real else out[i])/den
@@ -222,11 +234,13 @@ def sr_system(t, sector, weights, local, z, j, max_mib=3072, scratch=None):
         data -= weights@data
         data *= root[:,None]
     n = t.norb
-    if not sector.real and np.allclose(j.imag,0.,rtol=0.,atol=1.e-12):
+    if sector.real:
+        design = RealTRDesign(z,j,n)
+    elif np.allclose(j.imag,0.,rtol=0.,atol=1.e-12):
         design = PfDesign(z,j.real.copy(),n)
     else:
-        # Real TR projection, or a future noninvariant Jastrow channel.
-        rows = len(weights) if sector.real else 2*len(weights)
+        # A future noninvariant Jastrow channel needs a general real design.
+        rows = 2*len(weights)
         if scratch is None and z.nbytes+j.nbytes+8*rows*t.nparam > max_mib*2**20:
             raise MemoryError('Expanded projected derivative layout exceeds --max-mib')
         design = _design_array(rows,t.nparam,scratch,float)

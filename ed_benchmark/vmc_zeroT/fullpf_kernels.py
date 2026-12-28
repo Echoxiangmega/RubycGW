@@ -791,8 +791,8 @@ def _energy_scratch(s, edge_i, edge_j):
 
 @jit
 def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
-            mask=None, scratch=None):
-    """Optionally select energy and gradient separately with mask[:,0:2]."""
+            mask=None, scratch=None, orbit=None):
+    """Optionally select energy/gradient separately; orbit ties pairing derivatives."""
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     reverse, work, local = _energy_scratch(s,edge_i,edge_j) if scratch is None else scratch
@@ -808,7 +808,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
         inv, safe = _inverse(a)
         if not need_energy:
             if joint is not None and need_grad and safe:
-                write_root(joint,b,x,filled,r,inv,pt,True)
+                write_root(joint,b,x,filled,r,inv,pt,True,orbit)
             continue
         field = jastrow_field(s,x)
         for i, u in enumerate(x):
@@ -817,7 +817,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
                     out[b] += v
         gt, h = _products(s, x, r, inv, False, local, pt)
         if joint is not None and need_grad and safe:
-            write_root(joint,b,x,filled,r,inv,gt)
+            write_root(joint,b,x,filled,r,inv,gt,False,orbit)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):
             if (filled[i] < 0) == (filled[j] < 0):
                 continue

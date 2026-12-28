@@ -6,7 +6,7 @@ J is real for logarithmic derivatives on a nonzero Monte Carlo pool.
 """
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
-from scipy.linalg.blas import zherk
+from scipy.linalg.blas import zherk, dsyrk
 from scipy.sparse.linalg import LinearOperator
 
 
@@ -141,6 +141,70 @@ class PfDesign:
             return np.concatenate((y.real, y.imag))
         return apply
 
+
+
+class RealTRDesign:
+    """Exact real TR-projected design backed by the original complex buffer.
+
+    Its interleaved [Re Z, Im Z] storage is already contiguous in memory;
+    map vectors and selected columns into physical parameter ordering instead
+    of allocating a duplicate samples-by-parameters real Jacobian.
+    """
+    dtype=np.dtype(float)
+    def __init__(self,z,j,norb):
+        if z.dtype!=np.complex128 or not z.flags.c_contiguous:
+            raise ValueError('Expect C-contiguous complex128 derivative buffer')
+        self.x=z.view(np.float64)
+        self.j=np.ascontiguousarray(j.real)
+        self.n=norb
+        self.b=z.shape[1]-norb
+        self.k=self.j.shape[1]
+        self.shape=(len(z),2*(norb+self.b)+self.k)
+        self.nbytes=self.x.nbytes+self.j.nbytes
+        zidx=np.arange(norb+self.b)
+        self.codes=np.r_[2*zidx[:norb],2*zidx[:norb]+1,-1-np.arange(self.k),
+                         2*zidx[norb:],2*zidx[norb:]+1]
+        self.sign=np.r_[np.ones(norb),-np.ones(norb),np.ones(self.k),
+                        np.ones(self.b),-np.ones(self.b)]
+    def __len__(self):
+        return self.shape[0]
+    def finite(self):
+        return np.isfinite(self.j).all() and all(np.isfinite(self.x[i:i+64]).all() for i in range(0,len(self.x),64))
+    def _parts(self,v):
+        n,b,k=self.n,self.b,self.k
+        z=np.empty(2*(n+b),float)
+        z[:2*n:2]=v[:n];z[1:2*n:2]=-v[n:2*n]
+        z[2*n::2]=v[2*n+k:2*n+k+b];z[2*n+1::2]=-v[2*n+k+b:]
+        return z,v[2*n:2*n+k]
+    def _pack(self,v,j,sign=-1):
+        n=self.n
+        return np.r_[v[:2*n:2],sign*v[1:2*n:2],j,v[2*n::2],sign*v[2*n+1::2]]
+    def __matmul__(self,v):
+        z,j=self._parts(v)
+        return self.x@z+self.j@j
+    def transpose_product(self,v):
+        return self._pack(self.x.T@v,self.j.T@v)
+    @property
+    def T(self):
+        return LinearOperator(self.shape[::-1], matvec=self.transpose_product,dtype=float)
+    def norms(self,axis):
+        if axis==0:
+            return self._pack(np.einsum('ij,ij->j',self.x,self.x),
+                              np.einsum('ij,ij->j',self.j,self.j),sign=1)
+        return np.einsum('ij,ij->i',self.x,self.x)+np.einsum('ij,ij->i',self.j,self.j)
+    def columns(self,ids):
+        out=np.empty((len(self),len(ids)),float)
+        for c,i in enumerate(ids):
+            k=self.codes[i]
+            out[:,c]=self.sign[i]*self.x[:,k] if k>=0 else self.j[:,-1-k]
+        return out
+    def dual_solver(self,shift):
+        gram=dsyrk(1.,self.x.T,trans=1,lower=1)
+        if self.k:
+            gram=dsyrk(1.,self.j.T,beta=1.,c=gram,trans=1,lower=1,overwrite_c=True)
+        gram.flat[::len(gram)+1]+=shift
+        factor=cho_factor(gram,lower=True,overwrite_a=True,check_finite=False)
+        return lambda v:cho_solve(factor,v,check_finite=False)
 
 def _design_array(m, n, scratch, dtype=complex):
     if scratch is None:

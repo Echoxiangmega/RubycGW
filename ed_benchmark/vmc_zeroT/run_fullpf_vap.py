@@ -98,9 +98,11 @@ def energy_report(t,theta,sec,v,a,stream):
     return result
 
 
-def step(t,theta,chain,v,a,burn,iteration):
+def step(t,theta,chain,v,a,burn,iteration,restriction=None):
     start = perf_counter()
-    occ,logs,stats = chain.draw(theta,a.samples,burn,a.thin)
+    from fullpf_periodic_projection import lift
+    expanded = theta if restriction is None else lift(t,restriction,theta)
+    occ,logs,stats = chain.draw(expanded,a.samples,burn,a.thin)
     drawn = perf_counter()
     sector = chain.sector
     pool = ProjectedPool(sector,occ,logs)
@@ -108,19 +110,32 @@ def step(t,theta,chain,v,a,burn,iteration):
     # when resuming. No extra random numbers are consumed during exact SR.
     probes = 0 if a.full_from and iteration >= a.full_from else a.probes
     offsets = chain.rng.random((len(pool.occ),2)) if probes else None
-    el,z,j = evaluate(t,theta,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib,
-                      probes,offsets,a.sr_scratch_dir)
+    el,z,j = evaluate(t,expanded,sector,pool.occ,pool.logs,v,True,a.batch,a.max_mib,
+                      probes,offsets,a.sr_scratch_dir,restriction=restriction)
     evaluated = perf_counter()
-    design,g,f = sr_system(t,sector,pool.weights,el,z,j,a.max_mib,a.sr_scratch_dir)
-    del z,j
-    d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
-                          solver='auto',dual_max_rows=a.dual_rows,sample_force=f)
-    if not np.isfinite(d).all() or g@d < 0:
-        raise FloatingPointError('Invalid projected SR direction')
-    delta = -a.lr*d
-    delta *= min(1.,a.max_norm/max(np.linalg.norm(delta),1.e-300),
-                 a.radius/max(np.linalg.norm(design@delta),1.e-300))
-    del design
+    from contextlib import nullcontext
+    blas = nullcontext()
+    sr_threads = getattr(a,'sr_blas_threads',0)
+    if sr_threads:
+        try:
+            from threadpoolctl import threadpool_limits
+            blas = threadpool_limits(limits=sr_threads,user_api='blas')
+        except ImportError:
+            raise RuntimeError('Install threadpoolctl to use --sr-blas-threads')
+    with blas:
+        design,g,f = sr_system(t if restriction is None else restriction,sector,pool.weights,el,z,j,a.max_mib,a.sr_scratch_dir)
+        del z,j
+        d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
+                              solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
+                              precondition_rank=getattr(a,'sr_precondition_rank',64))
+        if not np.isfinite(d).all() or g@d < 0:
+            raise FloatingPointError('Invalid projected SR direction')
+        delta = -a.lr*d
+        delta *= min(1.,a.max_norm/max(np.linalg.norm(delta),1.e-300),
+                     a.radius/max(np.linalg.norm(design@delta),1.e-300))
+        info['sr_blas_limit'] = sr_threads
+        info['sr_design_bytes'] = design.nbytes
+        del design
     solved = perf_counter()
     energy = float((pool.weights@el).real)
     accepted = False
@@ -128,14 +143,15 @@ def step(t,theta,chain,v,a,burn,iteration):
     ess = 0.
     for attempt in range(a.max_backtracks+1):
         new = theta+delta
+        new_full = new if restriction is None else lift(t,restriction,new)
         try:
-            candidate_logs,w,ess = pool.reweight(t.prepare(new))
+            candidate_logs,w,ess = pool.reweight(t.prepare(new_full))
         except (ValueError,FloatingPointError):
             ess = 0.
         if ess >= a.min_ess:
             if a.control == 'energy':
                 mask = w > 0
-                test,_,_ = evaluate(t,new,sector,pool.occ[mask],candidate_logs[mask],v,
+                test,_,_ = evaluate(t,new_full,sector,pool.occ[mask],candidate_logs[mask],v,
                                      batch=a.batch)
                 candidate = float((w[mask]@test).real)
                 accepted = candidate <= energy+1.e-4*(g@delta)
@@ -145,7 +161,8 @@ def step(t,theta,chain,v,a,burn,iteration):
             theta = new
             break
         delta *= .5
-    chain.retain_endpoints(theta,pool,candidate_logs if accepted else pool.logs)
+    chain.retain_endpoints(theta if restriction is None else lift(t,restriction,theta),
+                           pool,candidate_logs if accepted else pool.logs)
     end = perf_counter()
     row = dict(E_per_site=energy/t.g.Ns,
                reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
@@ -226,6 +243,20 @@ def completed_report(out,key,hashes,theta,steps,need_before):
 
 def run(a):
     t,theta,cfg,initial_hash = read_start(a.run,a.threads,a.initial)
+    parent_hash=initial_hash
+    if getattr(a,'release_periodic72',False):
+        from fullpf_periodic_projection import periodic_trial,release_perturbation
+        if not cfg.get('restricted_periodic72'):
+            raise ValueError('Release requires an expanded periodic72 stage')
+        p=periodic_trial(t,cfg)
+        theta,release_norm=release_perturbation(t,p,theta,a.release_jitter,a.release_seed)
+        initial_hash=digest(theta)
+        cfg['restricted_periodic72']=False
+        cfg.pop('quotient_images',None)
+        cfg['released_periodic72']=True
+        cfg['release_relative_norm']=release_norm
+    elif cfg.get('restricted_periodic72'):
+        raise ValueError('Use periodic72 restricted training or explicitly --release-periodic72')
     t.global_probability = a.global_probability
     t.balanced_probability = a.balanced_probability
     t.global_filter = a.global_filter
@@ -250,6 +281,13 @@ def run(a):
         signature.pop('eval_probes')
     if signature['full_from'] == 0:
         signature.pop('full_from')
+    if signature.get('sr_blas_threads',0)==0:
+        signature.pop('sr_blas_threads',None)
+    if signature.get('sr_precondition_rank',64)==64:
+        signature.pop('sr_precondition_rank',None)
+    if not signature.get('release_periodic72',False):
+        for key in ('release_periodic72','release_jitter','release_seed'):
+            signature.pop(key,None)
     model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells')}
     model.update(Ns=t.g.Ns,Nf=t.nf)
     key = hashlib.sha256(json.dumps([model,initial_hash,signature],
@@ -263,7 +301,7 @@ def run(a):
     # projector replaces the preceding one when chaining stages.
     previous = cfg.get('projection')
     cfg.update(trial_kind='fullpf_vap',projection=sector.description(),vap=options,
-               source_run=str(a.run.resolve()),source_theta_sha256=initial_hash,
+               source_run=str(a.run.resolve()),source_theta_sha256=parent_hash,
                source_projection=previous,run_dir=str(out.resolve()),steps=a.steps,
                samples=a.samples,eval_samples=a.eval_samples,chains=a.chains,
                burn=a.burn,thin=a.thin,eval_burn=a.eval_burn,rng_seed=a.seed,
@@ -309,8 +347,10 @@ def run(a):
     # a VAP run's before.json, allowing like-for-like comparisons.
     result = energy_report(t,theta,sector,v,a,2 if a.steps else 1)
     summary = dict(**model,**result,projection=sector.description(),source_hashes=hashes,
+                   computed_projection_images=len(sector.coeff),restricted_periodic72=False,
+                   release_relative_norm=cfg.get('release_relative_norm'),
                    steps_completed=len(history),updates=sum(r['accepted'] for r in history),
-                   initial_parameter_sha256=initial_hash,final_parameter_sha256=digest(theta),
+                   initial_parameter_sha256=initial_hash,source_theta_sha256=parent_hash,final_parameter_sha256=digest(theta),
                    before=first)
     if first is not None:
         summary['change_per_site'] = result['E_per_site']-first['E_per_site']
@@ -337,6 +377,9 @@ def main(argv=None):
     p.add_argument('--global-filter',action='store_true',help='Early Jastrow test for global proposals')
     p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
+    p.add_argument('--release-periodic72',action='store_true',help='Untie a periodic72-derived expanded state, add H-breaking noise')
+    p.add_argument('--release-jitter',type=float,default=.005,help='Relative norm of nonperiodic pairing perturbation')
+    p.add_argument('--release-seed',type=int,default=93012)
     p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
     p.add_argument('--resume',action='store_true',help='Resume VAP to --steps total updates attempted')
     p.add_argument('--reuse-complete',action='store_true',
@@ -352,7 +395,8 @@ def main(argv=None):
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),
-                       ('batch',16),('probes',0),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5)):
+                       ('batch',16),('probes',0),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5),
+                       ('sr-blas-threads',0),('sr-precondition-rank',64)):
         p.add_argument('--'+name,type=int,default=value)
     for name,value in (('shift',.05),('lr',.01),('max-norm',.25),('radius',.1),
                        ('cg-tol',1.e-6),('min-ess',.6),('global-probability',.01),
@@ -369,7 +413,7 @@ def main(argv=None):
         p.error('Need positive --correction-span and nonnegative --full-from with --probes')
     if a.probes and (a.probes<2 or a.control!='overlap'):
         p.error('Use >=2 image probes with overlap control, or 0 for the full sum')
-    if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or min(a.burn,a.eval_burn)<0
+    if (a.steps<0 or a.seed<0 or a.max_backtracks<0 or a.sr_blas_threads<0 or a.sr_precondition_rank<1 or min(a.burn,a.eval_burn)<0
             or min(a.batch,a.threads,a.cg_maxiter,a.max_mib,a.thin,a.eval_thin,a.samples)<1
             or a.chains<2 or a.eval_samples<4*a.chains or a.eval_samples%a.chains or a.samples%a.chains
             or not 0 < a.min_ess <= 1 or (a.resume and not a.steps)

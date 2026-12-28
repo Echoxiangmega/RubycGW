@@ -217,7 +217,7 @@ def main():
             print('[symmetry] raw orders disabled; identity-state measurement will provide the baseline',flush=True)
         if saved.exists() and old.get('options',{}).get('tag')==opts['tag']:
             keys=set(opts)-{'x_order','y_order','auto_scan','scan_root'}
-            if any(old['options'].get(k)!=opts[k] for k in keys):
+            if any(old['options'].get(k,staged.DEFAULTS.get(k))!=opts[k] for k in keys):
                 raise ValueError('Saved staged workflow options changed; use a new --sym-tag')
         workflow.update(opts)
         scan_context['root']=root

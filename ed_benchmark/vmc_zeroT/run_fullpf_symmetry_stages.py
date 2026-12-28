@@ -22,7 +22,7 @@ DEFAULTS=dict(momentum='gamma',point='A1',tr=True,phase=0.,
     thin=2,eval_thin=4,lr=.01,shift=.05,global_probability=.01,balanced_probability=.4,
     correction_span=1,probes=0,eval_probes=0,correlation_probes=0,order_probes=0,
     full_from=0,origins=2,basis='off',intermediate_basis='off',seed=30800,micro=None,
-    max_mib=3072,sr_scratch_dir=None,global_filter=False,local_filter=False,
+    max_mib=3072,batch=16,sr_blas_threads=0,sr_precondition_rank=64,sr_scratch_dir=None,global_filter=False,local_filter=False,
     x_order='S_LC_opposite',y_order='CO_ps_xy_qmax',auto_scan=True,scan_root=None,tag='default')
 
 
@@ -59,9 +59,9 @@ def resolved(options,inherited=None):
             or a['eval_samples']<4*a['chains'] or a['order_samples']<a['chains']
             or any(a[k]%a['chains'] for k in ('samples','eval_samples','order_samples'))
             or min(a[k] for k in ('translation_steps','point_steps','tr_steps','burn','eval_burn','raw_burn'))<0
-            or min(a[k] for k in ('thin','eval_thin','origins','correction_span','max_mib'))<1
+            or min(a[k] for k in ('thin','eval_thin','origins','correction_span','max_mib','batch','sr_precondition_rank'))<1
             or any(a[k]<0 or a[k]==1 for k in ('probes','eval_probes','correlation_probes','order_probes'))
-            or not a['tag'] or not a['tag'].replace('-','').replace('_','').isalnum()):
+            or a['sr_blas_threads']<0 or not a['tag'] or not a['tag'].replace('-','').replace('_','').isalnum()):
         raise ValueError('Invalid staged sampling budget, probes or tag')
     if a['full_from'] and not a['probes']:
         raise ValueError('full-from requires stochastic training probes')
@@ -138,7 +138,7 @@ def train_args(a,s,source,out,seed):
           '--point',s['point'],'--skip-before']
     for key in ('samples','eval_samples','chains','threads','burn','eval_burn','raw_burn',
                 'thin','eval_thin','lr','shift','global_probability','balanced_probability',
-                'correction_span','probes','eval_probes','full_from','micro','max_mib','sr_scratch_dir'):
+                'correction_span','probes','eval_probes','full_from','micro','max_mib','sr_scratch_dir','batch','sr_blas_threads','sr_precondition_rank'):
         if a[key] is not None:
             args+=['--'+key.replace('_','-'),a[key]]
     for key in ('global_filter','local_filter'):
@@ -225,6 +225,9 @@ def run_workflow(raw,out,a):
               plan=stages)
     if manifest.exists():
         previous=read(manifest)
+        # New controls with legacy defaults do not invalidate saved stage plans.
+        for k in ('batch','sr_blas_threads','sr_precondition_rank'):
+            previous.setdefault('options',{}).setdefault(k,DEFAULTS[k])
         if any(previous.get(k)!=v for k,v in spec.items()):
             raise ValueError(f'Workflow settings or raw state changed: {out}; use a new --tag/output')
     # Legacy raw outputs use identical definitions. If absent, measure the

@@ -164,6 +164,8 @@ if [[ "${RESTORE_SYMMETRY:-0}" == 1 ]]; then
     --sym-correction-span "${SYM_CORRECTION_SPAN:-1}" --sym-probes "${SYM_PROBES:-0}"
     --sym-eval-probes "${SYM_EVAL_PROBES:-0}" --sym-correlation-probes "${SYM_CORRELATION_PROBES:-0}"
     --sym-order-probes "${SYM_ORDER_PROBES:-0}" --sym-full-from "${SYM_FULL_FROM:-0}"
+    --sym-batch "${SYM_BATCH:-16}" --sym-max-mib "${SYM_MAX_MIB:-3072}"
+    --sym-sr-blas-threads "${SYM_SR_BLAS_THREADS:-0}" --sym-sr-precondition-rank "${SYM_SR_PRECONDITION_RANK:-64}"
     --sym-basis "${SYM_BASIS:-ab}" --sym-intermediate-basis "${SYM_INTERMEDIATE_BASIS:-off}"
     --sym-x-order "${SYM_X_ORDER:-S_LC_opposite}" --sym-y-order "${SYM_Y_ORDER:-CO_ps_xy_qmax}"
     --sym-scan-root "${SCAN_ROOT:-$OUT_ROOT}" --sym-tag "${SYM_TAG:-default}")

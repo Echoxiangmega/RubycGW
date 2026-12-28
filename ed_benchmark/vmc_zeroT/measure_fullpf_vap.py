@@ -58,6 +58,13 @@ def main(argv=None):
     t,theta,_,digest = read_start(a.run,a.threads)
     cfg = json.loads((a.run/'config.json').read_text())
     sec = measured_sector(t.g,cfg)
+    if cfg.get('restricted_periodic72'):
+        from fullpf_periodic_projection import periodic_trial,restrict,quotient
+        p = periodic_trial(t,cfg)
+        restrict(t,p,theta)  # Never shorten the group for a released wavefunction.
+        sec = quotient(p,sec)
+        if cfg.get('quotient_images') != len(sec.coeff):
+            raise ValueError('Stored quotient image count disagrees with exact subgroup')
     v = cfg['vap']
     if a.correction_span is None:
         a.correction_span = v.get('correction_span',1)
@@ -85,11 +92,15 @@ def main(argv=None):
     if not a.skip_quantum_numbers:
         from fullpf_quantum_numbers import diagnose
         quantum = diagnose(t,theta,sec,x,logs,a.chains)
+        quantum['computed_images'] = len(sec.coeff)
+        quantum['sector'] = cfg['projection']
         write_json(a.output/'quantum_numbers.json',quantum)
         summary['quantum_numbers'] = quantum
     if a.basis != 'off':
         summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj))
     summary.update(source_theta_sha256=digest,sampling_seconds=dt,sampler=stats,
+                   projection=cfg['projection'],computed_projection_images=len(sec.coeff),
+                   restricted_periodic72=cfg.get('restricted_periodic72',False),
                    Ns=t.g.Ns,Nf=t.nf,V=cfg['V'],t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],
                    seed=cfg.get('seed'),evaluation_rng_seed=a.seed,observables_rng_seed=a.seed+1,
                    measurement=options)

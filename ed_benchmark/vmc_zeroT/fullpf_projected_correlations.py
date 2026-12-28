@@ -16,7 +16,7 @@ from unrestricted_observables import OrderAccumulator, measure_orders
 from unrestricted_ansatz import Evaluation
 
 
-def plans(trial, acc, translational):
+def plans(trial, acc, translational, subgroup=None):
     g = trial.g
     tri = np.asarray(acc.triangles, dtype=np.int64)
     nt = len(tri)
@@ -40,17 +40,23 @@ def plans(trial, acc, translational):
                 a = int(np.where(lp==ops[0][1])[0][0])
                 b = int(np.where(lp==ops[1][1])[0][0])
                 coeff[h,a,b,ax+1] += val
-    if not translational:
+    if not translational and subgroup is None:
         return sites, coeff, np.arange(nt), None
-    zero = g.reduce((0,0))[0]
-    refs = np.array([lookup[tuple(range(6*zero+3*s,6*zero+3*s+3))] for s in range(2)])
-    perms = np.array([[lookup[tuple(sorted(g.translate(dr)[lp]))] for lp in sites]
-                      for dr in g.reps])
+    maps = [g.translate(dr) for dr in g.reps] if translational else list(subgroup)
+    perms = np.array([[lookup[tuple(sorted(p[lp]))] for lp in sites] for p in maps])
+    seen=set(); refs=[]
+    for h in range(nt):
+        if h in seen:
+            continue
+        orb=set(perms[:,h].tolist())
+        if len(orb)!=len(maps) or seen.intersection(orb):
+            raise ValueError('Translation action must have disjoint equal-sized orbits')
+        seen.update(orb);refs.append(h)
+    refs=np.array(refs,dtype=np.int64)
     if len(np.unique(perms[:,refs].ravel())) != nt:
         raise ValueError('Triangle translation orbit does not cover lattice')
     # Check that translation preserves every component in the physical frame.
-    for dr,perm in zip(g.reps,perms):
-        p = g.translate(dr)
+    for p,perm in zip(maps,perms):
         for h in range(nt):
             order = [int(np.where(sites[perm[h]]==k)[0][0]) for k in p[sites[h]]]
             if not np.allclose(coeff[h],coeff[perm[h]][order][:,order]):
@@ -213,13 +219,13 @@ def expand_gram(gram, anchors, perms, nt):
     return out
 
 
-def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210):
+def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,subgroup=None):
     start = perf_counter()
     n = np.zeros((len(x),trial.g.Ns))
     np.put_along_axis(n,x,1.,axis=1)
     weights = np.ones(len(x))/len(x)
     acc = OrderAccumulator(trial,weights)
-    sites,op,anchors,perms = plans(trial,acc,sec.q is not None)
+    sites,op,anchors,perms = plans(trial,acc,sec.q is not None,subgroup)
     prep = trial.prepare(theta)
     s = parameters(prep)
     edges = np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64)

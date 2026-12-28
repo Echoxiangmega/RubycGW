@@ -9,7 +9,7 @@ from numba import njit
 
 
 @njit(cache=True, nogil=True, fastmath=False)
-def write_root(buffers, b, x, filled, r, inv, product, from_right=False):
+def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=None):
     """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic.
 
     Supply gt for a joint evaluation. If from_right, supply only (F R.T).T
@@ -50,7 +50,12 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False):
             base = site*(2*ns-site-1)//2-site-1
             for j, v in enumerate(x):
                 if v > site:
-                    z[b,base+v] = inv[j,i]
+                    if orbit is None:
+                        z[b,base+v] = inv[j,i]
+                    else:
+                        code=orbit[site,v]
+                        if code:
+                            z[b,abs(code)-1] += (1 if code>0 else -1)*inv[j,i]
             continue
         # One row of C R, followed by a sparse-row outer product. Avoid
         # materializing R or differentiating each pair of backflow legs.
@@ -65,7 +70,12 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False):
                 base = u*(2*ns-u-1)//2-u-1
                 v = r[i,t]
                 for j in range(u+1,ns):
-                    z[b,base+j] += v*row[j]
+                    if orbit is None:
+                        z[b,base+j] += v*row[j]
+                    else:
+                        code=orbit[u,j]
+                        if code:
+                            z[b,abs(code)-1] += (1 if code>0 else -1)*v*row[j]
     for k in range(len(jmat)):
         value = jc[k]
         for i, site in enumerate(x):

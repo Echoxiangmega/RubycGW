@@ -378,3 +378,95 @@ python ed_benchmark/vmc_zeroT/collect_fullpf_vap_scan.py SCAN_ROOT
 后一命令仍输出之前的关联随 V 曲线；对 staged workflow 只把最终对称性
 级别视为 projected 结果，避免将中间较少约束的 VAP 与全对称 VAP 混为一条
 “最低能量”曲线。
+
+## 大尺寸 VAP 内存与 SR 调优（精确）
+
+TR 投影后的实 SR 矩阵不需要再从复导数矩阵复制一份：
+`RealTRDesign` 用原有复导数缓冲区的交错实/虚视图完成实参数顺序下的
+矩阵和转置向量乘积。Jastrow 的实块独立存储；CG/预条件器/小样本
+Woodbury 都使用同一精确线性算符。大尺寸默认仍完整群像求和。
+
+288-site、8192 样本可能超过旧 VAP 的默认 3072 MiB 安全上限。
+在有足够内存的计算节点上可显式设定 `SYM_MAX_MIB=8192`；
+对后启动的 staged Slurm 脚本使用 `MAX_MIB=8192`。
+大体系建议测试 `SYM_BATCH=64` 和 `SYM_SR_BLAS_THREADS=3`
+（后启动使用 `BATCH=64 SR_BLAS_THREADS=3`），只调整群像批处理
+与 SR BLAS 线程，不减少群像或改变 SR 方程。SR precondition rank 可用
+`SYM_SR_PRECONDITION_RANK` / `SR_PRECONDITION_RANK` 设置，默认 64。
+群像随机探测仍为独立可选项，不因这里的优化而自动启用。
+
+## 独立的 72 周期性预训练 + 精确约简 + 完整 PF 精修路线
+
+这一入口不同于之前的 `slurm_fullpf_only_cpu.sh`，不会覆盖已有的
+unrestricted 计算目录。物理系统仍是 (72 L_1L_2) site；**不是**先
+在 72 site 物理小簇上算再据此代替 288-site 结果。前期只约束
+配对矩阵在 72-site 超胞平移下不变，其他微观跃迁、投影后的能量、采样
+与空间关联仍然在完整物理环面计算。
+
+默认顺序：
+1. raw72：优化 72 周期性 PF（实际 288-site MC）；默认 raw 用 energy
+   control，后续投影用 overlap control。
+2. translation → point → TR：每级以上一级的受限系数启动，使用
+   所选物理对称群的**精确右陪集约简**，同时直接计算受限导数。
+3. release：把受限系数精确展开到完整 PF，加入相对范数
+   `RELEASE_JITTER=0.005` 的、只沿非周期子空间的 F 扰动；
+   然后使用原完整物理群（不再约简）进行 `RELEASE_STEPS` 次
+   不受限 SR 精修。Jastrow/backflow 不因这个扰动而变化。
+   严格周期性起点的完整投影梯度可能恰好留在周期性切空间，故不应把
+   单纯展开、零扰动的若干步误认为检验了所有不受限自由度。
+
+在 Γ+C3+TR、288 sites、2×2 个 72 超胞的情况下：
+- 独立参数数 82,671 → 20,463（默认四层 Jastrow、键 backflow）；
+- 群像 144 → 36，若选 C3v A1 则 288 → 72；
+- 约简只在精确周期性的受限阶段成立，release 自动恢复全群像。
+- 若指定的总动量在 72 超胞平移子群上有非平凡特征标，则此受限
+  Pfaffian 经该投影后为零；入口会明确拒绝，不会偷偷更换动量。
+  单一 K/K′ 加 TR 的限制仍与旧脚本一致。
+
+### 新 Slurm 脚本
+
+保持原来 32 seed array 使用方式：
+
+```bash
+GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES="4 3.8 3.6" \
+  OUT_ROOT=results/periodic72_hybrid_288 \
+  RAW_STEPS=120 CONT_STEPS=80 TRANSLATION_STEPS=24 POINT_STEPS=24 TR_STEPS=24 \
+  RELEASE_STEPS=12 RELEASE_JITTER=0.005 MOMENTUM=gamma POINT=c3 TR=1 \
+  RAW_SAMPLES=2048 SAMPLES=8192 EVAL_SAMPLES=4096 ORDER_SAMPLES=2048 \
+  SWEEP_SIZE=55 MAX_MIB=8192 BATCH=64 SR_BLAS_THREADS=3 BASIS=off \
+  sbatch ed_benchmark/vmc_zeroT/slurm_periodic72_hybrid_cpu.sh
+```
+
+- `POINT=c3` 是这个新路线默认值；也可选 A1/A2/E 等合法点群扇区。
+  原 full-PF staged 脚本的 A1 默认不变。
+- 对每个 V，raw 的 warm start 来自上一 V 的 **raw72**，不会从
+  已释放的全 PF 参数错误地重新压缩。不同 V 的完整精修独立进行。
+- `START_PERIODIC_RUN=/path/to/old/periodic72/run` 可读已完成的
+  周期性 raw 结果作为起点；用单一 seed/array task，`RAW_STEPS=0`
+  跳过进一步 raw 训练。会核对尺寸、粒子数、跳跃和参数哈希。
+- `RELEASE_STEPS=0` 只测展开并扰动后的 PAV，不是完整不受限精修；
+  正文应用请保留正的优化步数。所有阶段的训练样本和步数均可调整。
+- 中间阶段默认不测昂贵的 SC；最终 `BASIS=ab` 同时测配对和 n(k)，
+  `BASIS=off` 只测 LC/CO/CDW 和量子数。
+- 同一输出目录兼容设置下自动续跑。受限阶段 checkpoint 在
+  `restricted_checkpoint/`，`reduced_params.npz` 是优化变量；
+  `final_params.npz` 则保存精确展开后的完整参数、用于现有分析器。
+  新预算、不同初态或扇区请用新 OUT_ROOT。
+- 旧 unrestricted 脚本与参数仍可独立使用。Python 接口为
+  `python ed_benchmark/vmc_zeroT/run_periodic72_hybrid_vscan.py --help`。
+
+每个 V/seed 输出与现有相同定义的关联量，保存 `symmetry_stages.json`
+及各级能量/量子数和参数哈希。原扫描分析与每 V 两类 LC–CO 图会
+自动生成；`release` 是最终胜出态，将其真实父链与各阶段能量选优
+分开。每个 array task 完成后收集；全扫描很大时可设 `AUTO_SCAN=0`
+最后手动调用 `collect_fullpf_symmetry_stages.py` 和
+`collect_fullpf_vap_scan.py`。
+
+**精确提速**：局域能量 kernel 直接将每个 F 导数分量累加到对应的
+带符号周期轨道（包括零振幅 fallback）；不必先为每个样本保存
+完整的 288-site F 导数矩阵。TR 的 SR 使用复导数缓冲区的实视图，
+避免重复的实 Jacobian。退出受限阶段后，自动回到完整矩阵导数和
+完整群采样。默认 probes=0；`PROBES` 只在明确开启时用于训练，
+release 的训练、能量验证及最终关联测量强制完整群求和。72 周期预训练并非对最终热力学相的断言，
+在关键 V 请比较 release 后的独立能量误差、LC、CO、CDW 与直接
+不受限路径和更大系统的结果。
