@@ -26,8 +26,9 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --seed-index "$idx" --scan-mode "${SCAN_MODE:-continuation}" --direction "${DIRECTION:-down}"
       --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
       --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --batch "${BATCH:-64}" --max-mib "${MAX_MIB:-8192}"
-      --raw-steps "${RAW_STEPS:-120}" --continuation-steps "${CONT_STEPS:-80}"
-      --raw-samples "${RAW_SAMPLES:-2048}" --raw-lr "${RAW_LR:-0.02}" --raw-shift "${RAW_SHIFT:-0.05}"
+      --raw-steps "${RAW_STEPS:-${ANCHOR_ITER:-120}}" --continuation-steps "${CONT_STEPS:-${CONT_ITER:-80}}"
+      --raw-samples "${RAW_SAMPLES:-2048}" --raw-schedule "${RAW_SCHEDULE:-four-stage-decay}"
+      --lr-decay-parts "${LR_DECAY_PARTS:-5}" --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
       --translation-steps "${TRANSLATION_STEPS:-24}" --point-steps "${POINT_STEPS:-24}"
       --tr-steps "${TR_STEPS:-24}" --release-steps "${RELEASE_STEPS:-12}" --release-jitter "${RELEASE_JITTER:-0.005}"
       --momentum "${MOMENTUM:-gamma}" --point "${POINT:-c3}" --phase "${PHASE:-0}"
@@ -40,6 +41,18 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --correlation-probes "${CORRELATION_PROBES:-0}" --order-probes "${ORDER_PROBES:-0}"
       --x-order "${X_ORDER:-S_LC_opposite}" --y-order "${Y_ORDER:-CO_ps_xy_qmax}"
       --scan-root "${SCAN_ROOT:-$OUT_ROOT}" --output "$OUT_ROOT/task_$idx")
+# Only raw updates follow this schedule; projection and release still use LR/SHIFT.
+# Optional familiar controls from the older four-stage fullpf script.
+for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_SWITCH1 CONT_SWITCH2 CONT_SWITCH3 \
+    ANCHOR_LR ANCHOR_LR_MID ANCHOR_LR_TRANSITION ANCHOR_LR_REFINE CONT_LR CONT_LR_MID CONT_LR_TRANSITION CONT_LR_REFINE \
+    ANCHOR_SHIFT ANCHOR_SHIFT_MID ANCHOR_SHIFT_TRANSITION ANCHOR_SHIFT_REFINE CONT_SHIFT CONT_SHIFT_MID CONT_SHIFT_TRANSITION CONT_SHIFT_REFINE \
+    TRAIN_SAMPLES_EARLY TRAIN_SAMPLES_LATE TRAIN_SAMPLES_TRANSITION TRAIN_SAMPLES_REFINE; do
+    if [[ -n "${!name:-}" ]]; then
+        option="${name,,}"; args+=("--${option//_/-}" "${!name}")
+    fi
+done
+if [[ "${FINAL_CONTINUATION:-0}" == 1 ]]; then args+=(--final-continuation); fi
+if [[ -n "${FINAL_CONTINUATION_STEPS:-}" ]]; then args+=(--final-continuation-steps "$FINAL_CONTINUATION_STEPS"); fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ "${AUTO_SCAN:-1}" == 0 ]]; then args+=(--no-auto-scan); fi

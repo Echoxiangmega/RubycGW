@@ -432,15 +432,44 @@ GEOMETRY=fullpf72 L1=2 L2=2 FILLING=11/36 V_VALUES="4 3.8 3.6" \
   OUT_ROOT=results/periodic72_hybrid_288 \
   RAW_STEPS=120 CONT_STEPS=80 TRANSLATION_STEPS=24 POINT_STEPS=24 TR_STEPS=24 \
   RELEASE_STEPS=12 RELEASE_JITTER=0.005 MOMENTUM=gamma POINT=c3 TR=1 \
-  RAW_SAMPLES=2048 SAMPLES=8192 EVAL_SAMPLES=4096 ORDER_SAMPLES=2048 \
+  RAW_SAMPLES=8192 SAMPLES=8192 EVAL_SAMPLES=4096 ORDER_SAMPLES=2048 \
   SWEEP_SIZE=55 MAX_MIB=8192 BATCH=64 SR_BLAS_THREADS=3 BASIS=off \
   sbatch ed_benchmark/vmc_zeroT/slurm_periodic72_hybrid_cpu.sh
 ```
 
 - `POINT=c3` 是这个新路线默认值；也可选 A1/A2/E 等合法点群扇区。
   原 full-PF staged 脚本的 A1 默认不变。
-- 对每个 V，raw 的 warm start 来自上一 V 的 **raw72**，不会从
-  已释放的全 PF 参数错误地重新压缩。不同 V 的完整精修独立进行。
+- **只有 raw 使用四阶段训练**（early / late / transition / refine），
+  第 2、3 阶段内部沿用原先 5 段几何衰减（因子 0.8409）。
+  默认 `RAW_STEPS=120` 的分界为 40/86/106；后续
+  `CONT_STEPS=80` 分界为 18/43/65。每个阶段的基准 LR：
+  首点 0.03/0.02/0.01/0.005，续算 0.015/0.0075/0.00375/0.001875；
+  SR shift 为 0.10/0.05/0.05/0.05。默认样本按
+  `RAW_SAMPLES` 的 1/8、1/4、1/2、1（向下取整到整链帧）递增，
+  例如 `RAW_SAMPLES=8192` 即 1024/2048/4096/8192。
+  `ANCHOR_SWITCH1/2/3`、`CONT_SWITCH1/2/3`（环境变量分别写全），
+  `ANCHOR_LR[_MID/_TRANSITION/_REFINE]`、`CONT_LR[...]`、
+  相应 `*_SHIFT`、`TRAIN_SAMPLES_EARLY/LATE/TRANSITION/REFINE`，
+  以及 `LR_DECAY_PARTS/FACTOR` 均可调。统一 `RAW_LR` 按首点
+  起始 LR 比例缩放两套学习率；`RAW_SHIFT` 设置各阶段统一 shift；
+  显式阶段参数优先。`RAW_SCHEDULE=constant` 恢复旧固定参数路径
+  （可继续旧 checkpoint），默认不改变之前的总迭代预算。
+  平移、点群、TR、release 始终用固定 `LR/SHIFT/SAMPLES`，不做四阶段。
+- V 扫描默认 **raw→raw**：每个 seed 的上一 V raw72 独立续算，
+  记录父 V 和参数哈希，绝不重新压缩最终 release 全 PF。
+  对称性阶段在每个 V 从当点 raw 重新开始。
+- 若要检验滞后/亚稳态，可设置 `FINAL_CONTINUATION=1`：
+  第一 V 共用最终 release，之后另开完全不受限的 final→final 分支，
+  在新 V 保持相同投影扇区直接用前一 V 的参数完成固定
+  `FINAL_CONTINUATION_STEPS`（默认 RELEASE_STEPS）步 SR，
+  不重复加扰动、不退回周期性约束、不覆盖 raw 或 main release。
+  每条分支保持自己的延续态，不因单次 MC 能量排序交换参数。
+  每个 V 输出 `final_branch_comparison.json`，每 seed 输出
+  `final_branch_comparison_<seed>.csv`（两条最终路线独立评估的能量、
+  LC/CO/CDW、误差、能量差及合并误差、名义较低能量分支）。
+  原有两张 LC–CO 对称性轨迹仍只沿当前 V 的真实 raw 父链；
+  跨 V 竞争分支另行比较，不能伪装成同 V raw 的投影后代。
+  希望节省时间时保持默认关闭，仅对重要 V 区间开此分支。
 - `START_PERIODIC_RUN=/path/to/old/periodic72/run` 可读已完成的
   周期性 raw 结果作为起点；用单一 seed/array task，`RAW_STEPS=0`
   跳过进一步 raw 训练。会核对尺寸、粒子数、跳跃和参数哈希。

@@ -262,6 +262,20 @@ def run(a):
     t.global_filter = a.global_filter
     t.local_filter = a.local_filter
     sector = projectors(t.g,a.momentum,a.point,a.tr,a.phase)
+    source_v=cfg['V']
+    target_v=getattr(a,'target_v',None)
+    if target_v is not None:
+        if (not np.isfinite(target_v) or a.initial or getattr(a,'release_periodic72',False)
+                or cfg.get('projection')!=sector.description() or cfg.get('restricted_periodic72')
+                or not (a.run/'summary.json').is_file()):
+            raise ValueError('V continuation requires a completed unrestricted state with the same projector')
+        cfg['V']=target_v
+        cfg['source_V']=source_v
+        cfg['cross_V_continuation']=True
+        # These describe an operation on the current initial parameters, not
+        # an ancestral release performed at a different V.
+        cfg.pop('released_periodic72',None)
+        cfg.pop('release_relative_norm',None)
     v = cfg['V']
     chain = sampler(t,sector,a,0)
     out = a.output
@@ -272,6 +286,8 @@ def run(a):
     options = {k:str(x.resolve()) if isinstance(x,Path) else x for k,x in vars(a).items()}
     signature = {k:x for k,x in options.items() if k not in
                  ('resume','output','steps','max_mib','sr_scratch_dir','run','skip_before','reuse_complete')}
+    if signature.get('target_v') is None:
+        signature.pop('target_v',None)
     # Preserve the resume key of runs made before these optional controls.
     if signature['correction_span'] == 1:
         signature.pop('correction_span')
@@ -352,6 +368,8 @@ def run(a):
                    steps_completed=len(history),updates=sum(r['accepted'] for r in history),
                    initial_parameter_sha256=initial_hash,source_theta_sha256=parent_hash,final_parameter_sha256=digest(theta),
                    before=first)
+    if target_v is not None:
+        summary['source_V']=source_v
     if first is not None:
         summary['change_per_site'] = result['E_per_site']-first['E_per_site']
         if 'chain_error_per_site' in result and 'chain_error_per_site' in first:
@@ -380,6 +398,7 @@ def main(argv=None):
     p.add_argument('--release-periodic72',action='store_true',help='Untie a periodic72-derived expanded state, add H-breaking noise')
     p.add_argument('--release-jitter',type=float,default=.005,help='Relative norm of nonperiodic pairing perturbation')
     p.add_argument('--release-seed',type=int,default=93012)
+    p.add_argument('--target-v',type=float,help='Continue a completed unrestricted projected state at a new V (same projector)')
     p.add_argument('--initial',action='store_true',help='Use initial_params.npz')
     p.add_argument('--resume',action='store_true',help='Resume VAP to --steps total updates attempted')
     p.add_argument('--reuse-complete',action='store_true',

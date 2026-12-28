@@ -18,7 +18,7 @@ import run_fullpf_symmetry_stages as staged
 from periodic72_ansatz import seed_candidates, branch_rng_seed
 from fullpf_periodic_projection import periodic_trial, quotient, lift, restrict, supercell_maps
 from fullpf_symmetry import projectors
-from fullpf_projected_sampler import ProjectedSampler
+import periodic72_hybrid_schedule as raw_schedule
 
 PRESETS=['normal','sd','isd','ps_co_even','ps_co_odd','lc_same','lc_opposite',
          'sdw','pf_s','pf_dplus','pf_dxy','pf_dx2y2']
@@ -48,13 +48,14 @@ def namespace(a,level,steps,seed):
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
              eval_probes=0,control='overlap')
     if level=='raw':
-        d.update(samples=a.raw_samples,lr=a.raw_lr,shift=a.raw_shift,
+        d.update(samples=a.raw_samples,lr=.02 if a.raw_lr is None else a.raw_lr,
+                 shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
                  probes=0,full_from=0,burn=a.raw_burn_steps)
     return SimpleNamespace(**d)
 
 
-def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed):
+def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_plan=None):
     stage=Path(stage)
     stage.mkdir(parents=True,exist_ok=True)
     cpd=stage/'restricted_checkpoint';cpd.mkdir(exist_ok=True)
@@ -65,8 +66,11 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed):
     if source is not None and vap.digest(np.load(source/'final_params.npz')['theta'])!=parent_sha:
         raise ValueError('Restricted source does not match expanded starting parameters')
     v=namespace(a,level,steps,seed)
-    key=hashlib.sha256(json.dumps(dict(model=cfg,full_projection=physical.description(),
-        quotient_images=len(sec.coeff),parent_sha=parent_sha,training=vars(v)),sort_keys=True).encode()).hexdigest()
+    identity=dict(model=cfg,full_projection=physical.description(),
+        quotient_images=len(sec.coeff),parent_sha=parent_sha,training=vars(v))
+    if raw_plan is not None and raw_plan['schedule']!='constant':
+        identity['raw_schedule']=raw_plan
+    key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
     header=dict(**cfg,Ns=full.g.Ns,Nf=full.nf,restricted_periodic72=True,
                 reduced_nparam=p.nparam,expanded_nparam=full.nparam,
                 quotient_images=len(sec.coeff),steps=steps,vap=dict(vars(v),momentum='off' if physical.q is None else
@@ -76,6 +80,8 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed):
                 run_dir=str(stage),stage_key=key)
     if level!='raw':
         header.update(trial_kind='fullpf_vap',projection=physical.description())
+    elif raw_plan is not None:
+        header.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'))
     conf=stage/'config.json'
     if conf.exists() and read(conf).get('stage_key')!=key:
         raise ValueError(f'Saved restricted stage does not match input/options: {stage}')
@@ -105,8 +111,16 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed):
     print('[periodic72]',level,'V=',cfg['V'],'images',len(physical.coeff),'->',len(sec.coeff),
           'params',full.nparam,'->',p.nparam,'steps',steps,flush=True)
     for i in range(len(history),steps):
-        tp,row=vap.step(full,tp,chain,cfg['V'],v,v.burn if i else v.eval_burn,i+1,restriction=p)
-        history.append(dict(step=i+1,**row))
+        use=v; phase={}
+        if raw_plan is not None:
+            phase=raw_schedule.phase(raw_plan,i)
+            use=SimpleNamespace(**dict(vars(v),samples=phase['train_samples'],
+                                       lr=phase['learning_rate'],shift=phase['sr_shift']))
+            if (not history or history[-1].get('stage')!=phase['stage']
+                 or history[-1].get('learning_rate')!=phase['learning_rate']):
+                print('[raw schedule]',phase['stage'],'samples',use.samples,'lr',use.lr,'shift',use.shift,flush=True)
+        tp,row=vap.step(full,tp,chain,cfg['V'],use,v.burn if i else v.eval_burn,i+1,restriction=p)
+        history.append(dict(step=i+1,**phase,**row))
         vap.save(cpd,tp,chain,history,key)
         print(f'[periodic72] {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} '
               f'ESS={row["ess_fraction"]:.4f} dt={row["total_seconds"]:.1f}s',flush=True)
@@ -127,9 +141,13 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed):
                   restricted_periodic72=True,computed_projection_images=len(sec.coeff))
     if level!='raw':
         report['projection']=physical.description()
+    elif raw_plan is not None:
+        report.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'),
+                      warm_start_parameter_sha256=parent_sha if source is not None else None)
     vap.save_npz(stage/'final_params.npz',theta=expanded)
     vap.save_npz(stage/'reduced_params.npz',theta=tp)
     if level=='raw':
+        sources['periodic72_hybrid_schedule.py']=hashlib.sha256((here/'periodic72_hybrid_schedule.py').read_bytes()).hexdigest()
         # Baseline shares old observable definitions and an independent pool.
         from fullpf_projected_correlations import measure_correlations
         sampler=vap.sampler(full,sec,v,3)
@@ -170,6 +188,66 @@ def release_stage(a,source,folder,physical,s,seed):
     return out,read(out/'summary.json')
 
 
+def continue_final(a,source,folder,physical,s,seed,V):
+    """Full-VAP continuation in V; never tie parameters or project a second time."""
+    folder.mkdir(exist_ok=True)
+    opts=dict(a.opts,probes=0,full_from=0,eval_probes=0,correlation_probes=0,order_probes=0)
+    s=dict(s,steps=a.final_continuation_steps)
+    source_cfg=read(source/'config.json');source_sha=staged.param_sha(source)
+    out=staged.available_dir(folder/'state',checkpoint=s['steps']>0)
+    cmd=staged.train_args(opts,s,source,out,seed)+['--target-v',V]
+    if (out/'summary.json').exists():
+        cfg=read(out/'config.json');report=read(out/'summary.json')
+        if (cfg.get('restricted_periodic72') or cfg.get('projection')!=physical.description()
+                or cfg.get('source_theta_sha256')!=source_sha or cfg.get('source_V')!=source_cfg['V']
+                or cfg.get('V')!=V or report.get('steps_completed')!=s['steps']
+                or report.get('source_V')!=source_cfg['V'] or report.get('V')!=V):
+            raise ValueError('Saved final V continuation does not match source, sector or budget')
+        staged.param_sha(out)
+        if s['steps']:
+            # VAP validates the complete checkpoint signature and reuses the
+            # independent evaluation if its file hashes still match.
+            cmd+=['--resume','--reuse-complete']
+            staged.run_cmd('run_fullpf_vap.py',cmd,folder/'training.log')
+    else:
+        if (out/'checkpoint.npz').exists():
+            cmd+=['--resume','--reuse-complete']
+        staged.run_cmd('run_fullpf_vap.py',cmd,folder/'training.log')
+    report=read(out/'summary.json')
+    # The two same-V symmetry trajectory plots must follow a real raw parent.
+    # This branch has a previous-V parent, so it belongs in its own comparison.
+    runner.write_json(out/'symmetry_stage_meta.json',dict(level='final_continuation',
+                      is_final=False,workflow=str(folder.parent),cross_V=True))
+    order=staged.measure_stage(opts,s,out,folder,seed+1,opts['basis'])
+    return out,report,order
+
+
+def comparison_row(V,seed,raw_state,raw_report,raw_order,continued=None):
+    row=dict(V=V,seed=seed,raw_route_dir=str(raw_state),raw_route_E_per_site=raw_report['E_per_site'],
+             raw_route_error=raw_report.get('chain_error_per_site'))
+    keys=('S_LC_opposite','S_LC_same','CO_ps_xy_qmax','CO_ps_even_xy_qmax',
+          'CO_ps_odd_xy_qmax','S_CO_N_over_Ntriangle','S_CO_over_Ntriangle')
+    def orders(prefix,root):
+        d=read(root/'summary.json')
+        for k in keys:
+            row[prefix+'_'+k]=d.get(k)
+            row[prefix+'_'+k+'_error']=d.get(k+'_error')
+    orders('raw_route',raw_order)
+    if continued is None:
+        row.update(final_continuation_dir=None,winner='raw_route',comparison_status='anchor')
+    else:
+        root,report,order=continued
+        gap=report['E_per_site']-raw_report['E_per_site']
+        err=report.get('chain_error_per_site')
+        raw_err=row['raw_route_error']
+        row.update(final_continuation_dir=str(root),final_continuation_E_per_site=report['E_per_site'],
+                   final_continuation_error=err,final_continuation_source_V=report['source_V'],
+                   delta_E_per_site=gap,delta_E_error=float(np.hypot(err,raw_err)) if err is not None and raw_err is not None else None,
+                   winner='final_continuation' if gap<0 else 'raw_route',comparison_status='compared')
+        orders('final_continuation',order)
+    return row
+
+
 def import_periodic(a,p,full):
     source=Path(a.start_periodic_run)
     cfg=read(source/'config.json')
@@ -197,8 +275,8 @@ def scan_seed(a,seed):
     opts=a.opts
     out=Path(a.output).resolve()
     out.mkdir(parents=True,exist_ok=True)
-    previous=None
-    for iv,V in enumerate(a.V_values):
+    previous=None; previous_raw=None; previous_final=None; comparisons=[]
+    for V in a.V_values:
         cfg=config(a,seed,V)
         g,nf=runner.geometry(cfg)
         full=runner.make_trial(g,nf,cfg);p=periodic_trial(full,cfg)
@@ -218,10 +296,11 @@ def scan_seed(a,seed):
         else:
             tp=p.initialize(seed,a.seed_amplitude,a.jitter,branch_rng_seed(a.rng_seed,seed))
         raw=folder/'raw'
-        raw_steps=a.continuation_steps if iv and a.scan_mode=='continuation' else a.raw_steps
-        tp,_,report=restricted_stage(a,full,p,tp,cfg,raw,None,projectors(g,'off','none'),raw_steps,
-                                     'raw',stable_seed(opts['seed'],seed,V,'raw'))
-        previous=tp.copy()
+        warm=previous_raw if previous is not None and a.scan_mode=='continuation' else None
+        schedule=raw_schedule.plan(a,anchor=warm is None,chains=opts['chains'])
+        tp,_,report=restricted_stage(a,full,p,tp,cfg,raw,warm,projectors(g,'off','none'),schedule['steps'],
+                                     'raw',stable_seed(opts['seed'],seed,V,'raw'),raw_plan=schedule)
+        previous=tp.copy();previous_raw=raw
         parent=raw
         parent_sha=report['final_parameter_sha256']
         records=[record('raw',0,raw,raw,report,None,None,False)]
@@ -231,6 +310,7 @@ def scan_seed(a,seed):
         def save(complete=False,blocked=None):
             runner.write_json(manifest,dict(**spec,records=records,complete=complete,blocked_stage=blocked))
         save()
+        raw_final=None
         for s in stages:
             physical=projectors(g,s['momentum'],s['point'],s['tr'],s['phase'])
             root=folder/f'{s["index"]:02d}_{s["level"]}';root.mkdir(exist_ok=True)
@@ -249,9 +329,33 @@ def scan_seed(a,seed):
                 records.append(record(s['level'],s['index'],state,order,report,parent_sha,physical,s['is_final']))
                 save(complete=s['is_final'])
                 parent=state;parent_sha=report['final_parameter_sha256']
+                if s['is_final']:
+                    raw_final=(state,report,order)
             except staged.SectorUnavailable as err:
                 save(blocked=dict(level=s['level'],reason=str(err)))
                 break
+        if a.final_continuation:
+            if raw_final is None:
+                previous_final=None
+                continue
+            continued=None; unavailable=None
+            if previous_final is not None:
+                final=stages[-1]
+                physical=projectors(g,final['momentum'],final['point'],final['tr'],final['phase'])
+                try:
+                    continued=continue_final(a,previous_final,folder/'final_continuation',physical,final,
+                                             stable_seed(opts['seed'],seed,V,'final_continuation'),V)
+                except staged.SectorUnavailable as err:
+                    unavailable=str(err)
+            # Retain the continuation branch even when its noisy energy loses.
+            # It tracks a separate variational basin, not the current winner.
+            previous_final=(continued or raw_final)[0]
+            row=comparison_row(V,seed,*raw_final,continued)
+            if unavailable is not None:
+                row.update(comparison_status='continuation_unavailable',reason=unavailable)
+            runner.write_json(folder/'final_branch_comparison.json',row)
+            comparisons.append(row)
+            runner.write_csv(out/f'final_branch_comparison_{seed}.csv',comparisons)
     if opts['auto_scan']:
         staged.scan(out,opts)
 
@@ -276,8 +380,12 @@ def main(argv=None):
     parser.add_argument('--rng-seed',type=int,default=2026)
     parser.add_argument('--seed-amplitude',type=float,default=.09);parser.add_argument('--jitter',type=float,default=.01)
     parser.add_argument('--raw-steps',type=int,default=120);parser.add_argument('--continuation-steps',type=int,default=80)
-    parser.add_argument('--raw-samples',type=int,default=2048);parser.add_argument('--raw-lr',type=float,default=.02)
-    parser.add_argument('--raw-shift',type=float,default=.05);parser.add_argument('--raw-burn-steps',type=int,default=16)
+    parser.add_argument('--raw-samples',type=int,default=2048);parser.add_argument('--raw-lr',type=float)
+    parser.add_argument('--raw-shift',type=float);parser.add_argument('--raw-burn-steps',type=int,default=16)
+    raw_schedule.add_arguments(parser)
+    parser.add_argument('--final-continuation',action='store_true',
+                        help='Also continue the previous unrestricted fully projected state, independently of raw')
+    parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
     parser.add_argument('--raw-control',choices=['energy','overlap'],default='energy')
     parser.add_argument('--raw-basis',choices=['off','ab','extended'],default='off')
     parser.add_argument('--release-steps',type=int,default=12)
@@ -301,6 +409,15 @@ def main(argv=None):
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
     if a.raw_samples%a.opts['chains'] or a.raw_samples<a.opts['chains'] or min(a.raw_steps,a.continuation_steps,a.release_steps)<0:
         parser.error('Invalid raw/release iteration or sample counts')
+    if a.final_continuation_steps is None:
+        a.final_continuation_steps=a.release_steps
+    if a.final_continuation_steps<0 or (a.final_continuation and a.scan_mode!='continuation'):
+        parser.error('Final continuation needs continuation scan and a nonnegative budget')
+    try:
+        for anchor in (True,False):
+            raw_schedule.plan(a,anchor,a.opts['chains'])
+    except ValueError as err:
+        parser.error(str(err))
     if (not np.isfinite(a.release_jitter) or a.release_jitter<=0):
         parser.error('Use a positive relative nonperiodic jitter for release')
     args=vars(a).copy();args['default_v_range']=[1.5,3.5,.2]
