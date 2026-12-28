@@ -286,13 +286,15 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
     peak = max(qrows,key=lambda x:x['CO'])
     summary = dict(CO_qmax=peak['CO'],CO_q1=peak['q1'],CO_q2=peak['q2'],
                    CO_qmax_connected=max(x['CO_connected'] for x in qrows),
-                   B_star_mean=float(bm.real),S_BOW_star=b2,
-                   S_BOW_star_connected=float(b2-abs(bm)**2),
+                   B_star_mean=float(bm.real),
                    triangle_number_mean=float(np.arange(4)@triangle_probs),
                    triangle_number_deviation_from_one=float((np.arange(4)-1)**2@triangle_probs),
                    triangle_single_occupancy_probability=float(triangle_probs[1]),
                    observable_samples=len(ev.occ),observable_source='exact' if ev.psi is not None else 'independent_MC',
-                   hopping_measurement='fused_energy_and_orders' if fused else 'standalone_orders')
+                   hopping_measurement=getattr(accumulated,'measurement_name',
+                       'fused_energy_and_orders' if fused else 'standalone_orders'))
+    if b2 is not None:
+        summary.update(S_BOW_star=b2,S_BOW_star_connected=float(b2-abs(bm)**2))
     # Historical CO_E/CO_N and intertriangle diagnostics.
     E,N = np.zeros((6,4)),np.zeros((6,2))
     for sub in range(2):
@@ -321,7 +323,9 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
                         f'S_LC_{label}_intertriangle':second-float(np.trace(jj).real)/nt**2})
         if ev.psi is None:
             summary[f'J_{label}_mean_error'] = block_error(jloc@v,chains)
-            summary[f'S_LC_{label}_error'] = block_error(abs(jloc@v)**2,chains)
+            second_samples = getattr(accumulated,'jsecondsamples',None)
+            summary[f'S_LC_{label}_error'] = block_error(
+                abs(jloc@v)**2 if second_samples is None else second_samples[:,0 if label=='same' else 1],chains)
     # Aligned pseudospin six-component structure factors at every allowed q.
     pqrows = []
     for q in g.permitted_momenta():
@@ -366,6 +370,8 @@ def measure_orders(trial,theta,ev,out,chunk=64,chains=16,pair_samples=128,
     # bilinears above. No extra amplitude evaluations: reuse the exact nn data.
     from pseudospin_co_observables import measure_charge_pseudospin
     summary.update(measure_charge_pseudospin(g,density,nn,out,progress=progress))
+    from order_competition import competition
+    summary.update(competition(trial,density,nn,triangles,jm,jj,out,ev,accumulated,chains))
     np.savez_compressed(out/'correlations.npz',density=density,nn=nn,charge_connected=conn,
         charge_delta=raw,triangle_current_mean=jm,triangle_current_second=jj,
         triangle_current_connected=jj-np.outer(jm.conj(),jm),

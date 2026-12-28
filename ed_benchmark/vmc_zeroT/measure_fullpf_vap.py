@@ -1,4 +1,4 @@
-"""Independent n(k) and pair measurements from a saved VAP or PAV state."""
+"""Independent LC/CO/CDW, quantum-number, n(k) and pair measurements from PAV/VAP."""
 import argparse
 import json
 from pathlib import Path
@@ -29,7 +29,10 @@ def measurement_config(cfg, digest, options):
     return dict(**model,trial_kind='fullpf_vap_measurement',seed=cfg.get('seed'),
                 nf=cfg.get('nf'),rng_seed=options['seed'],chains=options['chains'],
                 eval_samples=options['samples'],eval_burn=options['eval_burn'],thin=options['thin'],
-                pair_basis=options['basis'],pair_samples=options['samples'],
+                pair_basis=options['basis'],pair_samples=0 if options['basis']=='off' else options['samples'],
+                correlation_image_probes=options['correlation_probes'],
+                measure_correlations=not options['skip_correlations'],
+                measure_quantum_numbers=not options['skip_quantum_numbers'],
                 sc_origins=options['origins'],order_image_probes=options['probes'],
                 correction_span=options.get('correction_span',1),
                 source_run=options['run'],run_dir=options['output'],source_parameter_file='final_params.npz',
@@ -40,15 +43,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run',type=Path)
     parser.add_argument('--output',required=True,type=Path)
-    parser.add_argument('--basis',choices=['ab','extended'],default='ab')
+    parser.add_argument('--basis',choices=['ab','extended','off'],default='ab')
+    parser.add_argument('--skip-correlations',action='store_true',help='Legacy pair-only measurements')
+    parser.add_argument('--skip-quantum-numbers',action='store_true')
     parser.add_argument('--correction-span',type=int,
                         help='Override the training correction span for independent measurements')
     for name,value in (('threads',1),('chains',16),('samples',1024),('origins',1),
-                       ('eval-burn',128),('thin',4),('seed',848915),('probes',0)):
+                       ('eval-burn',128),('thin',4),('seed',848915),('probes',0),('correlation-probes',0)):
         parser.add_argument('--'+name,type=int,default=value)
     a = parser.parse_args(argv)
     if (a.chains<4 or a.samples<a.chains or a.samples%a.chains or a.probes<0
-            or a.probes==1 or min(a.origins,a.threads,a.thin)<1 or a.eval_burn<0):
+            or a.probes==1 or a.correlation_probes<0 or a.correlation_probes==1 or min(a.origins,a.threads,a.thin)<1 or a.eval_burn<0):
         parser.error('Use whole frames, >=4 chains, positive threads, stride, origins and 0 or >=2 probes')
     t,theta,_,digest = read_start(a.run,a.threads)
     cfg = json.loads((a.run/'config.json').read_text())
@@ -72,13 +77,24 @@ def main(argv=None):
     x,logs,stats = chain.draw(theta,a.samples,a.eval_burn,a.thin)
     dt = perf_counter()-start
     proj = ProjectedObservables(sec,logs,a.chains,a.seed+2,a.probes)
-    summary = measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj)
+    summary = {}
+    if not a.skip_correlations:
+        from fullpf_projected_correlations import measure_correlations
+        summary.update(measure_correlations(t,theta,x,logs,sec,a.output,a.chains,
+                                            a.correlation_probes,a.seed+3))
+    if not a.skip_quantum_numbers:
+        from fullpf_quantum_numbers import diagnose
+        quantum = diagnose(t,theta,sec,x,logs,a.chains)
+        write_json(a.output/'quantum_numbers.json',quantum)
+        summary['quantum_numbers'] = quantum
+    if a.basis != 'off':
+        summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj))
     summary.update(source_theta_sha256=digest,sampling_seconds=dt,sampler=stats,
                    Ns=t.g.Ns,Nf=t.nf,V=cfg['V'],t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],
                    seed=cfg.get('seed'),evaluation_rng_seed=a.seed,observables_rng_seed=a.seed+1,
                    measurement=options)
     write_json(a.output/'summary.json',summary)
-    print(sec.description(),'sum n(k)',summary['nk_sum'],'samples',len(x))
+    print(sec.description(),'sum n(k)',summary.get('nk_sum','not measured'),'samples',len(x))
     return summary
 
 

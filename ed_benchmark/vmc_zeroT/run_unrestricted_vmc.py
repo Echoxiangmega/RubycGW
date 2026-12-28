@@ -312,7 +312,7 @@ def source_hashes(a):
     if a.get('schedule') == 'slater-pf-decay':
         names.extend(['hybrid_pf_schedule.py','slater72_pretrain.py','run_slater72_fullpf_vscan.py'])
     if a.get('measure_orders'):
-        names.extend(['unrestricted_observables.py','unrestricted_pair_updates.py','pseudospin_co_observables.py'])
+        names.extend(['unrestricted_observables.py','unrestricted_pair_updates.py','pseudospin_co_observables.py','order_competition.py'])
     if a.get('geometry') in ('ring3','fullpf72'):
         names.extend(['run_unrestricted_supercell.py','supercell_ansatz.py'])
     if a.get('trial_kind')=='fullpf_only':

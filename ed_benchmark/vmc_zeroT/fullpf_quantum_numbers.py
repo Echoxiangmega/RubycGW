@@ -1,0 +1,88 @@
+"""Physical quantum-number labels and independent symmetry-overlap checks."""
+import numpy as np
+from fullpf_projected_sampler import image_logs, coherent_logs
+from unrestricted_ansatz import block_error
+
+
+def diagnose(t,theta,sector,occ,logs,chains):
+    g = t.g
+    prep = t.prepare(theta)
+    base = coherent_logs(logs,sector)
+    result = dict(particle_number=t.nf,fermion_parity=(-1)**t.nf,
+                  sector=sector.description(),unitary_checks={})
+    q = sector.q
+    result['momentum_q'] = None if q is None else q.tolist()
+    result['point_irrep'] = sector.point
+    diagnostics = result['unitary_checks']
+    def check(name,p,target=None,signs=None):
+        # Pull back in original particle slots, never sort: Fock sign included.
+        transformed = coherent_logs(image_logs(prep,sector,np.argsort(p)[occ]),sector)
+        ratios = np.exp(transformed-base)
+        if signs is not None:
+            ratios *= np.prod(signs[np.argsort(p)[occ]],axis=1)
+        z = ratios.mean()
+        info = dict(overlap_real=float(z.real),overlap_imag=float(z.imag),
+                    overlap_real_error=block_error(ratios.real,chains),
+                    overlap_imag_error=block_error(ratios.imag,chains))
+        if target is not None:
+            info.update(target_real=float(target.real),target_imag=float(target.imag),
+                        sampled_residual_rms=float(np.sqrt(np.mean(abs(ratios-target)**2))),
+                        # The overlap identity includes any weight outside the sampled support.
+                        norm_residual_squared_estimate=float(2-2*np.real(np.conj(target)*z)))
+        diagnostics[name] = info
+        return z
+    for a in range(2):
+        dr = np.eye(2,dtype=int)[a]
+        check('T'+str(a+1),g.translate(dr),None if q is None else np.exp(-2j*np.pi*q[a]))
+    r = g.symmetry(g._rotation(120))
+    if r is not None:
+        m = {'c3':0,'c3+':1,'c3-':-1,'A1':0,'A2':0}.get(sector.point)
+        z = check('C3',r,None if m is None else np.exp(2j*np.pi*m/3))
+        zz = check('C3_squared',r[r],None if m is None else np.exp(4j*np.pi*m/3))
+        result['C3_weights'] = {str(k):float((1+np.exp(-2j*np.pi*k/3)*z+
+                                              np.exp(-4j*np.pi*k/3)*zz).real/3)
+                                for k in (-1,0,1)}
+        result['C3_m'] = m
+    mirror = g.symmetry(g._mirror(0))
+    if mirror is not None:
+        parity = {'A1':1,'A2':-1}.get(sector.point)
+        check('mirror0',mirror,None if parity is None else complex(parity))
+        result['mirror0_parity'] = parity
+    # C6/C2 are ordinary symmetries for equal hoppings, or may be
+    # gauge-compensated symmetries for opposite signs. These are diagnostics,
+    # not quantum numbers imposed by this projector.
+    for order in (6,2):
+        label = 'C'+str(order)
+        rotation = g._rotation(360/order)
+        p = g.symmetry(rotation)
+        signs = None
+        if p is None and np.isclose(g.t['t1'],-g.t['t2']):
+            gauge = g.signed_symmetry(rotation)
+            if gauge is not None:
+                p,signs = gauge
+                label = 'gauge_'+label
+        if p is None:
+            continue
+        z = check(label,p,signs=signs)
+        power = np.ones(g.Ns,int)
+        perm = np.arange(g.Ns)
+        for _ in range(order):
+            if signs is not None:
+                power *= signs[perm]
+            perm = p[perm]
+        if np.array_equal(perm,np.arange(g.Ns)) and np.all(power==power[0]):
+            phase = int(power[0])**t.nf
+            values = np.exp(1j*(2*np.pi*np.arange(order)+(0 if phase==1 else np.pi))/order)
+            best = values[np.argmin(abs(values-z))]
+            diagnostics[label].update(power_phase=phase,
+                closest_eigenvalue_real=float(best.real),closest_eigenvalue_imag=float(best.imag),
+                distance_to_closest_eigenvalue=float(abs(z-best)),
+                note='Measured, not imposed by the selected projector')
+    # Spinless TR is antiunitary (T^2=+1), not a unitary +/- quantum number.
+    tr = np.exp(base.conj()-base)
+    z = tr.mean()
+    result['time_reversal'] = dict(projected=sector.real,T_squared=1,
+        overlap_real=float(z.real),overlap_imag=float(z.imag),overlap_abs=float(abs(z)),
+        real_gauge_residual_rms=float(np.sqrt(np.mean(abs(tr-1)**2))) if sector.real else None,
+        note='Overlap phase is gauge dependent; modulus 1 means invariant up to phase. No spin quantum number in spinless model.')
+    return result

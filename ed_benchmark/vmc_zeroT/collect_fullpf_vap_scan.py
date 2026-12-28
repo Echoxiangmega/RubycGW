@@ -1,0 +1,358 @@
+#!/usr/bin/env python3
+"""Collect completed PAV/VAP order measurements and their unrestricted parents.
+
+The primary curves use the original VMC summary fields, WITHOUT rescaling LC,
+CO, or CDW. A separate optional figure uses the new dimensionless competition
+normalization, only where both runs actually measured it. Selection is by energy,
+never by the largest order parameter.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+from collections import defaultdict
+import numpy as np
+
+# The fields deliberately match unrestricted_observables.py exactly.
+PANELS = (
+    ('LC (original current units)', [('S_LC_same','LC same'),('S_LC_opposite','LC opposite')]),
+    ('In-plane CO (original)', [('CO_ps_even_xy_qmax','CO even'),('CO_ps_odd_xy_qmax','CO odd'),
+                               ('CO_ps_xy_qmax','CO full')]),
+    ('Charge structure (original)', [('S_CO_N_over_Ntriangle','triangle-total CDW'),
+                                    ('S_CO_over_Ntriangle','full site charge')]),
+    ('LC: intertriangle', [('S_LC_same_intertriangle','LC same'),
+                          ('S_LC_opposite_intertriangle','LC opposite')]),
+    ('CO E-mode (original)', [('S_CO_E_over_Ntriangle','CO E full'),
+                              ('S_CO_E_intertriangle','CO E intertriangle'),
+                              ('S_CO_E_intertriangle_qmax','CO E intertriangle optimized')]),
+    ('CDW: intertriangle', [('S_CO_N_intertriangle','triangle-total'),
+                           ('S_CO_N_intertriangle_qmax','triangle-total optimized')]),
+)
+COMPETITION = (
+    ('Dimensionless LC', [('competition_LC_same_qmax','same'),
+                         ('competition_LC_opposite_qmax','opposite')]),
+    ('Dimensionless CO', [('competition_CO_even_qmax','even'),('competition_CO_odd_qmax','odd')]),
+    ('Dimensionless CDW', [('competition_CDW_even_qmax','even'),('competition_CDW_odd_qmax','odd')]),
+    ('LC without local terms', [('competition_LC_same_intertriangle_qmax','same'),
+                                ('competition_LC_opposite_intertriangle_qmax','opposite')]),
+    ('CO without local terms', [('competition_CO_even_intertriangle_qmax','even'),
+                                ('competition_CO_odd_intertriangle_qmax','odd')]),
+    ('CDW without local terms', [('competition_CDW_even_intertriangle_qmax','even'),
+                                 ('competition_CDW_odd_intertriangle_qmax','odd')]),
+)
+MODEL_KEYS = ('geometry','L1','L2','Ns','Nf','t','t1','t2','backflow','jastrow_shells')
+
+
+def read(path):
+    try:
+        return json.loads(Path(path).read_text())
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {}
+
+
+def finite(x):
+    return isinstance(x,(float,int)) and np.isfinite(x)
+
+
+def digest(root, summary, verify=False):
+    """Read the saved digest or verify against the actual theta file."""
+    expected=summary.get('final_parameter_sha256')
+    if expected and not verify:
+        return expected
+    try:
+        with np.load(root/'final_params.npz',allow_pickle=False) as data:
+            actual=hashlib.sha256(data['theta'].tobytes()).hexdigest()
+            return actual if expected is None or actual==expected else None
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def same_model(a,b,with_v=True):
+    keys = MODEL_KEYS+('V',) if with_v else MODEL_KEYS
+    return all(a.get(k) is not None and a.get(k)==b.get(k) for k in keys)
+
+
+def model(config,summary):
+    m = {k:summary.get(k,config.get(k)) for k in MODEL_KEYS+('V',)}
+    m['Nf'] = summary.get('Nf', config.get('nf',m['Nf']))
+    return m
+
+
+def projection_label(p):
+    if not p:
+        return 'none'
+    q = p.get('q')
+    qtext = 'off' if q is None else ','.join(f'{float(x):.6g}' for x in q)
+    return f"q={qtext}; {p.get('point','none')}; TR={int(bool(p.get('time_reversal')))}"
+
+
+def find_by_hash(candidates, wanted, predicate=lambda p: True):
+    if not wanted:
+        return None
+    visited = set()
+    for candidate in candidates:
+        if not candidate:
+            continue
+        p = Path(candidate).expanduser().resolve()
+        if p in visited:
+            continue
+        visited.add(p)
+        if (p/'config.json').exists() and (p/'final_params.npz').exists() and predicate(p):
+            report=read(p/'summary.json')
+            if digest(p,report)==wanted and digest(p,report,verify=True)==wanted:
+                return p
+    return None
+
+
+def raw_ancestor(target, index):
+    visited = set()
+    while target not in visited:
+        visited.add(target)
+        c = read(target/'config.json')
+        if c.get('trial_kind')!='fullpf_vap':
+            return target
+        sha = c.get('source_theta_sha256')
+        # Paths can move between the cluster and local analysis. A hash match,
+        # not a seed-name guess, identifies the actual parent.
+        options = [c.get('source_run'), target.parent/'translation', target.parent/'raw']
+        options.extend(index.get(sha,()))
+        expected = c.get('source_projection')
+        tm=model(c,read(target/'summary.json'))
+        def valid_parent(p):
+            pc=read(p/'config.json')
+            if not same_model(tm,model(pc,read(p/'summary.json'))):
+                return False
+            if p in visited:
+                return False
+            if expected is None:
+                return pc.get('trial_kind')!='fullpf_vap'
+            return pc.get('trial_kind')=='fullpf_vap' and pc.get('projection')==expected
+        parent = find_by_hash(options,sha,valid_parent)
+        if parent is None:
+            return None
+        target = parent
+    return None
+
+
+def raw_row(root):
+    summary = read(root/'summary.json')
+    cfg = read(root/'config.json')
+    if not summary or not cfg or cfg.get('trial_kind') in ('fullpf_vap','fullpf_vap_measurement'):
+        return None
+    obs = read(root/'observables.json')
+    return {**summary,**obs,**model(cfg,summary),
+            'stage':'raw','sector':'unrestricted','branch':str(cfg.get('seed',summary.get('seed','unknown'))),
+            'direction':cfg.get('direction',summary.get('direction','up')),
+            'optimizer':cfg.get('optimizer',summary.get('optimizer','unknown')),
+            'parameter_sha256':digest(root,summary),'run_dir':str(root),'measurement_dir':str(root)}
+
+
+def collect(root,raw_roots=()):
+    warnings,projected,raws = [],[],{}
+    index=defaultdict(list)
+    # Index complete training states by parameter hash. Raw roots are optional:
+    # the original source path recorded by run_fullpf_vap works by default.
+    for r in (root,*raw_roots):
+        for p in r.rglob('summary.json'):
+            d=p.parent
+            c=read(d/'config.json')
+            if c.get('trial_kind')=='fullpf_vap_measurement':
+                continue
+            h=read(p).get('final_parameter_sha256')
+            if h:
+                index[h].append(d)
+    for f in sorted(root.rglob('summary.json')):
+        d=f.parent
+        c=read(d/'config.json')
+        if c.get('trial_kind')!='fullpf_vap_measurement':
+            continue
+        z=read(f)
+        if not z or not any(k in z for k in ('S_LC_same','CO_ps_xy_qmax','S_CO_N_over_Ntriangle')):
+            warnings.append(f'No LC/CO/CDW measurement: {d}')
+            continue
+        sha=z.get('source_theta_sha256',c.get('source_theta_sha256'))
+        def valid_target(p):
+            tc=read(p/'config.json')
+            return (tc.get('trial_kind')=='fullpf_vap' and tc.get('projection')==c.get('projection')
+                    and same_model(model(c,z),model(tc,read(p/'summary.json'))))
+        target=find_by_hash([c.get('source_run'),d.parent/'target',*index.get(sha,())],sha,valid_target)
+        if target is None:
+            warnings.append(f'Unverified target, skipping: {d}')
+            continue
+        tc=read(target/'config.json'); ts=read(target/'summary.json')
+        if tc.get('trial_kind')!='fullpf_vap' or not ts:
+            warnings.append(f'Not a complete projected training run: {target}')
+            continue
+        m=model(c,z); tm=model(tc,ts)
+        if not same_model(m,tm) or c.get('projection')!=tc.get('projection'):
+            warnings.append(f'Incompatible measurement and training state: {d}')
+            continue
+        sec=projection_label(tc['projection'])
+        stage='PAV' if ts.get('steps_completed',tc.get('steps',0))==0 else 'VAP'
+        parent=raw_ancestor(target,index)
+        raw=None if parent is None else raw_row(parent)
+        if raw is None or not same_model(raw,m):
+            warnings.append(f'Matching original unrestricted summary unavailable: {d}')
+            raw=None
+        else:
+            raws[str(parent)]=raw
+        projected.append({**z,**tm,'E_per_site':ts.get('E_per_site'),
+            'E_per_site_error':ts.get('chain_error_per_site',ts.get('E_per_site_chain_error')),
+            'stage':stage,'sector':sec,'branch':str((raw or {}).get('branch',c.get('seed','unknown'))),
+            'direction':(raw or {}).get('direction','unknown'),
+            'optimizer':(raw or {}).get('optimizer','unknown'),
+            'parameter_sha256':sha,'raw_run_dir':str(parent) if raw else None,
+            'run_dir':str(target),'measurement_dir':str(d)})
+    # Optional raw roots may include completed branches not used as a projection
+    # start. Retain these for an honest lowest-energy unrestricted comparison.
+    for r in raw_roots:
+        for f in r.rglob('summary.json'):
+            item=raw_row(f.parent)
+            if item is not None and any(same_model(item,p) for p in projected):
+                raws[str(f.parent.resolve())]=item
+    best={}
+    for r in projected:
+        key=(r['run_dir'],r['parameter_sha256'])
+        old=best.get(key)
+        if old is None or (r.get('observable_samples',0),r['measurement_dir'])>(old.get('observable_samples',0),old['measurement_dir']):
+            best[key]=r
+    if len(best)<len(projected):
+        warnings.append('Repeated measurements: kept the largest observable_samples per target state.')
+    return list(raws.values())+list(best.values()),warnings
+
+
+def model_key(row):
+    return tuple(row.get(k) for k in MODEL_KEYS)
+
+
+def curve_points(rows):
+    """Lowest independently evaluated energy at each V per stage."""
+    chosen={}
+    for r in rows:
+        if not finite(r.get('E_per_site')):
+            continue
+        key=(r['stage'],float(r['V']))
+        old=chosen.get(key)
+        if old is None or (r['E_per_site'],r['run_dir'])<(old['E_per_site'],old['run_dir']):
+            chosen[key]=r
+    return sorted(chosen.values(),key=lambda x:(x['stage'],x['V']))
+
+
+def compact(row):
+    # Keep all numeric observations, sector, and provenance; avoid hundreds of
+    # nested training-history fields in the scan table.
+    keys=('stage','sector','branch','direction','optimizer','run_dir','measurement_dir','raw_run_dir',
+          'parameter_sha256','observable_samples','E_per_site','E_per_site_error',*MODEL_KEYS,'V')
+    return {**{k:row.get(k) for k in keys},
+            **{k:v for k,v in row.items() if k.startswith(('S_LC_','S_CO_','CO_','S_ps_',
+                'competition_','sc_')) and (finite(v) or v is None or isinstance(v,str) or (k.endswith('_q') and isinstance(v,list)))}}
+
+
+def write_table(path,rows):
+    import csv
+    compacted=[compact(r) for r in rows]
+    if not compacted:
+        return
+    fields=list(dict.fromkeys(k for r in compacted for k in r))
+    tmp=path.with_suffix('.tmp')
+    with tmp.open('w',newline='') as f:
+        w=csv.DictWriter(f,fieldnames=fields); w.writeheader();w.writerows(compacted)
+    tmp.replace(path)
+
+
+def plot(path, rows, panels, all_branches=False):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    stages={'raw':('o','--'),'PAV':('s',':'),'VAP':('^','-')}
+    fig, axes=plt.subplots(2,3,figsize=(15,8),sharex=True)
+    for ax,(title,fields) in zip(axes.ravel(),panels):
+        for j,(key,name) in enumerate(fields):
+            color=f'C{j}'
+            groups=defaultdict(list)
+            for r in rows:
+                if all_branches:
+                    kind=(r['stage'],r['branch'],r['sector'],r.get('optimizer'),r.get('direction'))
+                else:
+                    kind=(r['stage'],)
+                groups[kind].append(r)
+            seen=set()
+            for kind,rr in sorted(groups.items(),key=lambda x:str(x[0])):
+                rr=sorted(rr,key=lambda r:r['V'])
+                xx=[r['V'] for r in rr]
+                yy=[float(r[key]) if finite(r.get(key)) else np.nan for r in rr]
+                if not np.isfinite(yy).any():
+                    continue
+                err=[float(r[key+'_error']) if finite(r.get(key+'_error')) else np.nan for r in rr]
+                marker,ls=stages[kind[0]]
+                label=f'{name} | {kind[0]}'
+                label=label if label not in seen else '_nolegend_'
+                seen.add(f'{name} | {kind[0]}')
+                ax.plot(xx,yy,color=color,marker=marker,linestyle=ls,ms=3 if all_branches else 5,
+                        alpha=.32 if all_branches else .94,label=label)
+                if not all_branches and np.isfinite(err).any():
+                    ax.errorbar(xx,yy,yerr=err,fmt='none',ecolor=color,alpha=.55,capsize=2)
+        ax.axhline(0,lw=.6,color='.6')
+        ax.set(title=title,xlabel='V',ylabel='structure factor')
+        ax.grid(alpha=.2)
+        if ax.get_legend_handles_labels()[0]:
+            ax.legend(fontsize=7,ncol=2)
+        else:
+            ax.text(.5,.5,'not measured',transform=ax.transAxes,ha='center',color='.5')
+    fig.suptitle('All measured branches (not averaged)' if all_branches else
+                 'Lowest measured energy per V and stage; identical observable definitions',fontsize=12)
+    fig.tight_layout()
+    tmp=path.with_name(path.stem+'.tmp'+path.suffix)
+    fig.savefig(tmp,dpi=180); plt.close(fig); tmp.replace(path)
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('root',type=Path,help='OUT_ROOT containing run_*/order/summary.json')
+    p.add_argument('--raw-root',type=Path,action='append',default=[],help='Optional moved unrestricted results (repeatable)')
+    p.add_argument('--output',type=Path,help='Default: ROOT/scan')
+    args=p.parse_args(argv)
+    root=args.root.resolve()
+    if not root.is_dir():
+        p.error('Scan root does not exist')
+    dest=(args.output or root/'scan').resolve(); dest.mkdir(parents=True,exist_ok=True)
+    with (dest/'.collect.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        rows,warnings=collect(root,[x.resolve() for x in args.raw_root])
+        if not rows:
+            print('No complete order measurements yet.')
+            if warnings:
+                print('\n'.join(warnings))
+            return
+        groups=defaultdict(list)
+        for row in rows:
+            groups[model_key(row)].append(row)
+        summary_files=('correlation_scan.csv','lowest_energy_scan.csv','correlation_vs_V.png',
+                       'correlation_branches_vs_V.png','dimensionless_competition_vs_V.png','scan_model.json')
+        if len(groups)>1:
+            # A directory may gain another model as array jobs finish. Avoid
+            # leaving a stale single-model top-level plot alongside split results.
+            for name in summary_files:
+                (dest/name).unlink(missing_ok=True)
+        for m,group in sorted(groups.items(),key=lambda x:str(x[0])):
+            model_id=hashlib.sha256(json.dumps(m).encode()).hexdigest()[:10]
+            out=dest if len(groups)==1 else dest/f'model_{model_id}'
+            out.mkdir(parents=True,exist_ok=True)
+            selected=curve_points(group)
+            write_table(out/'correlation_scan.csv',group)
+            write_table(out/'lowest_energy_scan.csv',selected)
+            plot(out/'correlation_vs_V.png',selected,PANELS)
+            plot(out/'correlation_branches_vs_V.png',group,PANELS,all_branches=True)
+            if any(any(k.startswith('competition_') for k in r) for r in group):
+                plot(out/'dimensionless_competition_vs_V.png',selected,COMPETITION)
+            (out/'scan_model.json').write_text(json.dumps(dict(zip(MODEL_KEYS,m)),indent=2))
+        (dest/'scan_warnings.txt').write_text('\n'.join(warnings)+'\n' if warnings else 'No missing parent/measurement detected.\n')
+        print(f'Collected {len(rows)} measured states in {len(groups)} model group(s): {dest}')
+        if warnings:
+            print(f'{len(warnings)} incomplete or unmatched measurements; see scan_warnings.txt')
+    return rows
+
+
+if __name__=='__main__':
+    main()

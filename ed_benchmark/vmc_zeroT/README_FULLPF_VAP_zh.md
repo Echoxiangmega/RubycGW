@@ -172,3 +172,92 @@ python screen_fullpf_sectors.py "$RAW" --point --energy --samples 4096 \
 `benchmark_fullpf_kernels.py "$RAW" --global-filter --output cpu.csv` 用单线程 CPU 时间分别计量 32 个基态矩阵的对数振幅、局域能量和五条各 16 个 sweep 的链，JIT 编译在计时前完成。比较旧版本请把同一个基准脚本放到旧版本目录，省略旧版本尚无的 `--global-filter`。尽量使用含有相同 sampler_occ 的原始 checkpoint，否则会用固定随机初值。核对输出数值应采用浮点容差，不能只比较哈希。
 
 投影阶段的基准可另加 `--projection-probes 8`。对 12 个固定组态和固定抽样偏移，分别测量抽样能量与导数、全求和能量及全求和能量与导数。每个线程复用跳跃支撑和临时数组。给定不同的能量与导数抽样点，只在两者都需要的像上同时计算两项。只需导数的像跳过跳跃与 H 收缩，只需能量的像跳过导数写入。
+
+### 投影后的 LC、CO、CDW 和量子数（新增）
+
+原有 PAV/VAP 优化仍只优化能量；训练时不计算昂贵的关联量。对任意已经
+保存的 PAV/VAP 目录直接进行独立测量，不需要重新优化：
+
+```bash
+python ed_benchmark/vmc_zeroT/measure_fullpf_vap.py PATH/target \
+  --output PATH/orders_new --threads 3 --chains 32 --samples 4096 --basis off
+```
+
+- `--basis off` 仅测量 LC/CO/CDW、赝自旋及量子数，跳过昂贵的 SC 配对
+  和动量占据；`--basis ab`（默认）或 `extended` 同时保留之前的 SC/n(k) 输出。
+- Slurm：`MEASURE=1 BASIS=off ORDER_SAMPLES=4096`；若还需要 SC，将
+  `BASIS` 改为 `ab`。仍可用 `MEASURE=0` 只优化。
+- `--correlation-probes 0`（默认）完整相干群求和。大体系可用
+  `--correlation-probes 8`（Slurm: `CORRELATION_PROBES=8`）进行无偏的
+  线性群像积分，需加样本并与完整群求和复核误差。配对的 `--probes`
+  与此独立。`--skip-correlations` 可保持旧的 SC/n(k) 流程。
+- 存储的投影扇区自动读取并校验，不要用旧的未投影分析器替代。
+
+输出：
+- `observables.json`、`summary.json`、`correlations.npz`：原格式
+  `S_LC_same/opposite`、connected、intertriangle，CO、CDW、轨道赝自旋等；
+  以及 `charge_structure.csv`、`pseudospin_structure.csv`、
+  `pseudospin_co_structure.csv` 和实空间密度、键流、三角形等。BOW 均值
+  保留，但投影态的 BOW 二阶涨落暂未计算。
+- **`competition_structure.csv`**：投影前和投影后共用。每个允许的 q，
+  LC same/opposite/full、CO even/odd/full、CDW even/odd/full；统一用
+  (1/N_{\rm tri}) 的 Fourier 序参量再平方。LC 使用 (J/(|t|/\sqrt3))
+  （E 双态本征值为 ±1）；CO 使用完整的密度 Pauli 顶角；
+  CDW 使用每三角形总电荷减平均值（一电子为单位）而不是把三角形内部
+  CO 再算成 CDW。full 为不限定 A/B 相对方向的领先本征值。
+  `_intertriangle` 去掉同三角形项但保留原最优方向；
+  `_intertriangle_opt` 在去局域贡献后独立优化；
+  `_connected` 减掉一阶期望乘积。固定领先模式给出采样误差；
+  扫描 q、方向选最大值的 selection bias 不包含在误差中。
+  这些是统一归一化的关联强度，不是自由能，不可仅凭一个有限簇的峰值
+  断言热力学基态；最好比较 intertriangle 和有限尺寸标度。对 t1=-t2 的
+  对齐赝自旋框架，物理 LC opposite 对应 z-even，而 CO even 对应 xy-even。
+- **`quantum_numbers.json`**：粒子数、费米子奇偶、指定动量、
+  C3 m / C3v irrep、镜面宇称（仅 A1/A2 是固定的）、独立测量的
+  平移/旋转/镜面期望与目标扇区残差，以及 C3 各本征扇区权重；
+  对允许的 C6/C2（包括 t1=-t2 的带规范符号操作）报告期望和最近本征值，
+  不把未投影的操作误报为确定量子数。自旋无关的时间反演是反幺正，
+  报告不变性重叠的模，而不是假造 ± 宇称；本代码 spinless，没有 S²。
+- 计算直接使用投影波函数的 (\langle O_i O_j\rangle\)：
+  对抽样 ket 施加两个算符，保留相干群像、费米符号、Jastrow/backflow
+  及中间/单个群像节点。不是把两个局域估计器相乘（在投影波函数存在
+  精确零点时后者会漏项）。动量投影态利用平移协变性只计算两个参考
+  三角形与全部目标的关联，再重建完整实空间矩阵；未恢复平移时计算
+  所有起点。直接估计器本身不要求空间对称性。
+
+### V 扫描曲线：保留旧 VMC 的原始归一化
+
+`MEASURE=1` 时 Slurm 脚本默认在每个数组任务完成后自动更新 `OUT_ROOT/scan/`；
+最后一个完成的任务会纳入之前所有已完成的测量。无需额外运行 VMC。
+如果已完成扫描，也可手动重建：
+
+```bash
+python ed_benchmark/vmc_zeroT/collect_fullpf_vap_scan.py OUT_ROOT
+# 如果之前的未投影数据移动了位置，支持按参数哈希查找：
+python ed_benchmark/vmc_zeroT/collect_fullpf_vap_scan.py OUT_ROOT --raw-root RAW_ROOT
+```
+
+Slurm 可设置 `AUTO_SCAN=0` 禁用自动绘图，`SCAN_RAW_ROOT=/path/to/raw`
+指定原始扫描结果根目录。如果每个 V 单独设了 OUT_ROOT，使用统一的
+`SCAN_ROOT=/path/to/all_V` 自动收集整个 V 扫描。
+
+- **`correlation_vs_V.png`**：默认主图，完全沿用原先未投影 VMC 的
+  `S_LC_same/opposite`、`CO_ps_even/odd_xy_qmax`、`S_CO_E_over_Ntriangle`、
+  `S_CO_N_over_Ntriangle` 等字段的原始定义和归一化。相同的通道在 raw、
+  PAV、VAP 三条曲线上使用同一纵轴；不再另外将 LC 除以 `t/sqrt(3)`。
+  每个 V 和阶段的代表态按独立测量的最低能量选择，不按序参量最大值选择。
+  未提供整个 RAW_ROOT 时，raw 仅在实际作为投影起点的原始分支中选最低能量。
+  LC、CO 和 CDW 的物理量纲/局域归一化不同，所以不将三者强行绘在同一
+  纵轴；原来图中的每一个数值都可直接对照。
+- `correlation_branches_vs_V.png`：所有种子和投影扇区的分支曲线，保留原始
+  数据而不是取平均。
+- `dimensionless_competition_vs_V.png`：额外的统一无量纲比较图，只有新版本
+  的 `competition_*` 输出才有对应点；老结果缺少该量时不伪造、不重标。
+- `correlation_scan.csv` / `lowest_energy_scan.csv`：包含原始关联值、误差、
+  选取的能量、V、阶段、种子、扇区和源路径。旧结果没有的量保持空缺。
+  `scan_warnings.txt` 会报告缺失/不一致/未完成的测量，绝不将缺失值补零。
+  若同一目录包含不同体系，自动分开模型出图。
+
+原始 CO/CDW 表示：`S_CO_E_over_Ntriangle` 是三角形内部电荷 E 模，
+`S_CO_N_over_Ntriangle` 是三角形总电荷 N 模，两者不是同一个结构因子。
+`S_CO_over_Ntriangle` 是完整微观站点电荷模式，可能同时包含这两部分。

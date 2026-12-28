@@ -73,5 +73,13 @@ if [[ "${MEASURE:-0}" == 1 ]]; then
     python -u "$code/measure_fullpf_vap.py" "$dir/target" --output "$dir/order" \
         --threads "$threads" --chains "${CHAINS:-32}" --seed "$((seed+3))" \
         --samples "${ORDER_SAMPLES:-2048}" --origins "${ORIGINS:-2}" \
-        --correction-span "${ORDER_CORRECTION_SPAN:-${CORRECTION_SPAN:-1}}" --probes "${ORDER_PROBES:-0}" --basis "${BASIS:-ab}"
+        --correction-span "${ORDER_CORRECTION_SPAN:-${CORRECTION_SPAN:-1}}" --probes "${ORDER_PROBES:-0}" --correlation-probes "${CORRELATION_PROBES:-0}" \
+        --basis "${BASIS:-ab}"
+    # Rebuild scan curves as each array task finishes; the collector locks
+    # its output so the last completed measurement includes preceding ones.
+    if [[ "${AUTO_SCAN:-1}" == 1 ]]; then
+        scan_opts=()
+        if [[ -n "${SCAN_RAW_ROOT:-}" ]]; then scan_opts+=(--raw-root "$SCAN_RAW_ROOT"); fi
+        python -u "$code/collect_fullpf_vap_scan.py" "${SCAN_ROOT:-$OUT_ROOT}" "${scan_opts[@]}"
+    fi
 fi
