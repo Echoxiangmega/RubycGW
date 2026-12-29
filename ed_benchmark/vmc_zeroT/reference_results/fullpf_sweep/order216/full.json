@@ -1,0 +1,498 @@
+{
+  "CO_qmax": 0.4361944942149512,
+  "CO_q1": 0.0,
+  "CO_q2": 0.0,
+  "CO_qmax_connected": 0.43338045319959384,
+  "B_star_mean": -0.049144135479896725,
+  "triangle_number_mean": 0.9166666666666667,
+  "triangle_number_deviation_from_one": 0.18033854166666666,
+  "triangle_single_occupancy_probability": 0.8196614583333334,
+  "observable_samples": 512,
+  "observable_source": "independent_MC",
+  "hopping_measurement": "coherent_projected_direct_operator_products",
+  "S_CO_over_Ntriangle": 0.006058256864096546,
+  "S_CO_local": 0.004086950106284836,
+  "S_CO_intertriangle": 0.00197130675781171,
+  "S_CO_intertriangle_qmax": 0.002032677105828915,
+  "CO_intertriangle_q1": 0.1666666667,
+  "CO_intertriangle_q2": 0.0,
+  "CO_q1_diagnostic": 0.0,
+  "CO_q2_diagnostic": 0.0,
+  "S_CO_E_over_Ntriangle": 0.006053221536243956,
+  "S_CO_E_local": 0.0040898044122697225,
+  "S_CO_E_intertriangle": 0.0019634171239742335,
+  "S_CO_E_intertriangle_qmax": 0.0020288760844642925,
+  "CO_E_intertriangle_q1": 0.1666666667,
+  "CO_E_intertriangle_q2": 0.0,
+  "CO_E_q1_diagnostic": 0.0,
+  "CO_E_q2_diagnostic": 0.0,
+  "S_CO_N_over_Ntriangle": 0.001059972348880512,
+  "S_CO_N_local": 0.0008039271445504444,
+  "S_CO_N_intertriangle": 0.00025604520433006767,
+  "S_CO_N_intertriangle_qmax": 0.00025624181078887505,
+  "CO_N_intertriangle_q1": 0.1666666667,
+  "CO_N_intertriangle_q2": 0.1666666667,
+  "CO_N_q1_diagnostic": 0.1666666667,
+  "CO_N_q2_diagnostic": 0.1666666667,
+  "S_LC_local": 0.0038737358249440104,
+  "J_same_mean": 0.0065678783609197655,
+  "S_LC_same": 0.000245987800479083,
+  "S_LC_same_connected": 0.0002028498963667439,
+  "S_LC_same_intertriangle": -0.0036277480244649276,
+  "J_same_mean_error": 0.00031741948802264263,
+  "S_LC_same_error": 0.00015126337595635457,
+  "J_opposite_mean": -0.3540490570834902,
+  "S_LC_opposite": 0.12990788237043163,
+  "S_LC_opposite_connected": 0.004555951495857996,
+  "S_LC_opposite_intertriangle": 0.1260341465454876,
+  "J_opposite_mean_error": 0.002452876537243693,
+  "S_LC_opposite_error": 0.0031186502207308413,
+  "S_ps_even_x_qmax": 0.014505208199366787,
+  "ps_even_x_q1": 0.5,
+  "ps_even_x_q2": 0.5,
+  "S_ps_odd_x_qmax": 0.02364894759635004,
+  "S_ps_even_y_qmax": 0.015411829134573736,
+  "ps_even_y_q1": 0.5,
+  "ps_even_y_q2": 0.3333333333,
+  "S_ps_odd_y_qmax": 0.023303326507643298,
+  "S_ps_even_z_qmax": 0.008667185858861911,
+  "ps_even_z_q1": 0.5,
+  "ps_even_z_q2": 0.5,
+  "S_ps_odd_z_qmax": 0.3897236471112949,
+  "M_pseudospin_x": 0.0009417984890686018,
+  "S_M_pseudospin_x": 0.010073498099691908,
+  "M_pseudospin_y": 0.003337684290360336,
+  "S_M_pseudospin_y": 0.00831662108232001,
+  "M_pseudospin_z": 0.0006893973845595418,
+  "S_M_pseudospin_z": 0.008667185858861911,
+  "CO_ps_xy_qmax": 0.03631932921746373,
+  "CO_ps_xy_q1": 0.0,
+  "CO_ps_xy_q2": 0.0,
+  "CO_ps_xy_connected_qmax": 0.03610565107309175,
+  "CO_ps_frame": "physical E doublet: Bx=Ax, By=-Ay; full density vertices, no projection of charge fluctuations",
+  "CO_ps_normalization": "O_sub,axis(q)=sum_R exp(-iqR) tau_R/sqrt(Ncell); reported intensities divided by Ntriangle",
+  "CO_ps_even_xy_qmax": 0.035816599339875584,
+  "CO_ps_even_xy_q1": 0.0,
+  "CO_ps_even_xy_q2": 0.0,
+  "CO_ps_even_x_mean": -0.016520182291666668,
+  "CO_ps_even_y_mean": -0.015458027226838129,
+  "CO_ps_odd_xy_qmax": 0.032250420516613906,
+  "CO_ps_odd_xy_q1": 0.5,
+  "CO_ps_odd_xy_q2": 0.5,
+  "CO_ps_odd_x_mean": 0.0004611545138888889,
+  "CO_ps_odd_y_mean": -0.022317820464279967,
+  "competition_normalization": "LC=J/(abs(t)/sqrt(3)), CO=density Pauli vertices, CDW=triangle number minus filling; Fourier amplitudes divided by Ntriangle, squared; full uses both sublattices with unit mode norm; intertriangle excludes same triangle",
+  "competition_error_note": "Fixed-mode chain errors, do not include q/mode selection uncertainty; intertriangle_opt reoptimizes after removing local terms. CDW unit is one electron, not a universal energy comparison.",
+  "competition_LC_same_qmax": 0.00866718585886188,
+  "competition_LC_same_q": [
+    0.5,
+    0.5
+  ],
+  "competition_LC_same_qmax_error": 0.0013028974405641933,
+  "competition_LC_same_intertriangle_qmax": -0.002954021615970148,
+  "competition_LC_same_intertriangle_q": [
+    0.5,
+    0.5
+  ],
+  "competition_LC_same_intertriangle_qmax_error": 0.0013251453121591633,
+  "competition_LC_same_intertriangle_opt_qmax": -0.0029540216159701462,
+  "competition_LC_same_intertriangle_opt_q": [
+    0.5,
+    0.5
+  ],
+  "competition_LC_same_connected_qmax": 0.008662373997283625,
+  "competition_LC_same_connected_q": [
+    0.5,
+    0.5
+  ],
+  "competition_LC_same_connected_qmax_error": 0.0013087916812710542,
+  "competition_LC_opposite_qmax": 0.38972364711129476,
+  "competition_LC_opposite_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_opposite_qmax_error": 0.010127681846772109,
+  "competition_LC_opposite_intertriangle_qmax": 0.37810243963646273,
+  "competition_LC_opposite_intertriangle_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_opposite_intertriangle_qmax_error": 0.01007180425761119,
+  "competition_LC_opposite_intertriangle_opt_qmax": 0.37810243963646273,
+  "competition_LC_opposite_intertriangle_opt_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_opposite_connected_qmax": 0.016886963902871914,
+  "competition_LC_opposite_connected_q": [
+    0.1666666667,
+    0.0
+  ],
+  "competition_LC_opposite_connected_qmax_error": 0.003441579100814265,
+  "competition_LC_full_qmax": 0.389838142028667,
+  "competition_LC_full_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_full_qmax_error": 0.010156804042970941,
+  "competition_LC_full_intertriangle_qmax": 0.37821718738408894,
+  "competition_LC_full_intertriangle_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_full_intertriangle_qmax_error": 0.01009906534757217,
+  "competition_LC_full_intertriangle_opt_qmax": 0.3782171875931766,
+  "competition_LC_full_intertriangle_opt_q": [
+    0.0,
+    0.0
+  ],
+  "competition_LC_full_connected_qmax": 0.017327602052764516,
+  "competition_LC_full_connected_q": [
+    0.1666666667,
+    0.0
+  ],
+  "competition_LC_full_connected_qmax_error": 0.0033778299356082737,
+  "competition_CO_even_qmax": 0.035816599339875604,
+  "competition_CO_even_q": [
+    0.0,
+    0.0
+  ],
+  "competition_CO_even_qmax_error": 0.0035367538387392635,
+  "competition_CO_even_intertriangle_qmax": 0.011523803673970767,
+  "competition_CO_even_intertriangle_q": [
+    0.8333333333,
+    0.0
+  ],
+  "competition_CO_even_intertriangle_qmax_error": 0.0023002415046985457,
+  "competition_CO_even_intertriangle_opt_qmax": 0.01154221357750243,
+  "competition_CO_even_intertriangle_opt_q": [
+    0.1666666667,
+    0.0
+  ],
+  "competition_CO_even_connected_qmax": 0.03553203124995599,
+  "competition_CO_even_connected_q": [
+    0.1666666667,
+    0.0
+  ],
+  "competition_CO_even_connected_qmax_error": 0.0022878084543162323,
+  "competition_CO_odd_qmax": 0.032250420516613906,
+  "competition_CO_odd_q": [
+    0.5,
+    0.5
+  ],
+  "competition_CO_odd_qmax_error": 0.003211977702277008,
+  "competition_CO_odd_intertriangle_qmax": 0.008143583604284096,
+  "competition_CO_odd_intertriangle_q": [
+    0.5,
+    0.5
+  ],
+  "competition_CO_odd_intertriangle_qmax_error": 0.0032258448927886805,
+  "competition_CO_odd_intertriangle_opt_qmax": 0.008160965422423798,
+  "competition_CO_odd_intertriangle_opt_q": [
+    0.5,
+    0.5
+  ],
+  "competition_CO_odd_connected_qmax": 0.032211950242797514,
+  "competition_CO_odd_connected_q": [
+    0.5,
+    0.5
+  ],
+  "competition_CO_odd_connected_qmax_error": 0.003262358930696875,
+  "competition_CO_full_qmax": 0.03631932921746373,
+  "competition_CO_full_q": [
+    0.0,
+    0.0
+  ],
+  "competition_CO_full_qmax_error": 0.0037013531641108474,
+  "competition_CO_full_intertriangle_qmax": 0.012152618110674496,
+  "competition_CO_full_intertriangle_q": [
+    0.8333333333,
+    0.0
+  ],
+  "competition_CO_full_intertriangle_qmax_error": 0.0022811295749166406,
+  "competition_CO_full_intertriangle_opt_qmax": 0.01217325650678576,
+  "competition_CO_full_intertriangle_opt_q": [
+    0.8333333333,
+    0.0
+  ],
+  "competition_CO_full_connected_qmax": 0.036088673760606045,
+  "competition_CO_full_connected_q": [
+    0.8333333333,
+    0.0
+  ],
+  "competition_CO_full_connected_qmax_error": 0.0022639789789102465,
+  "competition_CDW_even_qmax": 0.0027793601707763625,
+  "competition_CDW_even_q": [
+    0.6666666667,
+    0.5
+  ],
+  "competition_CDW_even_qmax_error": 0.00011268040666860419,
+  "competition_CDW_even_intertriangle_qmax": 0.00037110882046772,
+  "competition_CDW_even_intertriangle_q": [
+    0.3333333333,
+    0.5
+  ],
+  "competition_CDW_even_intertriangle_qmax_error": 9.574117922707786e-05,
+  "competition_CDW_even_intertriangle_opt_qmax": 0.00037110882046772,
+  "competition_CDW_even_intertriangle_opt_q": [
+    0.3333333333,
+    0.5
+  ],
+  "competition_CDW_even_connected_qmax": 0.002778403553022558,
+  "competition_CDW_even_connected_q": [
+    0.6666666667,
+    0.5
+  ],
+  "competition_CDW_even_connected_qmax_error": 0.00011315906094912203,
+  "competition_CDW_odd_qmax": 0.003174204885184267,
+  "competition_CDW_odd_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_odd_qmax_error": 0.00022194503163774682,
+  "competition_CDW_odd_intertriangle_qmax": 0.0007659535348756245,
+  "competition_CDW_odd_intertriangle_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_odd_intertriangle_qmax_error": 0.0001953040555982582,
+  "competition_CDW_odd_intertriangle_opt_qmax": 0.0007659535348756245,
+  "competition_CDW_odd_intertriangle_opt_q": [
+    0.1666666667,
+    0.1666666667
+  ],
+  "competition_CDW_odd_connected_qmax": 0.0031710767451230268,
+  "competition_CDW_odd_connected_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_odd_connected_qmax_error": 0.00022226450484177037,
+  "competition_CDW_full_qmax": 0.0031799170466415365,
+  "competition_CDW_full_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_full_qmax_error": 0.00022267370856303792,
+  "competition_CDW_full_intertriangle_qmax": 0.0007681356129902015,
+  "competition_CDW_full_intertriangle_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_full_intertriangle_qmax_error": 0.0001962428932598349,
+  "competition_CDW_full_intertriangle_opt_qmax": 0.0007687254323666241,
+  "competition_CDW_full_intertriangle_opt_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_full_connected_qmax": 0.003176821722555664,
+  "competition_CDW_full_connected_q": [
+    0.8333333333,
+    0.8333333333
+  ],
+  "competition_CDW_full_connected_qmax_error": 0.00022293820253236867,
+  "correlation_measurement_seconds": 262.04436609099866,
+  "correlation_reference_triangles": 2,
+  "correlation_image_probes": 0,
+  "quantum_numbers": {
+    "particle_number": 66,
+    "fermion_parity": 1,
+    "sector": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "none",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 36
+    },
+    "unitary_checks": {
+      "T1": {
+        "overlap_real": 1.0,
+        "overlap_imag": -1.3583020342169973e-17,
+        "overlap_real_error": 5.083771957732635e-17,
+        "overlap_imag_error": 6.181984514681669e-18,
+        "target_real": 1.0,
+        "target_imag": 0.0,
+        "sampled_residual_rms": 9.545658412667945e-16,
+        "norm_residual_squared_estimate": 0.0
+      },
+      "T2": {
+        "overlap_real": 1.0,
+        "overlap_imag": -2.2251555524370424e-18,
+        "overlap_real_error": 3.7304687396502556e-17,
+        "overlap_imag_error": 4.938620034532712e-18,
+        "target_real": 1.0,
+        "target_imag": 0.0,
+        "sampled_residual_rms": 8.398514259351206e-16,
+        "norm_residual_squared_estimate": 0.0
+      },
+      "C3": {
+        "overlap_real": -0.059427050621165566,
+        "overlap_imag": 0.0006803106028817844,
+        "overlap_real_error": 0.026998559313627178,
+        "overlap_imag_error": 0.03111590750522334
+      },
+      "C3_squared": {
+        "overlap_real": 0.044431559852132665,
+        "overlap_imag": 0.014365742612326083,
+        "overlap_real_error": 0.033723517270851204,
+        "overlap_imag_error": 0.032703622862407224
+      },
+      "mirror0": {
+        "overlap_real": 0.04255394694059059,
+        "overlap_imag": -0.010374334894148029,
+        "overlap_real_error": 0.049363601405900126,
+        "overlap_imag_error": 0.04748957886138781
+      },
+      "gauge_C6": {
+        "overlap_real": -0.00740768699772365,
+        "overlap_imag": -0.025832527861720543,
+        "overlap_real_error": 0.025348879763206916,
+        "overlap_imag_error": 0.03286688165556406,
+        "power_phase": 1,
+        "closest_eigenvalue_real": -0.5000000000000004,
+        "closest_eigenvalue_imag": -0.8660254037844384,
+        "distance_to_closest_eigenvalue": 0.9739462282796831,
+        "note": "Measured, not imposed by the selected projector"
+      },
+      "gauge_C2": {
+        "overlap_real": 0.01765951976562398,
+        "overlap_imag": 0.03793180666093964,
+        "overlap_real_error": 0.03798860665943548,
+        "overlap_imag_error": 0.03629900750147965,
+        "power_phase": 1,
+        "closest_eigenvalue_real": 1.0,
+        "closest_eigenvalue_imag": 0.0,
+        "distance_to_closest_eigenvalue": 0.9830725512716075,
+        "note": "Measured, not imposed by the selected projector"
+      }
+    },
+    "momentum_q": [
+      0.0,
+      0.0
+    ],
+    "point_irrep": "none",
+    "C3_weights": {
+      "-1": 0.3397832257221533,
+      "0": 0.32833483641032235,
+      "1": 0.33188193786752435
+    },
+    "C3_m": null,
+    "mirror0_parity": null,
+    "time_reversal": {
+      "projected": false,
+      "T_squared": 1,
+      "overlap_real": -0.06392267651088628,
+      "overlap_imag": 0.010151487944382257,
+      "overlap_abs": 0.06472373042246832,
+      "real_gauge_residual_rms": null,
+      "note": "Overlap phase is gauge dependent; modulus 1 means invariant up to phase. No spin quantum number in spinless model."
+    },
+    "computed_images": 36
+  },
+  "sc_basis": "ab",
+  "sc_modes": 27,
+  "sc_q1": 0.16666666666666666,
+  "sc_q2": 0.0,
+  "sc_heldout_chains": 8,
+  "sc_discovery_chains": 8,
+  "sc_lambda_max": 2.0777200072314663,
+  "sc_lambda_per_cell": 0.05771444464531851,
+  "sc_lambda_cv": 0.5624728927916439,
+  "sc_lambda_cv_error": 0.04002750703747828,
+  "sc_m2_cv": 0.015624247021990108,
+  "sc_m2_cv_error": 0.0011118751954855078,
+  "sc_far_cv": 0.0015250991658471787,
+  "sc_far_cv_error": 0.001445339889591679,
+  "sc_far_displacements": 17,
+  "sc_mode_weights": {
+    "aligned_antisymmetric": 0.559297820663757,
+    "aligned_symmetric_0": 0.21693849983056618,
+    "aligned_pp": 0.006675640221893336,
+    "aligned_mm": 0.025639132409234523,
+    "ab_high_orbital": 0.19144890687454885,
+    "outside_ab": 0.0
+  },
+  "sc_status": "finite_size_only",
+  "nk_sum": 66.0,
+  "nk_sum_error": 2.7519201823675253e-15,
+  "sc_wick_m2_cv": 0.012262761880971813,
+  "sc_vertex_m2_cv": 0.003361485141018294,
+  "sc_vertex_m2_cv_error": 0.0013852775473085937,
+  "sc_wick_far_cv": -0.0008438852247295181,
+  "sc_vertex_far_cv": 0.002368984390576697,
+  "sc_vertex_far_cv_error": 0.0016222322787738772,
+  "nk_open_shell": true,
+  "nk_boundary_shell": 4,
+  "nk_boundary_energy": -1.402801416288796,
+  "nk_boundary_capacity": 30,
+  "nk_boundary_bare_particles": 28,
+  "nk_boundary_occupation": 20.814629794291964,
+  "nk_boundary_error": 0.844345018095758,
+  "nk_full_shell": 3,
+  "nk_empty_shell": 5,
+  "nk_contrast": 0.6765243778617656,
+  "nk_contrast_error": 0.04045290872003769,
+  "nk_contrast_delta_e": 0.3427502252274175,
+  "nk_one_body_purity": 0.8773193866999237,
+  "nk_one_body_purity_error": 0.04923857816388182,
+  "nk_nonzero_q_coherence": 0.0219861926216919,
+  "nk_nonzero_q_coherence_error": 0.04524885754830213,
+  "nk_status": "finite_size_only",
+  "projection": {
+    "q": [
+      0.0,
+      0.0
+    ],
+    "point": "none",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 36
+  },
+  "order_image_probes": 0,
+  "sc_samples": 512,
+  "sc_origins_per_sample": 1,
+  "sc_measurement_seconds": 405.99009439400106,
+  "source_theta_sha256": "acd614b239635b42025e519602c1b92f8af6450682ef27ec47acae85691548e1",
+  "sampling_seconds": 46.09183142799884,
+  "sampler": {
+    "raw_hops": 236544,
+    "correction_span": 2,
+    "outer_steps": 1792,
+    "local_screened": 92705,
+    "acceptance": 0.7472098214285714,
+    "moved": 0.7472098214285714,
+    "proposed_nodes": 0,
+    "projected_endpoints": 1792,
+    "inner_acceptance": 0.23728777732683984
+  },
+  "computed_projection_images": 36,
+  "restricted_periodic72": false,
+  "Ns": 216,
+  "Nf": 66,
+  "V": 4.0,
+  "t": 1.0,
+  "t1": -0.5,
+  "t2": 0.5,
+  "seed": "lc_opposite",
+  "evaluation_rng_seed": 904273,
+  "observables_rng_seed": 904274,
+  "measurement": {
+    "run": "reference_results/fullpf_sweep/hole48",
+    "output": "measure_216_full",
+    "basis": "ab",
+    "skip_correlations": false,
+    "skip_quantum_numbers": false,
+    "correction_span": 2,
+    "threads": 1,
+    "chains": 16,
+    "samples": 512,
+    "origins": 1,
+    "eval_burn": 96,
+    "thin": 4,
+    "seed": 904273,
+    "probes": 0,
+    "correlation_probes": 0
+  }
+}

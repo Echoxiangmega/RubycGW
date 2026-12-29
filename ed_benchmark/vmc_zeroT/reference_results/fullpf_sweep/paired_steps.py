@@ -3,6 +3,8 @@
 Use two trusted vmc_zeroT checkouts. Each process has its own Python
 imports, JIT warmup, chain and parameters. Exactly one process computes
 at a time. All comparisons and IPC are outside the timers.
+Single-thread runs use thread CPU time. For multiple kernel threads,
+process CPU time includes the worker pool. Nested BLAS stays serial.
 """
 import argparse
 import csv
@@ -21,7 +23,8 @@ def worker(pipe,root,run,a,tag):
         os.environ['NUMBA_CACHE_DIR'] = cache
     import run_fullpf_vap as vap
 
-    t,theta,cfg,sha = vap.read_start(run,1)
+    t,theta,cfg,sha = vap.read_start(run,a.threads)
+    clock = time.thread_time if a.threads==1 else time.process_time
     t.global_probability,t.balanced_probability = .01,.4
     t.global_filter,t.local_filter = True,True
     sec = vap.projectors(t.g,'gamma')
@@ -38,9 +41,9 @@ def worker(pipe,root,run,a,tag):
         if pipe.recv()!=i:
             raise ValueError('Out-of-order step')
         burn = 32 if i==1 else 6
-        start = time.thread_time()
+        start = clock()
         theta,row = vap.step(t,theta,chain,cfg['V'],opts,burn,i)
-        row['cpu_seconds'] = time.thread_time()-start
+        row['cpu_seconds'] = clock()-start
         pipe.send((row,theta,chain.occ,chain.rng.bit_generator.state))
     pipe.close()
 
@@ -55,8 +58,11 @@ def main():
     parser.add_argument('--steps',type=int,default=6)
     parser.add_argument('--samples',type=int,default=256)
     parser.add_argument('--probes',type=int,default=0)
+    parser.add_argument('--threads',type=int,default=1,help='VMC kernel threads per process')
     parser.add_argument('--new-first',action='store_true')
     a = parser.parse_args()
+    if a.threads<1:
+        parser.error('Use a positive kernel thread count')
     if a.samples<16 or a.samples%16 or a.steps<2 or a.steps%2 or a.probes==1 or a.probes<0:
         parser.error('Use full 16-chain frames, an even step count, and zero or >=2 probes')
     if a.output.exists() or a.old.resolve()==a.new.resolve():
@@ -100,6 +106,8 @@ def main():
                     first=order[0],samples=a.samples,probes=a.probes,burn=32 if i==1 else 6,
                     unique=old['unique'],accepted=old['accepted'],max_abs_theta=float(np.max(abs(x-y))),
                     max_abs_energy=abs(old['E_per_site']-new['E_per_site']))
+                if a.threads>1:
+                    row.update(threads=a.threads,cpu_clock='process_time')
                 for k in ('E_per_site','sampling_seconds','energy_gradient_seconds','sr_seconds',
                           'control_seconds','total_seconds','cpu_seconds'):
                     row['old_'+k],row['new_'+k] = old[k],new[k]
