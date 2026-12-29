@@ -215,10 +215,7 @@ def analyze(g, pair, rho, basis='ab', spatial=None):
                          pair_distance=radial_rows,momentum_occupation=k_rows), v
 
 
-def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None, projection=None):
-    """Each random origin is uniform. Every relative displacement is retained."""
-    from run_unrestricted_vmc import write_csv, write_json
-    tic = time.perf_counter()
+def _inputs(trial,occ,chains,origins,rng_seed,basis):
     if len(occ) % chains or chains < 4 or origins < 1:
         raise ValueError('Use whole frames, >=4 independent chains and >=1 pair origin')
     g = trial.g
@@ -226,37 +223,74 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     rng = np.random.default_rng(rng_seed)
     count = min(origins, g.num_cells)
     ids = np.array([rng.choice(g.num_cells,count,replace=False) for _ in occ])
-    p = trial.prepare(theta)
-    # Preserve physical-site dependence before spatial averaging. These use
-    # the very same one-body transitions as n(k), with no extra Pfaffians.
     spatial = np.zeros((chains,g.Ns,g.Ns),complex)
-    if trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached':
-        from fullpf_kernels import parameters, _map
-        from fullpf_measure_kernels import accumulate
-        s = parameters(p)
-        def run(i,raw=None):
-            chain_ids = ids[i::chains].copy()
-            args = (s,occ[i::chains].copy(),chain_ids,bonds,dr,spatial[i],raw)
-            result = (accumulate(*args) if projection is None else
-                      projection.accumulate(i,p.jconstant,*args))
-            if raw is not None:
-                raw /= chain_ids.size
-            return result
-        if mixed is None:
-            blocks = _map(run,list(range(chains)),trial.pf_threads)
-        else:
-            from fullpf_mixed import MixedOrder
-            mixed = MixedOrder(g,bonds,dr,labels,chains,trial.pf_threads,mixed)
-            blocks = mixed.accumulate(run,chains)
+    return bonds,dr,labels,count,ids,spatial
+
+
+class JointOrder:
+    """Chain-private destinations for exact, simultaneous pair and LC/CO data."""
+    def __init__(self,trial,occ,chains,origins,rng_seed,basis):
+        self.inputs = _inputs(trial,occ,chains,origins,rng_seed,basis)
+        nc,nb = self.inputs[0].shape[:2]
+        self.pair = np.zeros((chains,nc,nb,nb),complex)
+        self.rho = np.zeros((chains,nc,6,6),complex)
+        self.ready = False
+
+    def buffers(self,i):
+        if self.ready:
+            raise ValueError('Joint measurements already finalized')
+        bonds,dr,_,_,ids,spatial = self.inputs
+        return (ids[i::len(self.pair)].copy(),bonds,dr,spatial[i],self.pair[i],self.rho[i])
+
+    def finish(self):
+        if self.ready:
+            raise ValueError('Joint measurements already finalized')
+        size = self.inputs[4].size//len(self.pair)
+        self.pair /= size
+        self.rho /= size
+        self.ready = True
+
+
+def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None, projection=None, joint=None):
+    """Each random origin is uniform. Every relative displacement is retained."""
+    from run_unrestricted_vmc import write_csv, write_json
+    tic = time.perf_counter()
+    g = trial.g
+    if joint is not None:
+        if mixed is not None or projection is None or projection.probes or not joint.ready:
+            raise ValueError('Require completed, exact projected joint measurements')
+        bonds,dr,labels,count,ids,spatial = joint.inputs
+        pair,rho = joint.pair,joint.rho
     else:
-        if projection is not None:
-            raise ValueError('Projected order measurements require compiled kernels')
-        if mixed is not None:
-            raise ValueError('Origin-resolved pair measurement needs the compiled kernel')
-        blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr, spatial[i])
-                  for i in range(chains)]
-    pair, rho = map(np.stack, zip(*blocks))
-    del blocks
+        bonds,dr,labels,count,ids,spatial = _inputs(trial,occ,chains,origins,rng_seed,basis)
+        p = trial.prepare(theta)
+        if trial.kernel_backend == 'numba' and trial.amplitude_kernel == 'cached':
+            from fullpf_kernels import parameters, _map
+            from fullpf_measure_kernels import accumulate
+            s = parameters(p)
+            def run(i,raw=None):
+                chain_ids = ids[i::chains].copy()
+                args = (s,occ[i::chains].copy(),chain_ids,bonds,dr,spatial[i],raw)
+                result = (accumulate(*args) if projection is None else
+                          projection.accumulate(i,p.jconstant,*args))
+                if raw is not None:
+                    raw /= chain_ids.size
+                return result
+            if mixed is None:
+                blocks = _map(run,list(range(chains)),trial.pf_threads)
+            else:
+                from fullpf_mixed import MixedOrder
+                mixed = MixedOrder(g,bonds,dr,labels,chains,trial.pf_threads,mixed)
+                blocks = mixed.accumulate(run,chains)
+        else:
+            if projection is not None:
+                raise ValueError('Projected order measurements require compiled kernels')
+            if mixed is not None:
+                raise ValueError('Origin-resolved pair measurement needs the compiled kernel')
+            blocks = [reference_accumulate(p, occ[i::chains], ids[i::chains], bonds, dr, spatial[i])
+                      for i in range(chains)]
+        pair, rho = map(np.stack, zip(*blocks))
+        del blocks
     # The diagonal onsite occupations are available for all origins at no
     # additional wavefunction cost. Enforce the canonical number sum rule.
     origin = g.reduce((0,0))[0]
@@ -279,6 +313,9 @@ def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=N
     if projection is not None:
         summary.update(projection=projection.sector.description(),
                        order_image_probes=projection.probes)
+    if joint is not None:
+        # Shared matrix work is timed once, in the correlation phase.
+        summary['shared_correlation_images'] = True
     summary.update(sc_samples=len(occ), sc_origins_per_sample=count,
                    sc_measurement_seconds=time.perf_counter()-tic)
     for name, rows in tables.items():

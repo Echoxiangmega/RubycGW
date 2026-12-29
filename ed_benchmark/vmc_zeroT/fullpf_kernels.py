@@ -9,7 +9,7 @@ from contextlib import nullcontext
 import numpy as np
 from numba import njit
 from unrestricted_compiled import _logpf_one
-from fullpf_joint import write_root
+from fullpf_joint import write_root, add_projected_row
 from fullpf_transitions import (incoming, workspace, transition_minor,
                                 jastrow_field, jastrow_change)
 
@@ -324,14 +324,20 @@ def _inverse(a):
 
 
 @jit
-def _rebuild(a):
+def _signed_rebuild(a):
     """Keep the LAPACK path for small, large or poorly resolved roots."""
-    if 48 <= len(a) <= 192:
+    if 40 <= len(a) <= 192:
         inv,log = _sweep_inverse(a)
         if np.isfinite(log.real) and _stable(a,inv,True):
-            return log.real,inv,True
+            return log,inv,True
     inv,safe = _inverse(a)
-    return _root_logpf(a).real,inv,safe
+    return _root_logpf(a),inv,safe
+
+
+@jit
+def _rebuild(a):
+    log,inv,safe = _signed_rebuild(a)
+    return log.real,inv,safe
 
 
 @jit
@@ -591,18 +597,52 @@ def balance_choices(rng, shape, probability, global_probability):
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
            sweep_size, burn, thin, frames, dense, balance=None, global_filter=False,
            local_filter=False):
+    result,_ = _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
+                            sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter)
+    return result
+
+
+@jit
+def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
+                   sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,
+                   resume=None):
+    # The caller may retain the most recent accepted endpoint *within*
+    # one fixed-theta walk. Particle labels change on sorting the physical
+    # configuration. Permute both indices of both skew matrices together.
     x = start.copy()
     filled = np.empty(len(s[0]), np.bool_)
     saved = np.empty((frames, len(x)), np.int64)
     r = _row_data(s, x)
-    a = _matrix(s, x, r)
-    logabs,inv,safe = _rebuild(a)
-    lp = logabs + _jastrow(s,x)
+    since = 0
+    reused = False
+    if resume is not None:
+        last,mat,old,steps,valid,lp = resume
+        if valid:
+            n = len(x)
+            lookup = np.full(len(s[0]),-1,np.int64)
+            for i,site in enumerate(last):
+                lookup[site] = i
+            order = lookup[x]
+            if np.min(order)<0:
+                raise ValueError('Inconsistent inner-chain endpoint')
+            a = np.empty_like(mat)
+            inv = np.empty_like(old)
+            for i in range(n):
+                for j in range(n):
+                    a[i,j] = mat[order[i],order[j]]
+                    inv[i,j] = old[order[i],order[j]]
+            safe = True
+            since = steps
+            reused = True
+    if not reused:
+        a = _matrix(s, x, r)
+        logabs,inv,safe = _rebuild(a)
+        lp = logabs + _jastrow(s,x)
     if not np.isfinite(lp):
         raise ValueError("Chain starts at a node")
     accepted, globals_accepted, locals_seen, rebuilds, fallbacks = 0, 0, 0, 1, 0
     nbal, abal, stuck, screened = 0, 0, 0, 0
-    since = 0
+    rebuilds -= int(reused)
     work = _move_workspace(len(x),len(s[0]))
     for step in range(len(slots)):
         gi = global_ids[step]
@@ -670,7 +710,9 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
         sweep = step // sweep_size
         if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
             saved[(sweep-burn)//thin] = np.sort(x)
-    return saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds, fallbacks, nbal, abal, stuck, screened
+    result = (saved, np.sort(x), accepted, globals_accepted, locals_seen, rebuilds,
+              fallbacks, nbal, abal, stuck, screened)
+    return result,(x,a,inv,since,safe,lp)
 
 
 def _map(fn, args, threads):
@@ -849,24 +891,30 @@ def _green_residual(s, x, r, a, inv, p, g):
 @jit
 def _checked_green(s, x, r, a, pt):
     """Reuse the same validated inverse in hopping and pair measurements."""
-    inv,_ = _sweep_inverse(a)
+    inv,log = _sweep_inverse(a)
     p = np.ascontiguousarray(pt.T)
     g = p @ inv
     safe = _green_residual(s,x,r,a,inv,p,g)
     if not safe:
         inv,safe = _inverse(a)
         g = p @ inv
-    return inv,safe,g,p
+    return inv,safe,g,p,log
 
 
 @jit
-def _energy_products(s, x, r, a, pt, local):
+def _energy_products(s, x, r, a, pt, local, signed=None, b=0):
     """Keep P and G contiguous by site for both the residual and local H."""
-    if local is None or not 48 <= len(a) <= 192:
+    if local is None or not 40 <= len(a) <= 192:
         inv,safe = _inverse(a)
+        if signed is not None:
+            signed[0][b] = _root_logpf(a)
         gt,h = _products(s,x,r,inv,False,local,pt)
         return inv,safe,gt,h
-    inv,safe,g,p = _checked_green(s,x,r,a,pt)
+    inv,safe,g,p,log = _checked_green(s,x,r,a,pt)
+    if signed is not None:
+        # An unresolved pivot, e.g. at an intrinsic node, must use
+        # exactly the same signed amplitude as standalone sampling.
+        signed[0][b] = log if np.isfinite(log) else _root_logpf(a)
     rows,cols,h = local
     _fill_local(s[0],g,p,rows,cols,h)
     return inv,safe,g.T,h
@@ -882,11 +930,11 @@ def _pair_products(s, x, r, a, pt):
     """
     f = s[0]
     n = len(f)
-    if n < 144 or not 48 <= len(a) <= 192:
+    if n < 144 or not 40 <= len(a) <= 192:
         inv,safe = _inverse(a)
         gt,h = _products(s,x,r,inv,True,None,pt)
         return inv,safe,gt,h
-    inv,safe,g,p = _checked_green(s,x,r,a,pt)
+    inv,safe,g,p,_ = _checked_green(s,x,r,a,pt)
     h = np.empty_like(f)
     for start in range(0,n,32):
         end = min(start+32,n)
@@ -977,7 +1025,7 @@ def _energy_scratch(s, edge_i, edge_j):
 
 @jit
 def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
-            mask=None, scratch=None, orbit=None):
+            mask=None, scratch=None, orbit=None, signed=None, projection=None):
     """Optionally select energy/gradient separately; orbit ties pairing derivatives."""
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
@@ -997,7 +1045,9 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
         r = _row_data(s, x)
         a = _matrix(s, x, r, pt)
         if direct or not need_energy:
-            if 48 <= len(a) <= 192:
+            if signed is not None:
+                signed[0][b],inv,safe = _signed_rebuild(a)
+            elif 40 <= len(a) <= 192:
                 _,inv,safe = _rebuild(a)
             else:
                 inv,safe = _inverse(a)
@@ -1005,36 +1055,53 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
             # P.T and the potentially wider derivative support.
             product,h = pt,np.empty((0,0),np.complex128)
         else:
-            inv,safe,product,h = _energy_products(s,x,r,a,pt,local)
-        if joint is not None and need_grad and safe:
-            write_root(joint,b,x,filled,r,inv,product,direct or not need_energy,orbit)
-        if not need_energy:
-            continue
-        field = jastrow_field(s,x)
-        for i, u in enumerate(x):
-            for j in range(i):
-                if x[j] // 3 == u // 3:
-                    out[b] += v
-        for k, (i, j) in enumerate(zip(edge_i, edge_j)):
-            if (filled[i] < 0) == (filled[j] < 0):
+            inv,safe,product,h = _energy_products(s,x,r,a,pt,local,signed,b)
+        if signed is not None:
+            signed[0][b] += _jastrow(s,x)+signed[1]
+            if not np.isfinite(signed[0][b].real):
+                # The local ratio is undefined. Let the caller evaluate
+                # H psi itself at this image, even if its amplitude is zero.
+                out[b] = complex(np.nan,0.)
                 continue
-            src, dst = (i, j) if filled[i] >= 0 else (j, i)
-            if safe:
-                if direct:
-                    slot = filled[src]
-                    ratio = 0j
-                    for l in range(len(x)):
-                        ratio -= inv[slot,l]*pt[l,dst]
-                else:
-                    ratio = transition_minor(s,reverse,work,filled,r,inv,product,h,src,dst,-1,-1)
-            if not safe or not np.isfinite(ratio) or abs(ratio) < 1.e-10:
-                y = x.copy()
-                y[filled[src]] = dst
-                ratio = np.exp(logpf(_matrix(s, y, _row_data(s,y))) - logpf(a))
-            ratio *= np.exp(jastrow_change(s[4],field,src,dst,-1,-1))
-            out[b] += edge_t[k]*ratio
-            if observe:
-                hops[b, k, int(i != src)] = ratio
+        if projection is not None and need_grad and not safe:
+            # Evaluate H psi and d psi together through the scaled fallback.
+            out[b] = complex(np.nan,0.)
+            continue
+        if need_energy:
+            field = jastrow_field(s,x)
+            for i, u in enumerate(x):
+                for j in range(i):
+                    if x[j] // 3 == u // 3:
+                        out[b] += v
+            for k, (i, j) in enumerate(zip(edge_i, edge_j)):
+                if (filled[i] < 0) == (filled[j] < 0):
+                    continue
+                src, dst = (i, j) if filled[i] >= 0 else (j, i)
+                if safe:
+                    if direct:
+                        slot = filled[src]
+                        ratio = 0j
+                        for l in range(len(x)):
+                            ratio -= inv[slot,l]*pt[l,dst]
+                    else:
+                        ratio = transition_minor(s,reverse,work,filled,r,inv,product,h,src,dst,-1,-1)
+                if not safe or not np.isfinite(ratio) or abs(ratio) < 1.e-10:
+                    y = x.copy()
+                    y[filled[src]] = dst
+                    ratio = np.exp(logpf(_matrix(s, y, _row_data(s,y))) - logpf(a))
+                ratio *= np.exp(jastrow_change(s[4],field,src,dst,-1,-1))
+                out[b] += edge_t[k]*ratio
+                if observe:
+                    hops[b, k, int(i != src)] = ratio
+        if joint is not None and need_grad and safe and (projection is None or np.isfinite(out[b])):
+            row = b if projection is None else 0
+            write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit)
+            if projection is not None:
+                # Reduce this complete image derivative while its single
+                # scratch row is hot. Keep the serial image summation order.
+                weights,z,jac = projection
+                if weights[b] != 0.:
+                    add_projected_row(joint,0,weights[b],z,jac,joint[0].shape[1])
     return out, hops
 
 

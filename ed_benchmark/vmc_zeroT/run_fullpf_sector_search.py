@@ -18,18 +18,61 @@ from fullpf_symmetry import projectors
 def seed_for(*values):
     return int.from_bytes(hashlib.sha256(repr(values).encode()).digest()[:4],'little')%(2**31-128)
 
-def screen_raw(raw,root,a,rows,samples):
+def screen_model(cfg):
+    """Quantities that affect the intrinsic state, the torus or H."""
+    fields = ('geometry','L1','L2','Ns','Nf','nf','filling','t','t1','t2','V',
+              'ansatz','backflow','jastrow_shells','restricted_periodic72')
+    model = {k:cfg.get(k) for k in fields}
+    # Fresh walkers first run the raw trial's own proposal kernel. Its
+    # settings can differ from those used by the subsequent projected walk.
+    for key in ('global_probability','balanced_probability','global_filter','local_filter'):
+        if key in cfg:
+            model[key] = cfg[key]
+    return model
+
+
+def checked_raw(entry):
+    """Read parameters once before running a frozen array assignment."""
+    raw = Path(entry['raw'])
+    cfg,summary,sha = staged.complete_raw(raw)
+    if (sha!=entry['raw_sha'] or cfg['V']!=entry['V'] or cfg['seed']!=entry['seed']
+            or ('model' in entry and entry['model']!=screen_model(cfg))):
+        raise ValueError(f'Raw checkpoint or model changed after plan creation: {raw}')
+    return cfg,summary,sha
+
+
+def check_screen(entry,screen):
+    identity = screen.get('identity',{})
+    if (identity.get('raw_sha')!=entry['raw_sha'] or screen.get('estimator')!=ESTIMATOR_VERSION
+            or screen.get('V')!=entry['V'] or screen.get('seed')!=entry['seed']):
+        raise ValueError(f"Frozen plan and raw screen disagree: {entry['raw']}")
+    if identity.get('rows')!=entry.get('all_sectors',entry['sectors']):
+        raise ValueError(f"Screen roster differs: {entry['raw']}")
+    context = screen.get('context')
+    if context is not None and 'model' in entry and context['model']!=entry['model']:
+        raise ValueError(f"Screen Hamiltonian differs: {entry['raw']}")
+
+
+def screen_raw(raw,root,a,rows,samples,verified=None):
     """Share a single screen across array tasks; keep the raw wavefunction intact."""
     root.mkdir(parents=True,exist_ok=True)
     path=root/'raw_sector_screen.json'
-    cfg,summary,sha=staged.complete_raw(raw)
+    cfg,summary,sha=staged.complete_raw(raw) if verified is None else verified
     identity=dict(estimator=ESTIMATOR_VERSION,raw_sha=sha,samples=samples,chains=a['chains'],micro=a['micro'],
                   eval_burn=a['eval_burn'],eval_thin=a['eval_thin'],rows=rows)
+    # The theta hash alone does not identify H or the sampling kernel.
+    # Retain the old identity for verified v2 checkpoints and add the fields
+    # needed to detect a future change of model or Markov settings.
+    sampling = ('global_probability','balanced_probability','raw_burn','correction_span')
+    context = dict(model=screen_model(cfg),
+                   sampling={k:a[k] for k in sampling})
     with (root/'.screen.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if path.is_file():
             old=staged.read(path)
-            if old.get('identity')==identity:return old
+            if (old.get('identity')==identity and old.get('V')==cfg['V'] and old.get('seed')==cfg['seed']
+                    and old.get('context',context)==context):
+                return old
             if not old.get('identity',{}).get('estimator'):
                 # v1 energy may miss raw-node contributions. Preserve it
                 # for provenance and recompute with the node-safe numerator.
@@ -39,7 +82,7 @@ def screen_raw(raw,root,a,rows,samples):
             else:raise ValueError(f'Screen settings changed: use a new output root ({path})')
         t,theta,cfg,_=vap.read_start(raw,a['threads'])
         result=overlap_screen(t,theta,cfg,rows,a,samples,seed_for(sha,'sector-screen'))
-        result.update(identity=identity,raw=str(raw.resolve()),V=cfg['V'],seed=cfg['seed'])
+        result.update(identity=identity,context=context,raw=str(raw.resolve()),V=cfg['V'],seed=cfg['seed'])
         write_json(path,result)
         print('[sector screen]',raw,'weights sum',sum(r['weight'] for r in result['sectors']),flush=True)
         return result
@@ -339,9 +382,10 @@ def options(a):
 
 def run_all(raw,root,a,steps,screen_samples,budget=2):
     raw=Path(raw).resolve();root=Path(root).resolve();a=options(a)
-    cfg,_,_=staged.complete_raw(raw);g,_=geometry(cfg)
+    verified=staged.complete_raw(raw)
+    g,_=geometry(verified[0])
     rows=enumerate_sectors(g)
-    screen=screen_raw(raw,root,a,rows,screen_samples)
+    screen=screen_raw(raw,root,a,rows,screen_samples,verified)
     selected=select_shortlist(screen['sectors'],budget)
     scheduled={r['id'] for r in selected}
     write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=sorted(scheduled),selection=selected,
@@ -360,7 +404,7 @@ def build_plan(raw_root,output,V,seeds):
         key=tuple(cfg[k] for k in ('geometry','L1','L2','t','t1','t2'))
         if key not in cache:
             g,_=geometry(cfg);cache[key]=enumerate_sectors(g)
-        entries.append(dict(raw=str(raw),raw_sha=sha,V=cfg['V'],seed=cfg['seed'],sectors=cache[key]))
+        entries.append(dict(raw=str(raw),raw_sha=sha,V=cfg['V'],seed=cfg['seed'],model=screen_model(cfg),sectors=cache[key]))
     if not entries:raise ValueError('No completed raw states match the requested V/seeds')
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     if output.exists():raise ValueError('Plan already exists. Use a new path (array mapping must stay frozen)')
@@ -373,22 +417,24 @@ def build_shortlist_plan(source,output,budget):
     """Freeze two-sector jobs after every raw screen; no changing array mapping.
     Keep all_sectors separately so reuse of the complete screen is verified.
     """
+    if Path(output).exists():raise ValueError('Shortlist plan already exists; use a new frozen path')
     entries=staged.read(source)['entries'];out_entries=[]
+    coverage=[]
     for e in entries:
         raw=Path(e['raw']);root=raw.parent/'sector_search';screen=staged.read(root/'raw_sector_screen.json')
-        if (staged.param_sha(raw)!=e['raw_sha'] or screen.get('identity',{}).get('raw_sha')!=e['raw_sha']
-                or screen.get('estimator')!=ESTIMATOR_VERSION):
-            raise ValueError(f'Raw checkpoint or node-safe screen differs: {raw}')
+        cfg,_,_=checked_raw(e)
+        check_screen(dict(e,model=screen_model(cfg)),screen)
         all_rows=e.get('all_sectors',e['sectors'])
-        if screen['identity']['rows']!=all_rows:raise ValueError(f'Screen roster differs: {raw}')
         ranked=select_shortlist(screen['sectors'],budget)
         byid={r['id']:r for r in all_rows}
         selected=[byid[r['id']] for r in ranked]
-        out_entries.append(dict(e,all_sectors=all_rows,sectors=selected,selection=ranked))
-        write_json(root/'sector_coverage.json',dict(expected=len(all_rows),scheduled=[r['id'] for r in selected],
+        out_entries.append(dict(e,model=screen_model(cfg),all_sectors=all_rows,sectors=selected,selection=ranked))
+        coverage.append((root/'sector_coverage.json',dict(expected=len(all_rows),scheduled=[r['id'] for r in selected],
                     selection=ranked,screening_only=bool(budget and budget<len(all_rows)),
-                    not_scheduled=[r['id'] for r in all_rows if r not in selected]))
-    if Path(output).exists():raise ValueError('Shortlist plan already exists; use a new frozen path')
+                    not_scheduled=[r['id'] for r in all_rows if r not in selected])))
+    # Do not alter coverage for earlier entries if any later screen is stale.
+    for path,report in coverage:
+        write_json(path,report)
     Path(output).parent.mkdir(parents=True,exist_ok=True)
     write_json(Path(output),dict(version=2,source_plan=str(Path(source).resolve()),budget=budget,entries=out_entries))
     jobs=sum(len(e['sectors']) for e in out_entries)
@@ -434,6 +480,7 @@ def main(argv=None):
             for e in entries:
                 raw=Path(e['raw']);root=z.output or raw.parent/'sector_search'
                 sr=staged.read(root/'raw_sector_screen.json') if (root/'raw_sector_screen.json').is_file() else {}
+                if sr:check_screen(e,sr)
                 checked={x['id']:x for x in sr.get('sectors',[])}
                 for r in e['sectors']:
                     x=checked.get(r['id'],{})
@@ -449,17 +496,17 @@ def main(argv=None):
             if not 0<=z.job_index<len(jobs):p.error('Job index outside frozen plan')
             e,s=jobs[z.job_index]
         raw=Path(e['raw'])
-        if staged.param_sha(raw)!=e['raw_sha']:raise ValueError('Raw checkpoint changed after plan creation')
+        verified=checked_raw(e)
         root=z.output or raw.parent/'sector_search'
-        screen_raw(raw,root,a,e.get('all_sectors',e['sectors']),z.screen_samples)
+        screen_raw(raw,root,a,e.get('all_sectors',e['sectors']),z.screen_samples,verified)
         if not z.screen_only:
             selection=next((r for r in e.get('selection',[]) if r['id']==s['id']),{})
             run_candidate(raw,root,a,selected_row(s,selection),z.sector_steps)
     elif z.raw is not None:
         raw=z.raw.resolve();root=z.output or raw.parent/'sector_search'
         if z.screen_only:
-            cfg,_,_=staged.complete_raw(raw);g,_=geometry(cfg)
-            screen_raw(raw,root,a,enumerate_sectors(g),z.screen_samples)
+            verified=staged.complete_raw(raw);g,_=geometry(verified[0])
+            screen_raw(raw,root,a,enumerate_sectors(g),z.screen_samples,verified)
         else:run_all(raw,root,a,z.sector_steps,z.screen_samples,z.sector_budget)
     else:p.error('Supply --raw or --plan, or --raw-root with --write-plan')
     if a['auto_scan'] and not z.screen_only:

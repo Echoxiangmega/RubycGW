@@ -8,9 +8,10 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _pair_products)
+from fullpf_kernels import _checked_green, _hop_support, _fill_local
 from fullpf_transitions import incoming, workspace, jastrow_field
 from fullpf_projected_sampler import _parts
-from fullpf_projected_order import _weighted
+from fullpf_projected_order import _weighted, _add_order_image
 from fullpf_projected import probe_weights
 from unrestricted_observables import OrderAccumulator, measure_orders
 from unrestricted_ansatz import Evaluation
@@ -42,7 +43,8 @@ def plans(trial, acc, translational, subgroup=None):
                 coeff[h,a,b,ax+1] += val
     if not translational and subgroup is None:
         return sites, coeff, np.arange(nt), None
-    maps = [g.translate(dr) for dr in g.reps] if translational else list(subgroup)
+    from fullpf_symmetry import translations
+    maps = translations(g) if translational else list(subgroup)
     perms = np.array([[lookup[tuple(sorted(p[lp]))] for lp in sites] for p in maps])
     seen=set(); refs=[]
     for h in range(nt):
@@ -98,8 +100,60 @@ def _sequential(index, i,k,j,l):
 
 
 @jit
+def _anchor_support(s,sites,edges,inverse):
+    """All possible single replacements in the measured operators.
+
+    Use the actual pulled-back endpoints. This also covers a triangle
+    edge with vanishing hopping and a supplied nonstandard site map.
+    """
+    n = len(s[0])
+    covered = np.zeros((n,n),np.bool_)
+    for p in inverse:
+        for edge in edges:
+            i,k = p[edge[0]],p[edge[1]]
+            covered[min(i,k),max(i,k)] = True
+        for tri in sites:
+            for a in range(3):
+                i,k = p[tri[a]],p[tri[(a+1)%3]]
+                covered[min(i,k),max(i,k)] = True
+    left,right = np.nonzero(covered)
+    return _hop_support(s,left,right)
+
+
+@jit
+def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
+    """H = F + G P.T restricted to single hops and anchor cross terms.
+
+    A two-triangle product has one hop on an anchor. Its low-rank update
+    vectors are supported on the three sites and their backflow targets.
+    Every cross term thus has one index in this set. Terms within either
+    hop use the local single-hop support. No such truncation is used for
+    arbitrary pair bonds or a one-body density matrix.
+    """
+    inv,safe,g,p,_ = _checked_green(s,x,r,a,pt)
+    rows,cols,h = local
+    _fill_local(s[0],g,p,rows,cols,h)
+    marked = np.zeros(len(p),np.bool_)
+    for ti in anchors:
+        for u in sites[ti]:
+            i = perm[u]
+            marked[i] = True
+            for j in s[1][i]:
+                marked[j] = True
+    indices = np.flatnonzero(marked)
+    block = g[indices] @ p.T
+    for b,i in enumerate(indices):
+        for j in range(len(p)):
+            if j==i or (j<i and marked[j]):
+                continue
+            value = s[0][i,j]+block[b,j]
+            h[i,j],h[j,i] = value,-value
+    return inv,safe,g.T,h
+
+
+@jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None):
     m, nt, ne = len(roots),len(sites),len(edges)
     jm = np.zeros((m,nt,4), np.complex128)
     hops = np.zeros((ne,2), np.complex128)
@@ -109,6 +163,10 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
     reverse = incoming(s)
     work = workspace(s,reverse)
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
+    local = None
+    if (order is None and len(s[0])>=144 and 40<=roots.shape[1]<=192
+            and 4*len(anchors)<=nt):
+        local = _anchor_support(s,sites,edges,inverse)
     for b,physical in enumerate(roots):
         amp,den,scale,_ = _parts(logs[b],coeff,real)
         if den == 0:
@@ -129,8 +187,17 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                 index[i] = slot
             r = _row_data(s,x)
             a = _matrix(s,x,r,pt)
-            inv,safe,gt,h = _pair_products(s,x,r,a,pt)
+            if local is None:
+                inv,safe,gt,h = _pair_products(s,x,r,a,pt)
+            else:
+                inv,safe,gt,h = _anchor_products(s,x,r,a,pt,local,sites,anchors,p)
             field = jastrow_field(s,x)
+            if order is not None:
+                origins,bonds,differences,spatial,pair,rho = order
+                ids = origins[b] if visits is None else origins[visits[b]:visits[b+1]].reshape(-1)
+                _add_order_image(s,reverse,work,index,x,r,a,inv,gt,h,field,safe,p,
+                                 weight,node,constant-scale,real,ids,bonds,
+                                 differences,spatial,pair,rho,None)
             single = np.zeros((nt,3,3),np.complex128)
             active = np.zeros((nt,3,3),np.bool_)
             for ti in range(nt):
@@ -218,7 +285,41 @@ def expand_gram(gram, anchors, perms, nt):
     return out
 
 
-def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,subgroup=None):
+def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order):
+    """Reuse deterministic contractions within a chain, preserving all visits.
+
+    LC/CO moments and bond estimates are linear in the number of visits.
+    Pair origins, in contrast, are random per visit. Keep every draw, even
+    for repeated configurations. Frame-resolved data return in Markov order.
+    """
+    restore = visits = None
+    weights = np.full(len(x),1./len(x))
+    if not probes and len(x)>1:
+        _,first,ids,counts = np.unique(x,axis=0,return_index=True,return_inverse=True,
+                                      return_counts=True)
+        ids = ids.reshape(-1)
+        if len(first)<len(x) and np.array_equal(logs,logs[first][ids]):
+            # Stable order of first occurrence and of origins in each group.
+            sequence = np.argsort(first)
+            restore = np.argsort(sequence)[ids]
+            first = first[sequence]
+            x,logs,offsets = x[first],logs[first],offsets[first]
+            counts = counts[sequence]
+            weights = counts/len(restore)
+            if order is not None:
+                order = (order[0][np.argsort(restore,kind='stable')],)+order[1:]
+                visits = np.r_[0,counts.cumsum()]
+    means,hop,gram,seconds = _corr_kernel(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,
+                                         sites,op,anchors,edges,weights,probes,offsets,order,visits)
+    if restore is not None:
+        means,seconds = means[restore],seconds[restore]
+    return means,hop,gram,seconds
+
+
+def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,subgroup=None,
+                         joint=None):
+    if joint is not None and probes:
+        raise ValueError('Shared measurements require full image sums')
     start = perf_counter()
     n = np.zeros((len(x),trial.g.Ns))
     np.put_along_axis(n,x,1.,axis=1)
@@ -230,10 +331,13 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
     edges = np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64)
     offsets = np.random.default_rng(seed).random(len(x))
     def run(i):
-        return _corr_kernel(s,x[i::chains].copy(),logs[i::chains].copy(),sec.inverse,
-                            sec.coeff,sec.real,prep.jconstant,sites,op,anchors,edges,
-                            np.full(len(x[i::chains]),1./len(x[i::chains])),probes,offsets[i::chains].copy())
+        order = None if joint is None else joint.buffers(i)
+        return _chain_correlations(s,x[i::chains].copy(),logs[i::chains].copy(),sec,
+                                   prep.jconstant,sites,op,anchors,edges,probes,
+                                   offsets[i::chains].copy(),order)
     results = _map(run,list(range(chains)),trial.pf_threads)
+    if joint is not None:
+        joint.finish()
     nt = len(sites)
     local = np.empty((len(x),nt,4),complex)
     rawsecond = np.empty((len(x),2),complex)

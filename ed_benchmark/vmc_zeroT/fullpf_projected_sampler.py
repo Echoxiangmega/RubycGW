@@ -7,7 +7,7 @@ reversible w.r.t. M after summing over g. One outer accept/reject with
 target/M therefore samples the coherent law, including interference.
 """
 import numpy as np
-from fullpf_kernels import (jit, _map, _root_logs, _chain, parameters,
+from fullpf_kernels import (jit, _map, _root_logs, _chain, _chain_segment, parameters,
                             proposals, balance_choices, _empty_site)
 
 
@@ -123,6 +123,8 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
     amplitudes = np.empty((frames,len(coeff)), np.complex128)
     accepted = moved = inner = nodes = cost = screened = 0
     filled = np.empty(len(s[0]), np.bool_)
+    last = None
+    previous_image = -1
     for step in range(len(outer)):
         if direct:
             if glob[step] >= 0:
@@ -134,8 +136,22 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
         else:
             idx = _pick(a,pick[step])
             sl = slice(boundaries[step],boundaries[step+1])
-            result = _chain(s, inverse[idx,x], slots[sl], empties[sl], glob[sl], repl,
-                            logu[sl], sl.stop-sl.start, 0, 1, 1, False, balance[sl],global_filter,local_filter)
+            # Preserve the 8/32 accepted-move residual/rebuild clocks across
+            # segments. Never reuse an inverse after rejecting its endpoint,
+            # changing image, changing theta or leaving this chain.
+            length = sl.stop-sl.start
+            if length<=24:
+                cache = last if idx==previous_image else None
+                result,last = _chain_segment(s,inverse[idx,x],slots[sl],empties[sl],glob[sl],repl,
+                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,cache)
+                previous_image = idx
+            else:
+                # Long segments usually reach the rebuild interval anyway.
+                # Do not retain a second pair of dense endpoint matrices.
+                previous_image = -1
+                last = None
+                result = _chain(s,inverse[idx,x],slots[sl],empties[sl],glob[sl],repl,
+                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter)
             inner += result[2]
             screened += result[10]
             y = np.sort(forward[idx,result[1]])
@@ -153,6 +169,9 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
                 x, logs, a, den, scale, corr = y, ly, b, dy, sy, cy
                 accepted += 1
                 moved += 1
+            else:
+                previous_image = -1
+                last = None
         if step >= burn and (step+1-burn) % thin == 0:
             k = (step+1-burn)//thin - 1
             saved[k], amplitudes[k] = x, logs

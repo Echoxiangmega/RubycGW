@@ -91,6 +91,11 @@ def test_node_safe_numerator():
     for row in enumerate_sectors(g):
         sec=projectors(g,row['momentum'],row['point']);logs=image_logs(prep,sec,x)
         hr=image_hpsi_over_raw(t,theta,prep,sec,x,logs,base,2.5,4)
+        from fullpf_projected import image_energy_logs
+        signed,local=image_energy_logs(prep,sec,x,2.5,4)
+        fused=image_hpsi_over_raw(t,theta,prep,sec,x,signed,base,2.5,4,local)
+        np.testing.assert_allclose(fused,hr,atol=1e-11)
+        assert np.all(~np.isfinite(local[~np.isfinite(signed.real)]))
         got=(hr@sec.coeff)[0]
         ref=sum(c*second_quantize_site_map(H.states,g.Ns,m).apply(hpsi)[i] for c,m in zip(sec.coeff,sec.forward))/psi[i]
         np.testing.assert_allclose(got,ref,atol=1e-11)

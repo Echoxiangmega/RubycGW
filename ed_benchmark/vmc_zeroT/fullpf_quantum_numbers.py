@@ -14,10 +14,28 @@ def diagnose(t,theta,sector,occ,logs,chains):
     result['momentum_q'] = None if q is None else q.tolist()
     result['point_irrep'] = sector.point
     diagnostics = result['unitary_checks']
+    # Independently re-evaluate each distinct transformed orbit. If two
+    # checks visit the SAME permutations in a different order, the signed
+    # amplitudes can be shared. Never replace a check by its target phase.
+    distinct,restore = np.unique(occ,axis=0,return_inverse=True)
+    restore = restore.reshape(-1)
+    previous = {}
     def check(name,p,target=None,signs=None):
         # Pull back in original particle slots, never sort: Fock sign included.
-        transformed = coherent_logs(image_logs(prep,sector,np.argsort(p)[occ]),sector)
-        ratios = np.exp(transformed-base)
+        keys = [m.tobytes() for m in np.asarray(p[sector.forward],np.int64)]
+        if previous and all(k in previous['index'] for k in keys):
+            order = [previous['index'][key] for key in keys]
+            transformed = np.empty(len(distinct),complex)
+            for start in range(0,len(distinct),256):
+                sl = slice(start,start+256)
+                transformed[sl] = coherent_logs(
+                    np.ascontiguousarray(previous['logs'][sl][:,order]),sector)
+        else:
+            previous.clear()
+            fresh = image_logs(prep,sector,np.argsort(p)[distinct])
+            previous.update(index={key:i for i,key in enumerate(keys)},logs=fresh)
+            transformed = coherent_logs(fresh,sector)
+        ratios = np.exp(transformed[restore]-base)
         if signs is not None:
             ratios *= np.prod(signs[np.argsort(p)[occ]],axis=1)
         z = ratios.mean()

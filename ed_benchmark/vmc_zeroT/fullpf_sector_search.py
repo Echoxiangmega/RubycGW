@@ -115,7 +115,7 @@ def chain_estimate(weights,numerators,chains):
 
 ESTIMATOR_VERSION='raw_bra_PHpsi_v2'
 
-def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch):
+def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch,local=None):
     """Exact (H psi)(g^-1 x)/psi(x), including nodes of individual images.
 
     Raw samples x have nonzero psi. At an image node evaluate H psi with
@@ -128,20 +128,25 @@ def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch):
     s=parameters(prep);m,ng=image_log.shape
     out=np.empty((m,ng),complex)
     def run(rows):
-        work=_energy_scratch(s,trial.edge_i,trial.edge_j)
+        work=_energy_scratch(s,trial.edge_i,trial.edge_j) if local is None else None
         fallback=[]
         for i in rows:
-            roots=_pull(sector.inverse,occ[i])
+            roots=_pull(sector.inverse,occ[i]) if local is None else None
             bad=~np.isfinite(image_log[i].real)
             good=np.flatnonzero(~bad)
             for start in range(0,len(good),batch):
                 idx=good[start:start+batch]
-                el,_=_energy(s,roots[idx],trial.edge_i,trial.edge_j,trial.edge_t,float(v),
-                             False,None,None,work,None)
+                if local is None:
+                    el,_=_energy(s,roots[idx],trial.edge_i,trial.edge_j,trial.edge_t,float(v),
+                                 False,None,None,work,None)
+                else:
+                    el=local[i,idx]
                 invalid=~np.isfinite(el)
                 bad[idx]=invalid
                 out[i,idx[~invalid]]=np.exp(image_log[i,idx[~invalid]]-raw_log[i])*el[~invalid]
-            if bad.any():fallback.append((i,roots[bad],np.flatnonzero(bad)))
+            if bad.any():
+                if roots is None:roots=_pull(sector.inverse,occ[i])
+                fallback.append((i,roots[bad],np.flatnonzero(bad)))
         return fallback
     for failed in _map(run,np.array_split(np.arange(m),min(trial.pf_threads,m)),trial.pf_threads):
         for i,roots,idx in failed:
@@ -154,8 +159,8 @@ def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch):
 def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
     """One raw Markov chain pool; share raw local H and image Pfaffians."""
     import run_fullpf_vap as vap
-    from fullpf_projected_sampler import image_logs
-    from fullpf_periodic_projection import periodic_trial,quotient
+    from fullpf_projected import image_energy_logs
+    from fullpf_periodic_projection import periodic_trial,quotient,restrict
     from types import SimpleNamespace
     v=SimpleNamespace(**dict(a,seed=seed,eval_samples=samples,eval_probes=0))
     ident=projectors(trial.g,'off','none')
@@ -164,6 +169,7 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
     el,_=vap.validation_values(trial,theta,ident,cfg['V'],occ,logs,v.batch,0,seed)
     prep=trial.prepare(theta)
     p=periodic_trial(trial,cfg) if cfg.get('restricted_periodic72') else None
+    if p is not None:restrict(trial,p,theta)
     # Merge image roots across all nonvanishing projectors. The periodic
     # quotient is exact only for the still-tied raw state.
     maps={}; coeff=[]; result=[]
@@ -186,20 +192,27 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
     fw=np.asarray(list(maps),dtype=np.int64)
     # Evaluate each symmetry image after unsorted pullback (fermionic sign).
     combined=Sector(fw,np.argsort(fw,axis=1),np.ones(len(fw),complex),False,None,'none',0.)
-    # Chunk to avoid storing huge complex roots for a large orbit.
-    W=np.zeros((samples,len(rows)),complex); H=np.zeros_like(W)
-    for start in range(0,samples,256):
-        sl=slice(start,min(start+256,samples)); z=image_logs(prep,combined,occ[sl])
+    # Repeated frames must keep their original chain and multiplicity.
+    # Only the deterministic image work is shared. A joint sweep returns
+    # both log Pf and the local energy, with the same H psi fallback at nodes.
+    distinct,first,index=np.unique(occ,axis=0,return_index=True,return_inverse=True)
+    index=index.reshape(-1)
+    W=np.zeros((len(first),len(rows)),complex); H=np.zeros_like(W)
+    for start in range(0,len(first),256):
+        sl=slice(start,start+256)
+        z,local=image_energy_logs(prep,combined,distinct[sl],cfg['V'],v.batch)
+        raw=logs[first[sl],0]
         with np.errstate(over='ignore',invalid='ignore'):
-            ratio=np.exp(z-logs[sl,0,None])
+            ratio=np.exp(z-raw[:,None])
         if not np.isfinite(ratio).all():
             raise ValueError('Nonfinite overlap ratios; increase raw sampling / inspect nodes')
-        hratio=image_hpsi_over_raw(trial,theta,prep,combined,occ[sl],z,logs[sl,0],cfg['V'],v.batch)
+        hratio=image_hpsi_over_raw(trial,theta,prep,combined,distinct[sl],z,raw,cfg['V'],v.batch,local)
         for j,entry in enumerate(coeff):
             if entry is None: continue
             ix,c=zip(*entry)
             w=ratio[:,ix]@np.asarray(c)
             W[sl,j]=w;H[sl,j]=(hratio[:,ix]@np.asarray(c))/trial.g.Ns
+    W,H=W[index],H[index]
     for j,r in enumerate(result):
         if coeff[j] is not None:
             r.update(chain_estimate(W[:,j],H[:,j],v.chains))
@@ -212,4 +225,4 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
         raise ValueError(f'Sector resolution of identity failed: norm {w_res:g}, H {h_res:g}')
     return dict(estimator=ESTIMATOR_VERSION,samples=samples,raw_energy_per_site=float(el.mean().real/trial.g.Ns),
                 weight_completeness_max=w_res,energy_completeness_max=h_res,
-                unique_images=len(maps),sampler=stats,sectors=result)
+                unique_images=len(maps),unique_configurations=len(first),sampler=stats,sectors=result)

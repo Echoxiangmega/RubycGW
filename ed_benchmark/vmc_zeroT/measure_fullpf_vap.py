@@ -85,10 +85,16 @@ def main(argv=None):
     dt = perf_counter()-start
     proj = ProjectedObservables(sec,logs,a.chains,a.seed+2,a.probes)
     summary = {}
+    joint = None
     if not a.skip_correlations:
         from fullpf_projected_correlations import measure_correlations
+        # Only exact sums have the same weights. Independent probe streams
+        # and the legacy pair-only mode still run through their own kernels.
+        if a.basis!='off' and not a.probes and not a.correlation_probes:
+            from fullpf_order import JointOrder
+            joint = JointOrder(t,x,a.chains,a.origins,a.seed+1,a.basis)
         summary.update(measure_correlations(t,theta,x,logs,sec,a.output,a.chains,
-                                            a.correlation_probes,a.seed+3))
+                                            a.correlation_probes,a.seed+3,joint=joint))
     if not a.skip_quantum_numbers:
         from fullpf_quantum_numbers import diagnose
         quantum = diagnose(t,theta,sec,x,logs,a.chains)
@@ -97,7 +103,7 @@ def main(argv=None):
         write_json(a.output/'quantum_numbers.json',quantum)
         summary['quantum_numbers'] = quantum
     if a.basis != 'off':
-        summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj))
+        summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj,joint=joint))
     summary.update(source_theta_sha256=digest,sampling_seconds=dt,sampler=stats,
                    projection=cfg['projection'],computed_projection_images=len(sec.coeff),
                    restricted_periodic72=cfg.get('restricted_periodic72',False),

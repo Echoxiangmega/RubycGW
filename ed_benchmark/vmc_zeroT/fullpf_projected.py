@@ -2,6 +2,7 @@
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
+from fullpf_joint import add_projected_row
 from fullpf_sr import PfDesign, RealTRDesign, _design_array
 
 
@@ -15,19 +16,14 @@ def _workspace(t, batch, norb=None):
 
 @jit
 def _reduce(data, weights, z, j, n, bad):
-    f, features, eta, valid = data[0], data[1], data[2], data[3]
+    valid = data[3]
     for i, w in enumerate(weights):
         if w == 0.:
             continue
         if not valid[i]:
             bad[i] = True
             continue
-        for k in range(n):
-            z[k] += w*f[i,k]
-        for k in range(eta.shape[1]):
-            z[n+k] += w*eta[i,k]
-        for k in range(features.shape[1]):
-            j[k] += w*features[i,k]
+        add_projected_row(data,i,w,z,j,n)
 
 
 def _fallback(t, theta, prep, x, log, coeff, scale, v, grad):
@@ -66,8 +62,11 @@ class ProjectedPool:
             raise ValueError('Projected pool includes a node')
         self.weights = self.counts/len(occ)
 
-    def reweight(self, prep):
-        logs = image_logs(prep,self.sector,self.occ)
+    def reweight(self, prep, logs=None):
+        if logs is None:
+            logs = image_logs(prep,self.sector,self.occ)
+        elif logs.shape != self.logs.shape:
+            raise ValueError('Incompatible candidate image logs')
         lp = coherent_logs(logs,self.sector)
         delta = 2*(lp.real-self.logpsi.real)
         if not np.isfinite(delta).any():
@@ -78,6 +77,33 @@ class ProjectedPool:
         # ESS fraction of the original sample sequence, including repeats.
         ess = 1./np.sum(weights**2/self.weights)
         return logs,weights,ess
+
+
+def image_energy_logs(prep, sector, occ, v, batch):
+    """Return signed image logs and raw local energies in a single pass.
+
+    The signed skew sweep already computes log Pf. Keep its result when
+    both quantities are needed. An intrinsic node has a nonfinite local
+    energy sentinel. Only the caller knows how to scale H psi there.
+    """
+    t = prep.trial
+    s = parameters(prep)
+    m,ng = len(occ),len(sector.coeff)
+    if batch<1 or m<1 or occ.shape!=(m,t.nf):
+        raise ValueError('Invalid joint image batch')
+    logs = np.empty((m,ng),np.complex128)
+    local = np.empty_like(logs)
+    def run(rows):
+        work = _energy_scratch(s,t.edge_i,t.edge_j)
+        for i in rows:
+            roots = _pull(sector.inverse,occ[i])
+            for start in range(0,ng,batch):
+                sl = slice(start,start+batch)
+                signed = (logs[i,sl],prep.jconstant)
+                local[i,sl] = _energy(s,roots[sl],t.edge_i,t.edge_j,t.edge_t,float(v),
+                                      False,None,None,work,None,signed)[0]
+    _map(run,np.array_split(np.arange(m),min(t.pf_threads,m)),t.pf_threads)
+    return logs,local
 
 
 @jit
@@ -111,8 +137,22 @@ def probe_weights(a, budget, u):
     return weights
 
 
+@jit
+def _fold_pairing(source,orbit,dest):
+    """Accumulate dF once per configuration, including orbit orientation."""
+    pos = 0
+    for i in range(len(orbit)):
+        for j in range(i+1,len(orbit)):
+            code = orbit[i,j]
+            if code>0:
+                dest[code-1] += source[pos]
+            elif code<0:
+                dest[-code-1] -= source[pos]
+            pos += 1
+
+
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None):
+             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None, image_energy=None):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -124,6 +164,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     """
     t = trial
     m, ng = len(occ), len(sector.coeff)
+    if image_energy is not None and (image_energy.shape!=(m,ng) or grad or probes or paired):
+        raise ValueError('Precomputed roots require a complete energy-only evaluation')
     if paired and (grad or not probes):
         raise ValueError('Paired evaluation is for energy-only image probes')
     if batch < 1 or m < 1 or logs.shape != (m,ng):
@@ -134,6 +176,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     prep = t.prepare(theta)
     s = parameters(prep)
     out = np.empty((m,2) if paired else m,complex)
+    denominators = np.empty(m,complex)
     norb = t.norb if restriction is None else restriction.norb
     orbit = None if restriction is None else restriction.signed_orbit
     if restriction is not None and (restriction.g is not t.g or restriction.nj!=t.nj or restriction.nb!=t.nb):
@@ -143,22 +186,30 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
         restrict(t,restriction,theta)
     n, k = norb+t.nb,t.nj
     full_n = t.norb+t.nb
-    resident = batch*t.pf_threads*(n+k)+m*k+(m*n if scratch is None else 0)
+    # The signed restriction map is linear and independent of the image.
+    # For many images, reduce contiguous full rows before scattering to
+    # periodic orbits. Only two temporary full rows per worker are needed.
+    resident = t.pf_threads*(n+k)+m*k+(m*n if scratch is None else 0)
+    extra = t.pf_threads*(2*full_n-n)
+    fold = (grad and restriction is not None and ng>=8 and not probes
+            and prep.has_backflow and 16*(resident+extra)<=max_mib*2**20)
     if grad and 16*resident > max_mib*2**20:
-        raise MemoryError('Projected derivatives exceed --max-mib. Reduce samples, batch or threads')
+        raise MemoryError('Projected derivatives exceed --max-mib. Reduce samples or threads')
     z = _design_array(m,n,scratch) if grad else None
     if grad:
         z.fill(0.)
     j = np.zeros((m,k),complex) if grad else None
     def run(rows):
-        data = _workspace(t,batch,norb) if grad else None
-        work = _energy_scratch(s,t.edge_i,t.edge_j)
+        data = _workspace(t,1,t.norb if fold else norb) if grad else None
+        expanded = np.empty(full_n,complex) if fold else None
+        work = _energy_scratch(s,t.edge_i,t.edge_j) if image_energy is None else None
         failed = []
         for i in rows:
             a, den, scale, _ = _parts(logs[i],sector.coeff,sector.real)
+            denominators[i] = den
             if den == 0:
                 raise ValueError('Zero projected amplitude in energy evaluation')
-            roots = _pull(sector.inverse,occ[i])
+            roots = _pull(sector.inverse,occ[i]) if image_energy is None else None
             wa = wd = a
             if probes:
                 wa = probe_weights(a,probes,offsets[i,0])
@@ -169,28 +220,34 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 active[:] = True
             finite = np.flatnonzero(~bad & active)
             total = second = 0j
+            if fold:
+                expanded.fill(0.)
             for start in range(0,len(finite),batch):
                 idx = finite[start:start+batch]
-                if grad:
-                    data[3][:] = False
                 # The two independent quadratures need not visit the same images.
                 # Never read a skipped derivative row from a recycled workspace.
                 mask = np.column_stack((wa[idx]!=0,wd[idx]!=0)) if probes and grad else None
-                el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
-                                False,data,mask,work,orbit)
+                if image_energy is None:
+                    el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
+                                    False,data,mask,work,None if fold else orbit,None,
+                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None)
+                else:
+                    el = image_energy[i,idx]
                 invalid = ~np.isfinite(el)
-                if grad:
-                    data[3][:len(idx)] &= ~invalid
-                    _reduce(data,wd[idx],z[i],j[i],norb,invalid)
                 bad[idx] = invalid
                 total += wa[idx[~invalid]] @ el[~invalid]
                 if paired:
                     second += wd[idx[~invalid]] @ el[~invalid]
+            if fold:
+                _fold_pairing(expanded,orbit,z[i])
+                z[i,norb:] = expanded[t.norb:]
             if paired:
                 out[i] = total,second
             else:
                 out[i] = total
             if bad.any():
+                if roots is None:
+                    roots = _pull(sector.inverse,occ[i])
                 failed.append((i,roots[bad],np.flatnonzero(bad),scale,a,wa,wd))
         return failed
     blocks = np.array_split(np.arange(m),min(t.pf_threads,m))
@@ -214,8 +271,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                         z[i,:norb] += restriction.expand.T@d[:t.norb]
                         z[i,norb:] += d[t.norb:full_n]
                     j[i] += d[full_n:]
-    for i in range(m):
-        den = _parts(logs[i],sector.coeff,sector.real)[1]
+    for i,den in enumerate(denominators):
         out[i] = (out[i].real if sector.real else out[i])/den
         if grad:
             z[i] /= den

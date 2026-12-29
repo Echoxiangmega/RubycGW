@@ -30,6 +30,52 @@ def momentum_vector(g, label):
     return np.linalg.solve(g.M.T, np.rint(winding)) % 1
 
 
+def _map_key(g):
+    """A geometry can be reused for many momenta and Hamiltonians."""
+    return (g.Ns, np.asarray(g.M).tobytes(), np.asarray(g.reps).tobytes(),
+            getattr(g.translate, '__func__', g.translate))
+
+
+def translations(g):
+    """Generate finite translations once per torus, never cache a wavefunction."""
+    key = _map_key(g)
+    cache = getattr(g, '_fullpf_translations', None)
+    if cache is None or cache[0] != key:
+        shifts = np.ascontiguousarray([g.translate(dr) for dr in g.reps], dtype=np.int64)
+        if shifts.shape != (len(g.reps),g.Ns):
+            raise ValueError('Invalid translations on this torus')
+        shifts.flags.writeable = False
+        g._fullpf_translations = key,shifts
+    return g._fullpf_translations[1]
+
+
+def _model_key(g):
+    # Include the multiplicity of parallel bonds and the interaction label.
+    return g.Ns,tuple((e.i,e.j,e.kind,g.t[e.kind]) for e in g.edges)
+
+
+def _check_actions(g, shifts, points):
+    """Validate each distinct generator once for the actual bond list."""
+    key = _model_key(g)
+    cache = getattr(g,'_fullpf_action_checks',None)
+    if cache is None or cache[0] != key:
+        edge = np.zeros((g.Ns,g.Ns,2))
+        for i,j,kind,t in key[1]:
+            edge[i,j] += (t,kind=='t')
+        edge += edge.transpose(1,0,2).copy()
+        cache = g._fullpf_action_checks = (key,edge,set())
+    _,edge,checked = cache
+    for group in (shifts,points):
+        for p in group:
+            signature = np.asarray(p,dtype=np.int64).tobytes()
+            if signature in checked:
+                continue
+            if (not np.array_equal(np.sort(p),np.arange(g.Ns)) or
+                    not np.array_equal(edge[p][:,p],edge)):
+                raise ValueError('Operation does not preserve the Hamiltonian')
+            checked.add(signature)
+
+
 def _little_group(g, q):
     """Return rotations and optional reflection of the actual little group.
 
@@ -37,9 +83,10 @@ def _little_group(g, q):
     this also handles the chosen rotation origin and non-square torus.
     """
     e = np.arange(g.Ns)
-    if not hasattr(g,'_fullpf_little_group_cache'):
+    stamp = _map_key(g),_model_key(g)
+    if getattr(g,'_fullpf_little_group_stamp',None) != stamp:
         pm=g.point_maps()
-        shifts=[g.translate(dr) for dr in g.reps]
+        shifts=translations(g)
         lookup={tuple(p):i for i,p in enumerate(shifts)}
         maps=[p for p in [pm.get(f'C{n}') for n in (6,3,2)]+list(pm['mirrors'].values()) if p is not None]
         conjugations={}
@@ -47,6 +94,7 @@ def _little_group(g, q):
             pinv=np.argsort(p)
             conjugations[tuple(p)]=np.array([lookup.get(tuple(p[s[pinv]]),-1) for s in shifts])
         g._fullpf_little_group_cache=(pm,conjugations,{})
+        g._fullpf_little_group_stamp=stamp
     pm,conjugations,cache=g._fullpf_little_group_cache
     key=None if q is None else tuple(np.round(np.asarray(q)%1,10))
     if key in cache:
@@ -167,7 +215,7 @@ def projectors(g, momentum='gamma', point='none', tr=False, angle=0.):
         shifts = np.arange(g.Ns)[None]
         tc = np.ones(1, complex)
     else:
-        shifts = np.stack([g.translate(dr) for dr in g.reps]).astype(np.int64)
+        shifts = translations(g)
         tc = np.exp(2j*np.pi*(np.asarray(g.reps) @ q))/len(shifts)
         # Check actual permutations, including any translation of the origin.
         lookup = {tuple(p): c for p, c in zip(shifts, tc)}
@@ -177,17 +225,10 @@ def projectors(g, momentum='gamma', point='none', tr=False, angle=0.):
                 if abs(lookup.get(tuple(p[s[pinv]]), 0) - w) > 1.e-11:
                     raise ValueError(f'{point} is not in the little group of {momentum}')
     maps = np.ascontiguousarray(shifts[:, points].reshape(-1, g.Ns), dtype=np.int64)
-    if len(np.unique(maps, axis=0)) != len(maps):
+    if len({p.tobytes() for p in maps}) != len(maps):
         raise ValueError('Duplicate finite space-group actions')
     # A permutation must preserve both the hopping and the interaction.
-    edge = np.zeros((g.Ns, g.Ns, 2))
-    for e in g.edges:
-        edge[e.i, e.j] += (g.t[e.kind], e.kind == 't')
-    edge += edge.transpose(1, 0, 2).copy()
-    for p in np.vstack([shifts, points]):
-        if (not np.array_equal(np.sort(p), np.arange(g.Ns)) or
-                not np.array_equal(edge[p][:, p], edge)):
-            raise ValueError('Operation does not preserve the Hamiltonian')
+    _check_actions(g,shifts,points)
     c = np.outer(tc, pc).ravel()
     if tr:
         if np.max(abs(c.imag)) > 1.e-12:

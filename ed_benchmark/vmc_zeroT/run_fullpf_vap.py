@@ -144,15 +144,30 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
     for attempt in range(a.max_backtracks+1):
         new = theta+delta
         new_full = new if restriction is None else lift(t,restriction,new)
+        # Energy-controlled VAP usually accepts a high-overlap trial.
+        # Compute signed amplitudes with the energy sweep instead of
+        # factoring all images a second time. Bound the extra root buffer.
+        roots = logs_new = candidate_logs = None
         try:
-            candidate_logs,w,ess = pool.reweight(t.prepare(new_full))
+            prep = t.prepare(new_full)
         except (ValueError,FloatingPointError):
-            ess = 0.
-        if ess >= a.min_ess:
+            prep = None
+        if (prep is not None and a.control=='energy' and 40<=t.nf<=192
+                and t.g.Ns>=144 and prep.has_backflow and a.min_ess<=.9
+                and 4*pool.logs.nbytes <= a.max_mib*2**20):
+            from fullpf_projected import image_energy_logs
+            logs_new,roots = image_energy_logs(prep,sector,pool.occ,v,a.batch)
+        ess = 0.
+        if prep is not None:
+            try:
+                candidate_logs,w,ess = pool.reweight(prep,logs_new)
+            except (ValueError,FloatingPointError):
+                pass
+        if candidate_logs is not None and ess >= a.min_ess:
             if a.control == 'energy':
                 mask = w > 0
                 test,_,_ = evaluate(t,new_full,sector,pool.occ[mask],candidate_logs[mask],v,
-                                     batch=a.batch)
+                                     batch=a.batch,image_energy=None if roots is None else roots[mask])
                 candidate = float((w[mask]@test).real)
                 accepted = candidate <= energy+1.e-4*(g@delta)
             else:

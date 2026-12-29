@@ -239,10 +239,15 @@ class RubyPBC:
         p=np.empty(self.Ns,dtype=np.int32)
         for i,r in enumerate(self.positions):
             q=center+matrix@(r-center)
-            candidates=[]
-            for j,s in enumerate(self.positions):
-                d=np.linalg.solve(self.B,q-s)
-                if np.max(np.abs(d-np.rint(d)))<1e-8:candidates.append(j)
+            # All targets share the same 2x2 torus basis. Solve their
+            # right-hand sides together, with only O(Ns) scratch space.
+            d=np.linalg.solve(self.B,(q-self.positions).T)
+            gap=np.max(np.abs(d-np.rint(d)),axis=0)
+            # Keep the scalar tolerance convention even at its boundary.
+            for j in np.flatnonzero(np.abs(gap-1.e-8)<1.e-12):
+                v=np.linalg.solve(self.B,q-self.positions[j])
+                gap[j]=np.max(np.abs(v-np.rint(v)))
+            candidates=np.flatnonzero(gap<1.e-8)
             if len(candidates)!=1:return None
             p[i]=candidates[0]
         if len(set(map(int,p)))!=self.Ns:return None
@@ -380,32 +385,28 @@ class RubyPBC:
     def permitted_momenta(self):
         """k1,k2 in units of reciprocal primitive lattice vectors.
 
-        Allowed momenta satisfy M^T q in Z^2, with q identified modulo the
-        primitive reciprocal lattice.  Floating-point modulo can otherwise
-        represent the same class as both 0 and 1 (for example 0.0 and
-        0.9999999999999999), which created spurious extra momenta for some
-        rectangular ring3 supercells such as 2x3 and 5x4.
+        M^T q must be integral. Generate the grid by adding the two
+        columns of adj(M^T) modulo |det M|. Both determinant signs give
+        the same group. Integer residues keep the boundary unique and
+        avoid rounding thirds before applying Fourier phases.
         """
-        out={}
-        d=abs(round(np.linalg.det(self.M)))
-        for i in range(d):
-            for j in range(d):
-                q=np.linalg.solve(
-                    self.M.T,np.array([i,j],dtype=float)
-                )
-                q=np.mod(q,1.0)
-                # Canonicalise reciprocal-lattice boundary values before
-                # deduplication: q=1 is exactly equivalent to q=0.
-                q[np.isclose(q,1.0,rtol=0.0,atol=1e-10)]=0.0
-                q[np.isclose(q,0.0,rtol=0.0,atol=1e-10)]=0.0
-                key=tuple(float(x) for x in np.round(q,10))
-                out[key]=key
-        if len(out)!=d:
-            raise RuntimeError(
-                f"Expected {d} permitted momenta for M={self.M.tolist()}, "
-                f"but found {len(out)}"
-            )
-        return [out[key] for key in sorted(out)]
+        (a,b),(c,d)=self.M.tolist()
+        count=abs(a*d-b*c)
+        if count==0:
+            raise ValueError("Singular torus")
+        generators=((d,-b),(-c,a))
+        seen={(0,0)}
+        pending=[(0,0)]
+        while pending:
+            i,j=pending.pop()
+            for u,v in generators:
+                key=((i+u)%count,(j+v)%count)
+                if key not in seen:
+                    seen.add(key)
+                    pending.append(key)
+        if len(seen)!=count:
+            raise RuntimeError(f"Expected {count} momenta for M={self.M.tolist()}, got {len(seen)}")
+        return [(i/count,j/count) for i,j in sorted(seen)]
 
     def metadata(self):
         return {'name':self.name,'Ns':self.Ns,'M':self.M.tolist(),
