@@ -262,12 +262,14 @@ def import_periodic(a,p,full):
         theta=z['theta'].copy()
     if summary.get('final_parameter_sha256') and vap.digest(theta)!=summary['final_parameter_sha256']:
         raise ValueError('Existing periodic state hash does not match')
-    if theta.shape==(p.nparam,):
-        if cfg.get('geometry')!='periodic72':
-            raise ValueError('Reduced input lacks periodic72 geometry metadata')
+    # For a physical 72-site torus full and reduced parameter counts
+    # coincide; use source metadata before relying on the two shapes.
+    if cfg.get('geometry')=='periodic72' and theta.shape==(p.nparam,):
         return theta
     if theta.shape==(full.nparam,):
         return restrict(full,p,theta)
+    if theta.shape==(p.nparam,):
+        raise ValueError('Reduced input lacks periodic72 geometry metadata')
     raise ValueError('Invalid existing periodic parameter layout')
 
 
