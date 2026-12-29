@@ -55,14 +55,26 @@ def resolved(options,inherited=None):
     a['x_order']=order_key(a['x_order']);a['y_order']=order_key(a['y_order'])
     if a['x_order']==a['y_order']:
         raise ValueError('Choose two distinct observables for the trajectory')
-    if (a['chains']<4 or a['threads']<1 or a['samples']<a['chains']
-            or a['eval_samples']<4*a['chains'] or a['order_samples']<a['chains']
-            or any(a[k]%a['chains'] for k in ('samples','eval_samples','order_samples'))
-            or min(a[k] for k in ('translation_steps','point_steps','tr_steps','burn','eval_burn','raw_burn'))<0
-            or min(a[k] for k in ('thin','eval_thin','origins','correction_span','max_mib','batch','sr_precondition_rank'))<1
-            or any(a[k]<0 or a[k]==1 for k in ('probes','eval_probes','correlation_probes','order_probes'))
-            or a['sr_blas_threads']<0 or not a['tag'] or not a['tag'].replace('-','').replace('_','').isalnum()):
-        raise ValueError('Invalid staged sampling budget, probes or tag')
+    errors=[]
+    def check(ok,key,rule):
+        if not ok:
+            errors.append(f"--{key.replace('_','-')}={a[key]!r}: {rule}")
+    check(a['chains']>=4,'chains','must be at least 4')
+    check(a['threads']>=1,'threads','must be positive')
+    if a['chains']>0:
+        for k,min_frames in (('samples',1),('eval_samples',4),('order_samples',1)):
+            check(a[k]>=min_frames*a['chains'],k,f"must be at least {min_frames} * chains={min_frames*a['chains']}")
+            check(a[k]%a['chains']==0,k,f"must be divisible by chains={a['chains']}")
+    for k in ('translation_steps','point_steps','tr_steps','burn','eval_burn','raw_burn','sr_blas_threads'):
+        check(a[k]>=0,k,'must be nonnegative')
+    for k in ('thin','eval_thin','origins','correction_span','max_mib','batch','sr_precondition_rank'):
+        check(a[k]>=1,k,'must be at least 1')
+    for k in ('probes','eval_probes','correlation_probes','order_probes'):
+        check(a[k]==0 or a[k]>=2,k,'must be 0 (exact) or at least 2')
+    check(bool(a['tag']) and a['tag'].replace('-','').replace('_','').isalnum(),
+          'tag','must contain letters/numbers and optionally hyphens/underscores')
+    if errors:
+        raise ValueError('Invalid staged settings:\n  '+ '\n  '.join(errors))
     if a['full_from'] and not a['probes']:
         raise ValueError('full-from requires stochastic training probes')
     if not a['tr'] and a['phase']:
