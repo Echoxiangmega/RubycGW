@@ -1,5 +1,7 @@
 # 从无约束 Pfaffian 末态做对称性恢复和再优化
 
+[216 和 288 格点继续优化后的参数、速度对照及复核命令](reference_results/fullpf_sweep/README.md) 包含无超胞约束的 Γ 末态、相同随机流的整步计时、独立扇区筛查，以及固定双组分的内核测试。
+
 [可直接使用的参数和测试结果](reference_results/fullpf_speed/README.md) 包含 216 格点从普通末态启动 Γ VAP 的完整脚本、288 格点精修结果，以及固定配对模式后的独立复测。
 
 在本目录运行。沿用 spinless Ruby t–V 模型、真实有限环面和原来的全空间 F、Jastrow 与 bond backflow。参数不做超胞绑定。输入为包含 `config.json` 和 `final_params.npz` 的单次训练目录，通常以 `/sr` 结尾。保留原目录，输出到新目录。依赖和原有 fused 路径一致，需 Numba、NumPy、SciPy，建议安装 threadpoolctl。
