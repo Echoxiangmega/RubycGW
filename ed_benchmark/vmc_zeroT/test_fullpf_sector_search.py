@@ -1,0 +1,73 @@
+"""Check actual Fock projectors, nontrivial ground sectors, and MC sum rules."""
+from pathlib import Path
+import itertools
+import tempfile
+import numpy as np
+import run_unrestricted_vmc
+from geometry import make_ring3_supercell
+from core import FixedHamiltonian
+from symmetry_projection import second_quantize_site_map
+from fullpf_symmetry import projectors
+from fullpf_sector_search import enumerate_sectors,overlap_screen
+from run_unrestricted_vmc import geometry,make_trial,write_json
+from run_fullpf_symmetry_stages import resolved
+from run_fullpf_vap import digest
+
+def test_exact():
+    rng=np.random.default_rng(23)
+    for t1,t2 in [(-.5,.5),(.5,.5)]:
+        g=make_ring3_supercell(1,1,1.,t1,t2)
+        H=FixedHamiltonian(g,2,2.5)
+        h=H.operator.toarray();basis=np.eye(H.n)
+        ps=[]
+        for r in enumerate_sectors(g):
+            sec=projectors(g,r['momentum'],r['point'])
+            P=np.zeros((H.n,H.n),complex)
+            for c,m in zip(sec.coeff,sec.forward):
+                op=second_quantize_site_map(H.states,g.Ns,m)
+                P[op.target_index,np.arange(H.n)]+=c*op.fermion_phase
+            np.testing.assert_allclose(P,P.conj().T,atol=2e-12)
+            np.testing.assert_allclose(P@P,P,atol=2e-12)
+            np.testing.assert_allclose(P@h,h@P,atol=2e-12)
+            ps.append(P)
+        np.testing.assert_allclose(sum(ps),basis,atol=2e-12)
+        for i,p in enumerate(ps):
+            for q in ps[:i]:np.testing.assert_allclose(p@q,0,atol=2e-12)
+        psi=rng.normal(size=H.n)+1j*rng.normal(size=H.n);psi/=np.linalg.norm(psi)
+        w=np.array([np.vdot(psi,p@psi).real for p in ps]);n=np.array([np.vdot(h@psi,p@psi).real for p in ps])
+        np.testing.assert_allclose(w.sum(),1,atol=1e-12)
+        np.testing.assert_allclose(n.sum(),np.vdot(psi,h@psi).real,atol=1e-12)
+        assert min(n[w>1e-12]/w[w>1e-12]) <= n.sum()+1e-12
+        # Full exact spectrum reconstructed from orthogonal blocks.
+        vals=[]
+        for p in ps:
+            w,U=np.linalg.eigh(p)
+            if np.any(w>.5):
+                u=U[:,w>.5];vals.extend(np.linalg.eigvalsh(u.conj().T@h@u))
+        np.testing.assert_allclose(np.sort(vals),np.linalg.eigvalsh(h),atol=1e-10)
+        print('PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum',g.Ns,t1,t2,len(ps),flush=True)
+
+def test_mc():
+    cfg=dict(geometry='ring3',L1=1,L2=1,t=1.,t1=-.5,t2=.5,nf=2,filling='1/9',
+             V=2.5,ansatz='pfaffian',backflow='none',jastrow_shells=2,trial_kind='fullpf_only',
+             pf_engine='fused',kernel_backend='numba',pf_threads=1,random_kind='mixed',seed='normal')
+    g,nf=geometry(cfg);t=make_trial(g,nf,cfg)
+    theta=np.random.default_rng(9).normal(size=t.nparam)*.1
+    a=resolved(dict(chains=4,samples=16,eval_samples=16,order_samples=16,
+                    threads=1,micro=2,raw_burn=4,eval_burn=4,eval_thin=1,batch=4))
+    rows=enumerate_sectors(g)
+    out=overlap_screen(t,theta,cfg,rows,a,32,23)
+    assert out['weight_completeness_max']<1e-8
+    assert out['energy_completeness_max']<1e-8
+    print('PASS real raw MC all-sector shared screen',out['weight_completeness_max'],out['energy_completeness_max'],flush=True)
+    # Write a real completed raw fixture for a standalone entry-point test.
+    raw=Path('/tmp/sector_vmc_fixture/raw');raw.mkdir(parents=True,exist_ok=True)
+    cfg.update(Ns=g.Ns,Nf=nf,steps=0)
+    write_json(raw/'config.json',cfg)
+    write_json(raw/'summary.json',dict(Ns=g.Ns,Nf=nf,steps_completed=0,
+            E_per_site=out['raw_energy_per_site'],final_parameter_sha256=digest(theta),
+            **{k:v for k,v in cfg.items() if k in ('geometry','L1','L2','t','t1','t2','V','backflow','jastrow_shells','seed','ansatz')}))
+    np.savez(raw/'final_params.npz',theta=theta)
+
+if __name__=='__main__':
+    test_exact();test_mc()

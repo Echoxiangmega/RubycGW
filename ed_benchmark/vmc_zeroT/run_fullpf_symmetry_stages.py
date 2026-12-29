@@ -283,10 +283,25 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('raw',type=Path,help='Completed raw point, not the entire V scan')
     p.add_argument('--output',required=True,type=Path)
+    p.add_argument('--sector-mode',choices=['all','fixed'],default='all',
+                   help='All physical momentum/little-group sectors by default; fixed requires explicit choice')
+    p.add_argument('--sector-steps',type=int)
+    p.add_argument('--sector-screen-samples',type=int,default=1024)
+    p.add_argument('--sector-budget',type=int,default=0,help='0 exhaustive; positive is exploratory shortlist')
+    p.add_argument('--release-jitter',type=float,default=.005)
     add_options(p)
     opts=vars(p.parse_args(argv))
     a=resolved(opts)
-    run_workflow(opts['raw'],opts['output'],a)
+    if opts['sector_mode']=='fixed':
+        print('[WARNING] Fixed-sector VAP: not a cross-sector ground-state search',flush=True)
+        run_workflow(opts['raw'],opts['output'],a)
+    else:
+        from run_fullpf_sector_search import run_all
+        n=opts['sector_steps'] if opts['sector_steps'] is not None else a['translation_steps']+a['point_steps']
+        m=opts['sector_screen_samples']
+        if n<1 or m<4*a['chains'] or m%a['chains'] or opts['sector_budget']<0 or not np.isfinite(opts['release_jitter']) or opts['release_jitter']<=0:
+            p.error('Invalid all-sector screen or optimization budget')
+        run_all(opts['raw'],opts['output'],dict(a,release_jitter=opts['release_jitter']),n,m,opts['sector_budget'])
     scan(opts['output'].parent,a)
 
 

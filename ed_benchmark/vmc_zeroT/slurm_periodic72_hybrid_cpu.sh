@@ -31,6 +31,8 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --lr-decay-parts "${LR_DECAY_PARTS:-5}" --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
       --translation-steps "${TRANSLATION_STEPS:-24}" --point-steps "${POINT_STEPS:-24}"
       --tr-steps "${TR_STEPS:-24}" --release-steps "${RELEASE_STEPS:-12}" --release-jitter "${RELEASE_JITTER:-0.005}"
+      --sector-mode "${SECTOR_MODE:-all}" --sector-screen-samples "${SECTOR_SCREEN_SAMPLES:-1024}"
+      --sector-budget "${SECTOR_BUDGET:-0}"
       --momentum "${MOMENTUM:-gamma}" --point "${POINT:-c3}" --phase "${PHASE:-0}"
       --samples "${SAMPLES:-2048}" --eval-samples "${EVAL_SAMPLES:-4096}" --order-samples "${ORDER_SAMPLES:-2048}"
       --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-55}" --thin "${THIN:-2}" --eval-thin "${EVAL_THIN:-4}"
@@ -51,6 +53,7 @@ for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_S
         option="${name,,}"; args+=("--${option//_/-}" "${!name}")
     fi
 done
+if [[ -n "${SECTOR_STEPS:-}" ]]; then args+=(--sector-steps "$SECTOR_STEPS"); fi
 if [[ "${FINAL_CONTINUATION:-0}" == 1 ]]; then args+=(--final-continuation); fi
 if [[ -n "${FINAL_CONTINUATION_STEPS:-}" ]]; then args+=(--final-continuation-steps "$FINAL_CONTINUATION_STEPS"); fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi

@@ -31,12 +31,27 @@ def diagnose(t,theta,sector,occ,logs,chains):
                         norm_residual_squared_estimate=float(2-2*np.real(np.conj(target)*z)))
         diagnostics[name] = info
         return z
+    def imposed_character(p):
+        # Use the actual operator coefficients instead of guessing the
+        # meaning of an irrep label at a generic momentum. A central
+        # multidimensional projector need not have a scalar character.
+        lookup={tuple(m):c for m,c in zip(sector.forward,sector.coeff)}
+        qcoeff=np.array([lookup.get(tuple(p[m]),0.) for m in sector.forward])
+        coeff=np.asarray(sector.coeff)
+        active=abs(coeff)>1e-12
+        if not np.any(active):return None
+        # U_p P = lambda P iff its support is closed and the ratio is constant.
+        if any(tuple(p[m]) not in lookup for m,c in zip(sector.forward,coeff) if abs(c)>1e-12):return None
+        ratios=coeff[active]/qcoeff[active] if np.all(abs(qcoeff[active])>1e-12) else None
+        if ratios is None or np.max(abs(ratios-ratios[0]))>1e-9:return None
+        return complex(ratios[0])
     for a in range(2):
         dr = np.eye(2,dtype=int)[a]
         check('T'+str(a+1),g.translate(dr),None if q is None else np.exp(-2j*np.pi*q[a]))
     r = g.symmetry(g._rotation(120))
     if r is not None:
-        m = {'c3':0,'c3+':1,'c3-':-1,'A1':0,'A2':0}.get(sector.point)
+        target=imposed_character(r)
+        m=next((i for i in (-1,0,1) if target is not None and abs(target-np.exp(2j*np.pi*i/3))<1e-9),None)
         z = check('C3',r,None if m is None else np.exp(2j*np.pi*m/3))
         zz = check('C3_squared',r[r],None if m is None else np.exp(4j*np.pi*m/3))
         result['C3_weights'] = {str(k):float((1+np.exp(-2j*np.pi*k/3)*z+
@@ -45,7 +60,8 @@ def diagnose(t,theta,sector,occ,logs,chains):
         result['C3_m'] = m
     mirror = g.symmetry(g._mirror(0))
     if mirror is not None:
-        parity = {'A1':1,'A2':-1}.get(sector.point)
+        target=imposed_character(mirror)
+        parity=next((i for i in (1,-1) if target is not None and abs(target-i)<1e-9),None)
         check('mirror0',mirror,None if parity is None else complex(parity))
         result['mirror0_parity'] = parity
     # C6/C2 are ordinary symmetries for equal hoppings, or may be

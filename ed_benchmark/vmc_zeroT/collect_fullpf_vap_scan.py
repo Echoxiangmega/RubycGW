@@ -142,6 +142,7 @@ def raw_row(root):
         return None
     obs = read(root/'observables.json')
     return {**summary,**obs,**model(cfg,summary),
+            'E_per_site_error':summary.get('chain_error_per_site',summary.get('E_per_site_chain_error')),
             'stage':'raw','sector':'unrestricted','branch':str(cfg.get('seed',summary.get('seed','unknown'))),
             'direction':cfg.get('direction',summary.get('direction','up')),
             'optimizer':cfg.get('optimizer',summary.get('optimizer','unknown')),
@@ -192,7 +193,7 @@ def collect(root,raw_roots=()):
             warnings.append(f'Incompatible measurement and training state: {d}')
             continue
         sec=projection_label(tc['projection'])
-        stage='PAV' if ts.get('steps_completed',tc.get('steps',0))==0 else 'VAP'
+        stage='VAP' if (meta.get('workflow_kind')=='all_sector_vap' or ts.get('steps_completed',tc.get('steps',0))>0) else 'PAV'
         parent=raw_ancestor(target,index)
         raw=None if parent is None else raw_row(parent)
         if raw is None or not same_model(raw,m):
@@ -310,6 +311,32 @@ def plot(path, rows, panels, all_branches=False):
     fig.savefig(tmp,dpi=180); plt.close(fig); tmp.replace(path)
 
 
+def write_sector_coverage(root,dest):
+    import csv
+    rows=[]
+    for screen in sorted(root.rglob('raw_sector_screen.json')):
+        data=read(screen)
+        raw=Path(data.get('raw',''))
+        cfg=read(raw/'config.json')
+        for sector in data.get('sectors',[]):
+            result=read(screen.parent/sector['id']/'sector_result.json')
+            best=result.get('best') or {}
+            rows.append(dict(V=cfg.get('V',data.get('V')),seed=cfg.get('seed',data.get('seed')),raw=str(raw),
+                       momentum=sector['momentum'],point=sector['point'],
+                       raw_weight=sector['weight'],raw_weight_error=sector['weight_error'],
+                       raw_PAV_E_per_site=sector.get('pav_E_per_site'),
+                       raw_PAV_E_per_site_error=sector.get('pav_E_per_site_error'),
+                       screen_status=sector['status'],
+                       optimization_status='complete' if result.get('complete') else ('unresolved' if result else 'pending'),
+                       best_E_per_site=best.get('E_per_site'),best_E_per_site_error=best.get('E_per_site_error'),
+                       best_state=best.get('state'),best_kind=best.get('kind')))
+    if rows:
+        path=dest/'sector_search_coverage.csv';tmp=path.with_suffix('.tmp')
+        with tmp.open('w',newline='') as f:
+            w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+        tmp.replace(path)
+        print('All-sector coverage:',sum(r['optimization_status']=='complete' for r in rows),'/',len(rows),'complete; incomplete search is NOT a global ground-state determination',flush=True)
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('root',type=Path,help='OUT_ROOT containing run_*/order/summary.json')
@@ -322,6 +349,7 @@ def main(argv=None):
     dest=(args.output or root/'scan').resolve(); dest.mkdir(parents=True,exist_ok=True)
     with (dest/'.collect.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
+        write_sector_coverage(root,dest)
         rows,warnings=collect(root,[x.resolve() for x in args.raw_root])
         if not rows:
             print('No complete order measurements yet.')

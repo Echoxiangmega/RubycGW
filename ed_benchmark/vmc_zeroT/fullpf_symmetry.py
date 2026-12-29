@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from fractions import Fraction
 import numpy as np
 
-POINTS = ('none', 'c3', 'c3+', 'c3-', 'A1', 'A2', 'E')
+# lg_* labels refer to the actual ordinary little group at the selected q.
+# Legacy c3/A1/etc remain explicit fixed-sector choices.
+LG_POINTS = ('lg_A1','lg_A2','lg_B1','lg_B2','lg_E1','lg_E2') + tuple(f'lg_m{i}' for i in range(6))
+POINTS = ('none', 'c3', 'c3+', 'c3-', 'A1', 'A2', 'E') + LG_POINTS
 
 
 def momentum_vector(g, label):
@@ -27,12 +30,89 @@ def momentum_vector(g, label):
     return np.linalg.solve(g.M.T, np.rint(winding)) % 1
 
 
-def _points(g, name):
+def _little_group(g, q):
+    """Return rotations and optional reflection of the actual little group.
+
+    Conjugate finite translations using permutations, not geometric labels:
+    this also handles the chosen rotation origin and non-square torus.
+    """
+    e = np.arange(g.Ns)
+    if not hasattr(g,'_fullpf_little_group_cache'):
+        pm=g.point_maps()
+        shifts=[g.translate(dr) for dr in g.reps]
+        lookup={tuple(p):i for i,p in enumerate(shifts)}
+        maps=[p for p in [pm.get(f'C{n}') for n in (6,3,2)]+list(pm['mirrors'].values()) if p is not None]
+        conjugations={}
+        for p in maps:
+            pinv=np.argsort(p)
+            conjugations[tuple(p)]=np.array([lookup.get(tuple(p[s[pinv]]),-1) for s in shifts])
+        g._fullpf_little_group_cache=(pm,conjugations,{})
+    pm,conjugations,cache=g._fullpf_little_group_cache
+    key=None if q is None else tuple(np.round(np.asarray(q)%1,10))
+    if key in cache:
+        return cache[key]
+    weights=np.ones(len(g.reps),complex) if q is None else np.exp(2j*np.pi*(np.asarray(g.reps)@q))
+    def compatible(p):
+        if p is None:
+            return False
+        ix=conjugations[tuple(p)]
+        return np.all(ix>=0) and np.max(abs(weights[ix]-weights))<1e-9
+    rotations = [e]
+    for n in (6,3,2):
+        r=pm.get(f'C{n}')
+        if compatible(r):
+            powers=[e]
+            for _ in range(n-1): powers.append(r[powers[-1]])
+            if np.array_equal(r[powers[-1]],e) and len({tuple(x) for x in powers})==n:
+                rotations=powers
+                break
+    mirrors=[p for _,p in sorted(pm['mirrors'].items(),key=lambda x:int(x[0])) if compatible(p)]
+    mirror=mirrors[0] if mirrors else None
+    if mirror is not None:
+        if not np.array_equal(mirror[mirror],e) or (len(rotations)>1 and not np.array_equal(mirror[rotations[1][mirror]],rotations[-1])):
+            raise ValueError('Unsupported non-dihedral ordinary little group')
+        if {tuple(r[mirror]) for r in rotations}!={tuple(m) for m in mirrors}:
+            raise ValueError('Incomplete ordinary little-group reflections')
+    cache[key]=(np.stack(rotations),mirror)
+    return cache[key]
+
+
+def little_irreps(g, q):
+    """Complete central irreps of the validated cyclic/dihedral little group."""
+    rot, mirror = _little_group(g,q)
+    n=len(rot)
+    if mirror is None:
+        return ['none'] if n==1 else [f'lg_m{i}' for i in range(n)]
+    return ['lg_A1','lg_A2'] + (['lg_B1','lg_B2'] if n%2==0 else []) + [f'lg_E{i}' for i in range(1,(n+1)//2)]
+
+
+def _little_points(g, q, name):
+    rot, mirror = _little_group(g,q)
+    n=len(rot)
+    if name not in little_irreps(g,q):
+        raise ValueError(f'{name} is not an irrep of the actual little group')
+    k=np.arange(n)
+    if name.startswith('lg_m'):
+        m=int(name[4:])
+        return rot, np.exp(-2j*np.pi*m*k/n)/n
+    if name.startswith('lg_E'):
+        m=int(name[4:])
+        # d=2 central character projector; reflection characters vanish.
+        return rot, 2*np.cos(2*np.pi*m*k/n)/n
+    m=0 if name[3]=='A' else n//2
+    sign=1 if name[-1]=='1' else -1
+    chars=np.exp(-2j*np.pi*m*k/n).real/(2*n)
+    return np.vstack([rot,rot[:,mirror]]), np.r_[chars,sign*chars]
+
+
+def _points(g, name, q=None):
     e = np.arange(g.Ns)
     if name == 'none':
         return e[None], np.ones(1, complex)
     if name not in POINTS:
         raise ValueError('Unknown point irrep')
+    if name in LG_POINTS:
+        return _little_points(g,q,name)
     point = g.point_maps()
     r = point.get('C3')
     if r is None or not np.array_equal(r[r[r]], e):
@@ -74,13 +154,13 @@ class Sector:
 
     @property
     def one_dimensional(self):
-        return self.point != 'E'
+        return self.point != 'E' and not self.point.startswith('lg_E')
 
 
 def projectors(g, momentum='gamma', point='none', tr=False, angle=0.):
     """Build P_q P_point. Reject point operations outside the little group."""
     q = momentum_vector(g, momentum)
-    points, pc = _points(g, point)
+    points, pc = _points(g, point, q)
     if not np.isfinite(angle) or (angle and not tr):
         raise ValueError('A finite phase shift is only used with time reversal')
     if q is None:

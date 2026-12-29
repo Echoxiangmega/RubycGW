@@ -280,12 +280,13 @@ def scan_seed(a,seed):
         cfg=config(a,seed,V)
         g,nf=runner.geometry(cfg)
         full=runner.make_trial(g,nf,cfg);p=periodic_trial(full,cfg)
-        stages=staged.plan(g,opts)
-        for s in stages:
-            quotient(p,projectors(g,s['momentum'],s['point'],s['tr'],s['phase']))
-        for s in stages:s['is_final']=False
-        target=stages[-1]
-        stages.append(dict(target,index=len(stages)+1,level='release',steps=a.release_steps,is_final=True))
+        if a.sector_mode=='fixed':
+            stages=staged.plan(g,opts)
+            for s in stages:
+                quotient(p,projectors(g,s['momentum'],s['point'],s['tr'],s['phase']))
+            for s in stages:s['is_final']=False
+            target=stages[-1]
+            stages.append(dict(target,index=len(stages)+1,level='release',steps=a.release_steps,is_final=True))
         folder=out/f'V_{V:g}'.replace('.','p')/seed
         folder.mkdir(parents=True,exist_ok=True)
         manifest=folder/'symmetry_stages.json'
@@ -301,6 +302,13 @@ def scan_seed(a,seed):
         tp,_,report=restricted_stage(a,full,p,tp,cfg,raw,warm,projectors(g,'off','none'),schedule['steps'],
                                      'raw',stable_seed(opts['seed'],seed,V,'raw'),raw_plan=schedule)
         previous=tp.copy();previous_raw=raw
+        if a.sector_mode!='fixed':
+            if a.sector_mode=='all':
+                from run_fullpf_sector_search import run_all
+                nsteps=a.sector_steps if a.sector_steps is not None else a.opts['translation_steps']+a.opts['point_steps']+a.release_steps
+                run_all(raw,folder/'sector_search',dict(opts,release_jitter=a.release_jitter),
+                        nsteps,a.sector_screen_samples,a.sector_budget)
+            continue
         parent=raw
         parent_sha=report['final_parameter_sha256']
         records=[record('raw',0,raw,raw,report,None,None,False)]
@@ -383,6 +391,11 @@ def main(argv=None):
     parser.add_argument('--raw-samples',type=int,default=2048);parser.add_argument('--raw-lr',type=float)
     parser.add_argument('--raw-shift',type=float);parser.add_argument('--raw-burn-steps',type=int,default=16)
     raw_schedule.add_arguments(parser)
+    parser.add_argument('--sector-mode',choices=['all','raw-only','fixed'],default='all',
+        help='Default: all physical momenta and little-group irreps; fixed is explicit legacy sector only')
+    parser.add_argument('--sector-steps',type=int,help='Direct combined-sector VAP updates; defaults to translation+point+release')
+    parser.add_argument('--sector-screen-samples',type=int,default=1024)
+    parser.add_argument('--sector-budget',type=int,default=0,help='0 exhaustive, positive is exploratory PAV shortlist, NOT a global ground-state search')
     parser.add_argument('--final-continuation',action='store_true',
                         help='Also continue the previous unrestricted fully projected state, independently of raw')
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
@@ -409,6 +422,16 @@ def main(argv=None):
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
     if a.raw_samples%a.opts['chains'] or a.raw_samples<a.opts['chains'] or min(a.raw_steps,a.continuation_steps,a.release_steps)<0:
         parser.error('Invalid raw/release iteration or sample counts')
+    if a.sector_mode!='fixed' and a.final_continuation:
+        parser.error('Final-to-final continuation is currently for an explicitly fixed sector only; all-sector search uses independent raw->raw starts')
+    if a.sector_mode=='all':
+        if (a.sector_screen_samples<4*a.opts['chains'] or a.sector_screen_samples%a.opts['chains']
+                or a.sector_budget<0 or (a.sector_steps is not None and a.sector_steps<1)
+                or (a.sector_steps is None and a.opts['translation_steps']+a.opts['point_steps']+a.release_steps<1)):
+            parser.error('Invalid all-sector screen/optimization budget')
+        print('[sector search] all allowed physical q and little-group irreps; fixed --momentum/--point do not restrict this search',flush=True)
+    if a.sector_mode=='fixed':
+        print('[WARNING] Fixed-sector VAP: not a cross-sector ground-state search',flush=True)
     if a.final_continuation_steps is None:
         a.final_continuation_steps=a.release_steps
     if a.final_continuation_steps<0 or (a.final_continuation and a.scan_mode!='continuation'):

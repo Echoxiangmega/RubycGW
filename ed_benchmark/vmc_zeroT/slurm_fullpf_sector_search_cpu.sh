@@ -1,0 +1,31 @@
+#!/bin/bash
+#SBATCH -J sector-vap
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=3
+#SBATCH --partition=C064M0256G
+#SBATCH --qos=low
+#SBATCH --output=logs/sector_vap_%A_%a.log
+set -euo pipefail
+cd "${REPO:-$SLURM_SUBMIT_DIR}"
+if [[ -n "${CONDA_BASE:-}" ]]; then
+    source "$CONDA_BASE/etc/profile.d/conda.sh"
+    conda activate "${CONDA_ENV:-rubycgw}"
+fi
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
+: "${SECTOR_PLAN:?Supply SECTOR_PLAN pointing to a frozen sector plan JSON}"
+threads="${SLURM_CPUS_PER_TASK:-3}"
+args=(--plan "$SECTOR_PLAN" --job-index "${SLURM_ARRAY_TASK_ID:-0}"
+      --sector-steps "${SECTOR_STEPS:-60}" --tr-steps "${TR_STEPS:-24}"
+      --screen-samples "${SECTOR_SCREEN_SAMPLES:-1024}"
+      --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-16384}"
+      --order-samples "${ORDER_SAMPLES:-16384}" --chains "${CHAINS:-32}"
+      --micro "${SWEEP_SIZE:-124}" --thin "${THIN:-1}" --eval-thin "${EVAL_THIN:-2}"
+      --burn "${BURN:-6}" --raw-burn "${RAW_BURN:-64}" --eval-burn "${EVAL_BURN:-96}"
+      --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
+      --batch "${BATCH:-64}" --max-mib "${MAX_MIB:-8192}"
+      --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --basis "${BASIS:-ab}"
+      --release-jitter "${RELEASE_JITTER:-0.005}" --no-auto-scan)
+if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then args+=(--screen-only); fi
+if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
+if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then args+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
+python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"

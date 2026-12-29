@@ -257,6 +257,19 @@ def run(a):
         cfg['release_relative_norm']=release_norm
     elif cfg.get('restricted_periodic72'):
         raise ValueError('Use periodic72 restricted training or explicitly --release-periodic72')
+    # A definite-sector intrinsic state can have exactly zero overlap with
+    # another sector. This explicit independent restart opens its support;
+    # it is not part of the PAV measurement of the original raw state.
+    if getattr(a,'sector_jitter',0.):
+        rng=np.random.default_rng(a.seed+84721)
+        f,v0,eta=t.unpack(theta)
+        noise=rng.normal(size=t.norb)+1j*rng.normal(size=t.norb)
+        noise*=a.sector_jitter*np.linalg.norm(f[t.upper])/max(np.linalg.norm(noise),1.e-300)
+        f[t.upper]+=noise
+        f[t.upper[1],t.upper[0]]=-f[t.upper]
+        theta=t.pack(f,v0,eta)
+        initial_hash=digest(theta)
+        cfg['sector_restart_relative_norm']=a.sector_jitter
     t.global_probability = a.global_probability
     t.balanced_probability = a.balanced_probability
     t.global_filter = a.global_filter
@@ -301,6 +314,8 @@ def run(a):
         signature.pop('sr_blas_threads',None)
     if signature.get('sr_precondition_rank',64)==64:
         signature.pop('sr_precondition_rank',None)
+    if not signature.get('sector_jitter',0.):
+        signature.pop('sector_jitter',None)
     if not signature.get('release_periodic72',False):
         for key in ('release_periodic72','release_jitter','release_seed'):
             signature.pop(key,None)
@@ -395,6 +410,7 @@ def main(argv=None):
     p.add_argument('--global-filter',action='store_true',help='Early Jastrow test for global proposals')
     p.add_argument('--tr',action='store_true',help='Real part after space-group projection')
     p.add_argument('--phase',type=float,default=0.,help='TR phase in radians')
+    p.add_argument('--sector-jitter',type=float,default=0.,help='Explicit nonzero full-Pfaffian restart perturbation when a sector has no support')
     p.add_argument('--release-periodic72',action='store_true',help='Untie a periodic72-derived expanded state, add H-breaking noise')
     p.add_argument('--release-jitter',type=float,default=.005,help='Relative norm of nonperiodic pairing perturbation')
     p.add_argument('--release-seed',type=int,default=93012)
@@ -422,6 +438,8 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if not np.isfinite(a.sector_jitter) or a.sector_jitter<0:
+        p.error('sector-jitter must be finite and nonnegative')
     if a.sr_scratch_dir is not None and not a.sr_scratch_dir.is_dir():
         p.error('Use an existing --sr-scratch-dir')
     if not 0 < a.global_probability < 1:

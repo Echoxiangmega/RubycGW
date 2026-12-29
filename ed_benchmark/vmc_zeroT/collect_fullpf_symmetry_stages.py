@@ -26,7 +26,8 @@ def level_signature(plan):
     # Distinguish C3 vs C3v projection and omitted symmetry operations.
     def group(s):
         point=s.get('point','none')
-        return ('none' if point=='none' else 'C3' if point.startswith('c3') else 'C3v')
+        if s.get('level')=='sector_vap':return 'actual little group'
+        return ('none' if point=='none' else 'C3' if point.startswith('c3') else 'actual little group' if point.startswith('lg_') else 'C3v')
     return tuple((s['level'],s['momentum'].lower()!='off',group(s),bool(s['tr'])) for s in plan)
 
 
