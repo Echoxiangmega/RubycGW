@@ -847,12 +847,8 @@ def _green_residual(s, x, r, a, inv, p, g):
 
 
 @jit
-def _energy_products(s, x, r, a, pt, local):
-    """Keep P and G contiguous by site for both the residual and local H."""
-    if local is None or not 48 <= len(a) <= 192:
-        inv,safe = _inverse(a)
-        gt,h = _products(s,x,r,inv,False,local,pt)
-        return inv,safe,gt,h
+def _checked_green(s, x, r, a, pt):
+    """Reuse the same validated inverse in hopping and pair measurements."""
     inv,_ = _sweep_inverse(a)
     p = np.ascontiguousarray(pt.T)
     g = p @ inv
@@ -860,8 +856,46 @@ def _energy_products(s, x, r, a, pt, local):
     if not safe:
         inv,safe = _inverse(a)
         g = p @ inv
+    return inv,safe,g,p
+
+
+@jit
+def _energy_products(s, x, r, a, pt, local):
+    """Keep P and G contiguous by site for both the residual and local H."""
+    if local is None or not 48 <= len(a) <= 192:
+        inv,safe = _inverse(a)
+        gt,h = _products(s,x,r,inv,False,local,pt)
+        return inv,safe,gt,h
+    inv,safe,g,p = _checked_green(s,x,r,a,pt)
     rows,cols,h = local
     _fill_local(s[0],g,p,rows,cols,h)
+    return inv,safe,g.T,h
+
+
+@jit
+def _pair_products(s, x, r, a, pt):
+    """Form the full skew contraction for one- and two-body observables.
+
+    With no conjugation, H = F + P inv P.T is skew. Multiply one block
+    row at a time from its diagonal onwards. Copy the opposite triangle
+    with the fermionic sign, including when a tile ends inside a row.
+    """
+    f = s[0]
+    n = len(f)
+    if n < 144 or not 48 <= len(a) <= 192:
+        inv,safe = _inverse(a)
+        gt,h = _products(s,x,r,inv,True,None,pt)
+        return inv,safe,gt,h
+    inv,safe,g,p = _checked_green(s,x,r,a,pt)
+    h = np.empty_like(f)
+    for start in range(0,n,32):
+        end = min(start+32,n)
+        block = g[start:end] @ p[start:].T
+        for i in range(start,end):
+            h[i,i] = 0.
+            for j in range(i+1,n):
+                value = f[i,j]+block[i-start,j-start]
+                h[i,j],h[j,i] = value,-value
     return inv,safe,g.T,h
 
 

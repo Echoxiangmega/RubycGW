@@ -1,6 +1,6 @@
 """One- and two-body transition estimators on coherent Pfaffian states."""
 import numpy as np
-from fullpf_kernels import (jit, _row_data, _matrix, _inverse, _products,
+from fullpf_kernels import (jit, _row_data, _matrix, _pair_products,
                             _jastrow, _root_logpf)
 from fullpf_projected import probe_weights
 from fullpf_projected_sampler import _parts
@@ -50,8 +50,7 @@ def projected_accumulate(s, samples, origins, bonds, differences, spatial, resol
                 index[i] = slot
             r = _row_data(s,x)
             a = _matrix(s,x,r,pt)
-            inv,safe = _inverse(a)
-            gt,h = _products(s,x,r,inv,True,None,pt)
+            inv,safe,gt,h = _pair_products(s,x,r,a,pt)
             field = jastrow_field(s,x)
             for t in origins[b]:
                 for c in range(nc):

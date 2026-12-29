@@ -7,7 +7,7 @@ reference triangle per sublattice is needed for momentum eigenstates.
 from pathlib import Path
 from time import perf_counter
 import numpy as np
-from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _inverse, _products)
+from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _pair_products)
 from fullpf_transitions import incoming, workspace, jastrow_field
 from fullpf_projected_sampler import _parts
 from fullpf_projected_order import _weighted
@@ -129,8 +129,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                 index[i] = slot
             r = _row_data(s,x)
             a = _matrix(s,x,r,pt)
-            inv,safe = _inverse(a)
-            gt,h = _products(s,x,r,inv,True,None,pt)
+            inv,safe,gt,h = _pair_products(s,x,r,a,pt)
             field = jastrow_field(s,x)
             single = np.zeros((nt,3,3),np.complex128)
             active = np.zeros((nt,3,3),np.bool_)

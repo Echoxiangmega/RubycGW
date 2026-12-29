@@ -92,3 +92,29 @@ def test_large_root_walk_against_dense():
     np.testing.assert_array_equal(actual[0],expected[0])
     assert actual[2:5] == expected[2:5]
     assert actual[2] > 0
+
+
+@pytest.mark.parametrize('backflow',[False,True])
+def test_block_pair_green_matches_dense_and_slot_replacements(backflow):
+    from fullpf_kernels import _pair_products, _minor
+    # 216 sites leave a partial final tile. Use complex F and nonsorted slots.
+    t = FullSpaceTrial(primitive_geometry(6,6),66,backflow=backflow,kernel_backend='numba')
+    rng = np.random.default_rng(191)
+    th = rng.normal(0.,.08,t.nparam)
+    s = parameters(t.prepare(th))
+    order = rng.permutation(t.g.Ns)
+    x = order[:t.nf]
+    r = _row_data(s,x)
+    pt = np.empty((len(x),t.g.Ns),complex)
+    a = _matrix(s,x,r,pt)
+    inv,safe,gt,h = _pair_products(s,x,r,a,pt)
+    assert safe
+    np.testing.assert_array_equal(h,-h.T)
+    np.testing.assert_allclose(h,s[0]+pt.T@np.linalg.inv(a)@pt,atol=2.e-11)
+    for count in (1,2):
+        y = x.copy()
+        y[:count] = order[t.nf:t.nf+count]
+        ry = _row_data(s,y)
+        actual = _minor(s,x,r,inv,gt,h,y,ry)
+        before,after = logpf_batch(np.stack([a,_matrix(s,y,ry)]))
+        np.testing.assert_allclose(actual,np.exp(after-before),atol=2.e-10,rtol=2.e-10)

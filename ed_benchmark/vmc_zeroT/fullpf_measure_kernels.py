@@ -1,6 +1,6 @@
 """Sample momentum occupation and pair matrices from the same root cache."""
 import numpy as np
-from fullpf_kernels import jit, logpf, _matrix, _inverse, _row_data, _products
+from fullpf_kernels import jit, logpf, _matrix, _row_data, _pair_products
 from fullpf_transitions import (incoming, workspace, transition_minor,
                                 jastrow_field, jastrow_change)
 
@@ -38,8 +38,7 @@ def accumulate(s, samples, origins, bonds, differences, spatial=None, resolved=N
             index[i] = slot
         r = _row_data(s, x)
         a = _matrix(s, x, r, pt)
-        inv, safe = _inverse(a)
-        gt, h = _products(s, x, r, inv, True, None, pt)
+        inv,safe,gt,h = _pair_products(s,x,r,a,pt)
         field = jastrow_field(s,x)
         for t in origins[b]:
             for c in range(nc):
