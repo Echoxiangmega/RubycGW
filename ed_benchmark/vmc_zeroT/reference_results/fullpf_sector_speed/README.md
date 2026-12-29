@@ -109,3 +109,38 @@ python "$NEW/report_fullpf_timing.py" "$OUT/flow144-new" --last 10
 ```
 
 校正间隔的长链复测在 `span.py` 命令上加 `--samples 8192 --seeds 421301`，另选 `--output`。固定三核的复测另外调用 `production.py`，在同一组可用核上依次运行新版和旧版，使用第一轮 `--compare "$OUT/old$n"` 并另选 `--output` 前缀。小规模脚本在 vmc_zeroT 下运行，设置 `PYTHONPATH=.` 和单线程 BLAS，依次运行 `test_fullpf_projected_correlations.py`、`reference_results/fullpf_speed/check_dense.py`。固定自旋检查见 `reference_results/fullpf_sweep/replay_spin.py`。先在旧版指定 `--output old.npz`，再在新版指定 `--output new.npz --compare old.npz`。第二组在两个版本都加 `--frames 32 --seed 20261229` 并更换输出文件名。
+
+## 解除约束后的补测
+
+从上面的 144 格点 `flow144-new/s003/release/state` 读取已优化参数，固定 (0,1/2) 的 `lg_A1`，恢复时间反演，相位为 π/2。这里不做子群约简，每次完整求和包含 48 个像。两档样本数分别从头预热，使用同样三个随机种子、32 链和相同跳跃预算。[span_released.csv](span_released.csv) 保留每次测量。表中 CPU 秒是采样与能量计算之和，能量为各次估计的算术平均。
+
+| 样本 / 种子 | 间隔 | 合计 CPU 秒 | 每 CPU 秒的能量 ESS | 平均每格点能量 | 最大 split R-hat |
+|---:|---:|---:|---:|---:|---:|
+| 2048 | 1 | 107.58 | 9.22 | -0.316454 | 1.085 |
+| 2048 | 2 | 72.24 | 17.99 | -0.317978 | 1.096 |
+| 8192 | 1 | 402.44 | 11.43 | -0.316368 | 1.022 |
+| 8192 | 2 | 268.31 | 17.92 | -0.316989 | 1.021 |
+
+复核时将 `$NEW` 和 `$D` 加到 Python 搜索路径，调用下列代码。测试在种子之间交换先后顺序，记录分组总量。这里只测固定波函数上的能量，未比较完整优化轨迹或配对统计。
+
+```python
+from pathlib import Path
+import run_fullpf_vap as vap
+from span import sample
+
+root = Path("sector-replay/flow144-new/s003/release/state")
+t, theta, cfg, _ = vap.read_start(root, 3)
+assert not cfg["restricted_periodic72"]
+p = cfg["projection"]
+sec = vap.projectors(t.g, "0,1/2", p["point"], p["time_reversal"], p["phase"])
+assert len(sec.coeff) == 48
+t.global_probability, t.balanced_probability = .01, .4
+t.global_filter = t.local_filter = False
+sample(t, theta, sec, cfg["V"], 99, 1, 32, 2)
+for n in (2048, 8192):
+    for i, seed in enumerate((111751, 256772, 421301)):
+        for span in ((2, 1) if i == 1 or (n == 8192 and i == 2) else (1, 2)):
+            print(sample(t, theta, sec, cfg["V"], seed, span, n, 48))
+```
+
+[draw_post.csv](draw_post.csv) 是发布后用相同 8×128 命令固定单核的又一次纯采样复测。288 格点的 Γ 纯平移用时从 22.58 增至 25.31 CPU 秒，Γ 点群从 87.82 降至 77.90 CPU 秒。纯采样没有在每个投影设置下都提速。
