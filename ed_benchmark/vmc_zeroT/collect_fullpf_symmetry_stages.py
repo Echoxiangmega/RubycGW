@@ -77,7 +77,7 @@ def load_manifest(path):
             'raw_dir':str(raw),'run_dir':str(run),'measurement_dir':str(measurement),
             'workflow':str(path.parent),'is_final':bool(r.get('is_final'))})
         prev=sha
-    return dict(path=str(path),signature=level_signature(stage_plan),levels=levels,
+    return dict(path=str(path),kind=m.get('workflow_kind'),signature=level_signature(stage_plan),levels=levels,
                 rows=rows,blocked=m.get('blocked_stage'),complete=bool(m.get('complete') and len(rows)==len(levels) and rows[-1]['is_final']))
 
 
@@ -106,6 +106,85 @@ def select(workflows):
     complete=[w for w in workflows if w['complete'] and finite(w['rows'][-1].get('E_per_site'))]
     chosen=min(complete,key=lambda w:(w['rows'][-1]['E_per_site'],w['path'])) if complete else None
     fixed=chosen['rows'] if chosen else [None]*len(levels)
+    return winners,fixed,counts,gaps,chosen
+
+
+# Combined-sector training can have different real-component/release paths.
+# A lower measured restricted checkpoint is eligible even when a later
+# unrestricted update increased the energy. Follow the official selected
+# checkpoint, not simply the longest path or last record.
+GLOBAL_LEVELS=['raw','sector_vap','time_reversal','release','final_best']
+
+
+def sector_candidates(workflows,warnings):
+    by_candidate=defaultdict(list)
+    for w in workflows:
+        if w.get('kind')!='all_sector_vap' or not w['complete']:
+            continue
+        folder=Path(w['path']).parent
+        if folder.name.startswith('tr_trajectory_'):
+            folder=folder.parent
+        by_candidate[folder].append(w)
+    accepted=[]
+    for folder,paths in sorted(by_candidate.items()):
+        result=read(folder/'sector_result.json')
+        if not result.get('complete'):
+            warnings.append(f'Pending sector result: {folder}')
+            continue
+        coverage=read(folder.parent/'sector_coverage.json')
+        if coverage and folder.name not in coverage.get('scheduled',[]):
+            warnings.append(f'Excluded non-shortlisted sector: {folder}')
+            continue
+        best=result.get('best') or {}
+        spec=result.get('spec') or {}
+        if not best.get('state') or not finite(best.get('E_per_site')):
+            warnings.append(f'Missing best checkpoint: {folder}')
+            continue
+        matching=[]
+        for w in paths:
+            rows=w['rows']
+            if (Path(rows[0]['raw_dir']).resolve()!=Path(spec.get('raw','')).resolve()
+                    or rows[0]['parameter_sha256']!=spec.get('raw_sha')):
+                continue
+            for i,r in enumerate(rows[1:],1):
+                if (Path(r['run_dir']).resolve()==Path(best['state']).resolve()
+                        and finite(r.get('E_per_site'))
+                        and abs(r['E_per_site']-best['E_per_site'])<=1e-10
+                        and best.get('measurement')
+                        and Path(r['measurement_dir']).resolve()==Path(best['measurement']).resolve()):
+                    matching.append((w,i))
+        if not matching:
+            warnings.append(f'Best checkpoint has no verified ancestry: {folder}')
+            continue
+        # The same complex ancestor appears in both real-component paths.
+        # Keep a single actual prefix for the winning checkpoint.
+        w,i=min(matching,key=lambda item:(len(item[0]['rows']),item[0]['path']))
+        accepted.append(dict(folder=str(folder),paths=paths,prefix=w['rows'][:i+1],best=w['rows'][i]))
+    return accepted
+
+
+def select_global(candidates):
+    stage_rows=defaultdict(dict)
+    for c in candidates:
+        for w in c['paths']:
+            for r in w['rows']:
+                if r['level'] in GLOBAL_LEVELS and finite(r.get('E_per_site')):
+                    stage_rows[r['level']][(r['run_dir'],r['parameter_sha256'])]=r
+        r=c['best']
+        stage_rows['final_best'][(r['run_dir'],r['parameter_sha256'])]=r
+    winners=[];counts=[];gaps=[]
+    for level in GLOBAL_LEVELS:
+        ranked=sorted(stage_rows[level].values(),key=lambda r:(r['E_per_site'],r['run_dir']))
+        counts.append(len(ranked));winners.append(ranked[0] if ranked else None)
+        if len(ranked)>1:
+            errors=[ranked[j].get('E_per_site_error') for j in (0,1)]
+            gaps.append((ranked[1]['E_per_site']-ranked[0]['E_per_site'],
+                         float(np.hypot(*errors)) if all(finite(e) for e in errors) else None))
+        else:
+            gaps.append((None,None))
+    chosen=min(candidates,key=lambda c:(c['best']['E_per_site'],c['folder'])) if candidates else None
+    prefix={r['level']:r for r in chosen['prefix']} if chosen else {}
+    fixed=[prefix.get(level) for level in GLOBAL_LEVELS[:-1]]+[chosen['best'] if chosen else None]
     return winners,fixed,counts,gaps,chosen
 
 
@@ -209,9 +288,31 @@ def main(argv=None):
             plot(out/'lowest_each_symmetry_LC_CO.png',winners,levels,counts,a.x_order,a.y_order,
                  f'V={v:g}: lowest energy at each symmetry level',info+'; seed may change')
             plot(out/'final_winner_seed_LC_CO.png',fixed,levels,counts,a.x_order,a.y_order,
-                 f'V={v:g}: trajectory of final winning seed',
-                 info+(' | final winner: '+label(fixed[-1]) if chosen else ' | no completed final stage'))
+                 f'V={v:g}: lowest last-stage energy within this layout' if any(w.get('kind')=='all_sector_vap' for w in workflows) else f'V={v:g}: trajectory of final winning seed',
+                 info+(' | last-stage winner: '+label(fixed[-1]) if chosen else ' | no completed final stage'))
             table(out/'symmetry_trajectory.csv',levels,winners,fixed,counts,gaps,a.x_order,a.y_order,len(workflows))
+        # Independent of layout, compare only verified active sector results.
+        # Legacy fixed-irrep paths cannot silently compete with this shortlist.
+        global_groups=defaultdict(list)
+        for (m,s,v),workflows in groups.items():
+            global_groups[(m,v)].extend(w for w in workflows if w.get('kind')=='all_sector_vap')
+        for (m,v),workflows in sorted(global_groups.items(),key=lambda item:str(item[0])):
+            if not workflows:
+                continue
+            candidates=sector_candidates(workflows,warnings)
+            family=hashlib.sha256(json.dumps(m).encode()).hexdigest()[:10]
+            out=dest/'global_sector_winners'/f'model_{family}'/('V_'+f'{v:g}')
+            out.mkdir(parents=True,exist_ok=True)
+            winners,fixed,counts,gaps,chosen=select_global(candidates)
+            info=f'{len(candidates)} completed verified sector candidates; other sectors may be pending or unscheduled'
+            plot(out/'lowest_each_symmetry_LC_CO.png',winners,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
+                 f'V={v:g}: lowest measured energy at each milestone',
+                 info+'; combined-sector stages may be tied or unrestricted')
+            plot(out/'final_winner_seed_LC_CO.png',fixed,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
+                 f'V={v:g}: best measured sector checkpoint ancestry',
+                 info+(' | winner: '+label(chosen['best']) if chosen else ' | no completed candidate')
+                 +'; absent/later stages are NA; final_best repeats the selected checkpoint')
+            table(out/'symmetry_trajectory.csv',GLOBAL_LEVELS,winners,fixed,counts,gaps,a.x_order,a.y_order,len(candidates))
         (dest/'warnings.txt').write_text('\n'.join(warnings)+'\n' if warnings else 'No incomplete or invalid workflow manifests.\n')
         print(f'[symmetry scan] {len(groups)} V/model groups; {len(warnings)} warnings; {dest}',flush=True)
     return groups
