@@ -7,8 +7,9 @@
 - 枚举实际有限 torus 的所有物理 q，满足 Mᵀq∈Z²；每个 q 自动列出真正的普通小群的完整中心不可约表示。对用户的 288-site、t1=-t2 情形是 48 个 q、81 个 (q,irrep) 组合。lg_A1/A2/B1/B2 是当前小群的一维表示，lg_E1/E2 是二维中心投影，lg_m0 等是循环群的角动量表示，none 表示小群只有恒等元。并非全体 q 都有 C3；普通镜面对称也没有被硬编码忽略。
 - 所有表示的和是恒等算符（不是把波函数投影在默认平凡表示），正交且 [P,H]=0。这里采用普通空间群；t1=-t2 的额外 gauge-dressed 对称性不是纯 site permutation，暂不加入这个投影器，其本征空间未被排除，因为普通扇区仍完备。
 - 从原 raw 采样一次，估计 w=⟨ψ|P|ψ⟩/⟨ψ|ψ⟩，n=⟨ψ|PHψ⟩/⟨ψ|ψ⟩，PAV E=n/w。使用共享的每个群变换后的 Hψ/ψ(x)，包括原始波函数在群变换构型上为零但 Hψ 非零的贡献；旧的 E_loc*×Pψ/ψ 捷径在严格节点可漏项，现已替换。此前 v1 缓存自动归档为 raw_sector_screen_legacy_v1.json 并重新计算，已独立投影采样的 VAP/PAV 不受影响。逐样本检查 ΣP=I，报告独立链误差；权重低于5σ标记未分辨，不能当成高能态。严格72周期 raw 对部分 q 的投影为零，这是参数限制，不是全空间中不存在这个扇区。
-- 每个 sector 直接用其**完整组合投影**独立 VAP。初始时解除72周期参数约束，再用确切群求和及能量线搜索进行 SR。无法产生非零投影时用额外可重现扰动独立重启；失败保留 unresolved 状态，不能证明该扇区能量高。
-- TR 是反幺正操作：实扇区分别比较 Re(Pψ) 与 Re(iPψ) 并精修，保留复数参考。非自共轭扇区不能取实部，TR 将其映射到另一已枚举扇区。所有分支按能量及误差比较。有限样本、有限步骤 VAP 不等于严格基态证明；正 sector budget 是初筛，并不认证所有扇区。
+- **默认两个 TR 非等价扇区**：第一条取最大 TR 对合计 raw 权重（代表优先选有统计意义的更低PAV，接近时选权重较大的），第二条在剩余的已分辨 PAV 能量中选择最有竞争力者；2个合并统计误差内选权重更大的候选。若 PAV 比值均未分辨，按剩余权重选探索性第二条。低权重或未选不代表已排除；预算0仍保留全部扇区。K/K′等 TR 共轭不重复优化，优化代表后保存精确共轭 checkpoint 及相同能量标签，无虚构独立采样。
+- 兼容72周期 raw 的 sector 默认直接用**完整组合的精确群约简**独立 VAP，不提前解开超胞。实扇区用两个低成本独立 PAV 选择较低能实分量再训练；最后 release 补全自由度，保留能量较低的 tied 或 released 状态。若目标动量与超胞严格不兼容，或兼容但没有非零投影起点，自动走不限制72周期的独立 VAP 路线。SR 默认能量线搜索、完整群求和。中间关联测量默认2048样本，最优状态沿用完整 ORDER_SAMPLES。
+- TR 是反幺正操作：实扇区分别比较 Re(Pψ) 与 Re(iPψ)，在默认约简路线仅精修较低PAV的分量，保留复数参考（两实部分都优化的旧直投影路线可用 --no-defer-release）。非自共轭扇区不能取实部，TR 将其映射到另一已枚举扇区。所有分支按能量及误差比较。有限样本、有限步骤 VAP 不等于严格基态证明；正 sector budget 是初筛，并不认证所有扇区。
 - 如需诊断旧流程，raw_sector_screen.json 可直接复查原 raw 在 Γ 与非 Γ 的 PAV 权重和能量，未改变 raw 文件。每个优化分支的 before.json 是解除周期限制/扰动之后的独立 PAV，须与原 raw 的 screen 区分。
 
 ## 建议先用现有结果做 V=4 的两 seed 快速筛查
@@ -30,8 +31,18 @@ SECTOR_PLAN="$PWD/sector_plan_V4_two_seeds.json" SCREEN_ONLY=1 \
 screen-only 的数组编号是 raw entry，不是 sector job。只做快速诊断，不执行 VAP。
 
 `python ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py --plan sector_plan_V4_two_seeds.json --list-plan` 可打印稳定的 Slurm 数组编号、q、irrep、权重/PAV 能量与误差；可以用实际编号优先提交若干 sector，例如 `--array=0,5,12`，但未算 sector 仍是 pending。
+**正式计算默认不再提交全部81个sector。** screen-only完毕后，生成不可变的两扇区 shortlist plan：
+```bash
+python ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py \
+    --plan sector_plan_V4_two_seeds.json --write-shortlist-plan sector_plan_V4_top2.json
+# 两个 raw x 两条候选 = 4 个 job
+SECTOR_PLAN="$PWD/sector_plan_V4_top2.json" SECTOR_STEPS=60 RELEASE_STEPS=12 \
+  sbatch --array=0-3 ed_benchmark/vmc_zeroT/slurm_fullpf_sector_search_cpu.sh
+```
+如果52个raw均筛查完成，对应104个优化任务，按实际计划打印的范围提交。要扩大范围，生成新plan，不能覆盖旧冻结plan。每个sector的配置及参数独立保存。SECTOR_STEPS包含最后的RELEASE_STEPS，TR_STEPS另计。默认 DEFER_RELEASE=1；显式0走旧提前解约束路线。
+
 输出在每个原 raw 同级 `sector_search/raw_sector_screen.json`。如使用较多 seed，
-按命令输出的 screen-only array 范围调整。正式 VAP 数组用 plan 输出的第二个范围：
+按命令输出的 screen-only array 范围调整。若明确要求穷尽所有sector，则仍可用原始全量plan输出的第二个范围（不是默认推荐）：
 
 ```bash
 # 288-site 两 raw x 81 个 sector = 162 个数组 job；限制并行数可按资源调节
@@ -50,10 +61,10 @@ SECTOR_PLAN="$PWD/sector_plan_V4_two_seeds.json" SECTOR_STEPS=60 \
 
 ## 新计算 / 旧显式扇区
 
-- `slurm_periodic72_hybrid_cpu.sh` 默认 `SECTOR_MODE=all`；它产生 raw 后依次运行所有 sector，每个 V 的所有 sector 可能非常耗时。不默默使用 MOMENTUM=gamma/POINT=c3 限制选取。
+- `slurm_periodic72_hybrid_cpu.sh` 默认 `SECTOR_MODE=all SECTOR_BUDGET=2`；all指全扇区筛查，两条非TR等价候选依次VAP。预算0才穷尽优化。原raw步骤及V续算不变，不默默使用 MOMENTUM=gamma/POINT=c3 限制选取。
 - HPC 更推荐先 `SECTOR_MODE=raw-only` 生成 raw（原有四阶段、V 续算完全保留），再用上述冻结 plan 把跨扇区 VAP 分散到 Slurm 独立任务；已有 raw 不重算。
 - 真正想固定某个扇区，显式 `SECTOR_MODE=fixed MOMENTUM=... POINT=...` 才走旧版 translation→point→TR→release。有意固定扇区不等于基态搜索。
-- `run_fullpf_symmetry_stages.py` 同样默认 all，若明确研究某一固定 sector，使用 `--sector-mode fixed`。
+- `run_fullpf_symmetry_stages.py` 同样默认全筛查后两候选，若明确研究某一固定 sector，使用 `--sector-mode fixed`。
 - `run_fullpf_vap.py` 是单一给定 projector 的底层优化工具。不要把单一运行视为 all-sector。
 
 ## 汇总
@@ -64,10 +75,19 @@ python ed_benchmark/vmc_zeroT/collect_fullpf_symmetry_stages.py "$OLD_ROOT"
 ```
 
 sector_search_coverage.csv 列出每个 raw 的所有期望 sector、PAV 权重、误差、完成/未完成
-状态及最低能量。correlation_scan.csv 保留参与竞争的各 sector，lowest_energy_scan.csv
+状态及最低能量。未选扇区明确标为 not_selected；精确共轭伙伴标为 TR_equivalent_not_independently_optimized，参数位于所选扇区的 TR_partner/。correlation_scan.csv 保留参与竞争的各 sector，lowest_energy_scan.csv
 按各 V 的目前已测最低能量（跨 q 和 irrep）选择。直接组合投影的轨迹是 raw→sector VAP→可选 TR，
 没有虚构的单独 translation/point 过程。旧 fixed 轨迹保留。
 
 小簇回归：`python ed_benchmark/vmc_zeroT/test_fullpf_sector_search.py`。
 18-site N=2 完整 Fock 算符验证，对 t1=±t2 检查完整 ED 谱、Hermitian、幂等、正交、对易；
 共享 PAV 做真实 MC，逐样本复核权重和能量完备性。
+
+## 精确约简实测（288-site / 88 fermions）
+在K/A2、同一32个构型、3 CPU且编译预热后，群像288→72、参数82671→20463，振幅、能量、轨道梯度及Jastrow梯度相对误差均<1e-15；根振幅及局域能/梯度合计4.06倍加速。该数值不是整条8192-sample生产任务的计时。
+
+完整SR单步补测（288/88、256 samples、sweep=55、3 CPU、能量线搜索、独立MC轨迹）：
+约简17.59s、展开42.62s，2.42倍加速；其中采样2.71/7.82s、局域能梯度4.42/15.89s、
+线搜索10.43/18.84s。这是小样本的实际完整一步，不是8192样本生产步时。
+72-site Nf=22 的真实LC/CO raw各两条 shortlist 已通过完整约简→可选TR筛相→release→关联及
+量子数输出，冻结plan 2个raw→4个数组job通过实际一job和汇总，K/K'优化态精确共轭参数另存。

@@ -26,6 +26,80 @@ def enumerate_sectors(g):
                     projection=sec.description()))
     return rows
 
+def conjugate_sector_pairs(rows):
+    """Map exact TR-equivalent labels using the actual little-group irreps.
+    For a dihedral group the irreps are real; a cyclic m maps to -m mod n.
+    Do not identify unrelated point-group irreps at the same q.
+    """
+    def key(q):
+        return tuple(float(x) for x in np.round(np.mod(np.asarray(q),1.),10)%1)
+    lookup={(key(r['q']),r['point']):r['id'] for r in rows}
+    out={}
+    for r in rows:
+        q=key(r['q']);p=r['point']
+        if p.startswith('lg_m'):
+            n=sum(x['point'].startswith('lg_m') and key(x['q'])==q for x in rows)
+            if n<2:raise ValueError('Incomplete cyclic little-group irreps')
+            p=f'lg_m{(-int(p[4:]))%n}'
+        partner=lookup.get((key(-np.asarray(q)),p))
+        if partner is None:raise ValueError(f'Missing TR-conjugate sector for {r["id"]}')
+        out[r['id']]=partner
+    if any(out[out[k]]!=k for k in out):raise ValueError('TR sector map is not an involution')
+    return out
+
+
+def select_shortlist(rows,budget=2):
+    """Conservative exploratory shortlist, always retaining dominant raw support.
+
+    One choice is the largest combined TR-pair weight (using the better
+    supported starting representative). The remaining choices minimize
+    resolved PAV energy, preferring stronger support among estimates within
+    two combined SE. A low/unresolved weight is not a lower bound or proof
+    the sector cannot win. budget=0 keeps the complete original enumeration.
+    """
+    if budget<0:raise ValueError('Negative sector budget')
+    partners=conjugate_sector_pairs(rows)
+    if budget==0:return [dict(r,selection_reason='exhaustive',tr_partner=partners[r['id']]) for r in rows]
+    byid={r['id']:r for r in rows};groups={}
+    for r in rows:
+        members=tuple(sorted({r['id'],partners[r['id']]}))
+        if members in groups:continue
+        candidates=[byid[i] for i in members]
+        # The exact optimized TR-related result has an equal-energy
+        # conjugate. For this particular raw, use the superior resolved PAV
+        # start; among statistically close starts favor stronger overlap.
+        valid=[x for x in candidates if x.get('pav_E_per_site') is not None and x.get('pav_E_per_site_error') is not None]
+        if valid:
+            lo=min(valid,key=lambda x:x['pav_E_per_site'])
+            near=[x for x in valid if x['pav_E_per_site']-lo['pav_E_per_site']<=2*np.hypot(x['pav_E_per_site_error'],lo['pav_E_per_site_error'])]
+            rep=max(near,key=lambda x:(x.get('weight') or 0.,x['id']))
+        else:
+            rep=max(candidates,key=lambda x:(x.get('weight') or 0.,x['id']))
+        weight=sum(max(0.,x.get('weight') or 0.) for x in candidates)
+        groups[members]=dict(rep=rep,weight=weight)
+    remaining=list(groups.values())
+    selected=[]
+    def add(g,why):
+        r=g['rep'];partner=byid[partners[r['id']]]
+        selected.append(dict(r,selection_reason=why,tr_partner=partner['id'],
+                             tr_partner_momentum=partner['momentum'],tr_partner_point=partner['point'],
+                             tr_group_weight=g['weight']))
+        remaining.remove(g)
+    if remaining:add(max(remaining,key=lambda g:(g['weight'],g['rep']['id'])),'dominant_raw_weight')
+    def resolved(g):
+        r=g['rep'];return r.get('pav_E_per_site') is not None and r.get('pav_E_per_site_error') is not None
+    while remaining and len(selected)<budget:
+        valid=[g for g in remaining if resolved(g)]
+        if valid:
+            lo=min(valid,key=lambda g:g['rep']['pav_E_per_site'])
+            el=lo['rep']['pav_E_per_site'];er=lo['rep']['pav_E_per_site_error']
+            near=[g for g in valid if g['rep']['pav_E_per_site']-el<=2*np.hypot(er,g['rep']['pav_E_per_site_error'])]
+            winner=max(near,key=lambda g:(g['weight'],-g['rep']['pav_E_per_site'],g['rep']['id']))
+            add(winner,'competitive_pav_within_2se')
+        else:
+            add(max(remaining,key=lambda g:(g['weight'],g['rep']['id'])),'unresolved_pav_exploratory_weight')
+    return selected
+
 def chain_estimate(weights,numerators,chains):
     """Independent-chain ratio SE retaining E/weight covariance."""
     wc=np.asarray(weights).real.reshape(-1,chains).mean(axis=0)

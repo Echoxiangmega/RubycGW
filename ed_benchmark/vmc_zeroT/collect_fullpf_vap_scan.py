@@ -318,16 +318,33 @@ def write_sector_coverage(root,dest):
         data=read(screen)
         raw=Path(data.get('raw',''))
         cfg=read(raw/'config.json')
+        coverage=read(screen.parent/'sector_coverage.json')
+        scheduled=set(coverage.get('scheduled',[]))
+        selected={r['id']:r for r in coverage.get('selection',[])}
+        partners={r['tr_partner']:r['id'] for r in selected.values()
+                  if r.get('tr_partner') not in (None,r['id']) and r['tr_partner'] not in scheduled}
         for sector in data.get('sectors',[]):
-            result=read(screen.parent/sector['id']/'sector_result.json')
+            sid=sector['id'];result=read(screen.parent/sid/'sector_result.json')
             best=result.get('best') or {}
+            status='complete' if result.get('complete') else ('unresolved' if result else 'pending')
+            partner=partners.get(sid)
+            if not result and coverage and sid not in scheduled:
+                status='not_selected'
+                if partner:
+                    partner_path=screen.parent/partner/'TR_partner'/'partner.json'
+                    tr_info=read(partner_path)
+                    if tr_info.get('exact_conjugation'):
+                        status='TR_equivalent_not_independently_optimized'
+                        best=dict(E_per_site=tr_info.get('E_per_site'),E_per_site_error=tr_info.get('E_per_site_error'),
+                            state=str(partner_path.parent),kind='exact_TR_partner')
+                    else:status='TR_partner_pending'
             rows.append(dict(V=cfg.get('V',data.get('V')),seed=cfg.get('seed',data.get('seed')),raw=str(raw),
                        momentum=sector['momentum'],point=sector['point'],
                        raw_weight=sector['weight'],raw_weight_error=sector['weight_error'],
                        raw_PAV_E_per_site=sector.get('pav_E_per_site'),
                        raw_PAV_E_per_site_error=sector.get('pav_E_per_site_error'),
-                       screen_status=sector['status'],
-                       optimization_status='complete' if result.get('complete') else ('unresolved' if result else 'pending'),
+                       screen_status=sector['status'],optimization_status=status,
+                       selection_reason=selected.get(sid,{}).get('selection_reason'),tr_equivalent_to=partner,
                        best_E_per_site=best.get('E_per_site'),best_E_per_site_error=best.get('E_per_site_error'),
                        best_state=best.get('state'),best_kind=best.get('kind')))
     if rows:
@@ -335,7 +352,7 @@ def write_sector_coverage(root,dest):
         with tmp.open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
         tmp.replace(path)
-        print('All-sector coverage:',sum(r['optimization_status']=='complete' for r in rows),'/',len(rows),'complete; incomplete search is NOT a global ground-state determination',flush=True)
+        print('Sector coverage:',sum(r['optimization_status']=='complete' for r in rows),'independently optimized,',sum(r['optimization_status']=='TR_equivalent_not_independently_optimized' for r in rows),'exact TR partners /',len(rows),'screened; shortlist is NOT an exhaustive ground-state proof',flush=True)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)

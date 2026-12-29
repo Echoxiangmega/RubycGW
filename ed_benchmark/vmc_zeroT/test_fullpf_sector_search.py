@@ -100,3 +100,26 @@ def test_node_safe_numerator():
 
 if __name__=='__main__':
     test_node_safe_numerator()
+
+def test_two_sector_shortlist():
+    from fullpf_sector_search import select_shortlist,conjugate_sector_pairs
+    g=make_ring3_supercell(1,1,1.,-.5,.5)
+    rows=enumerate_sectors(g)
+    pairs=conjugate_sector_pairs(rows)
+    k=next(r for r in rows if r['momentum']=='1/3,1/3' and r['point']=='lg_A2')
+    kp=next(r for r in rows if r['momentum']=='2/3,2/3' and r['point']=='lg_A2')
+    assert pairs[k['id']]==kp['id'] and pairs[kp['id']]==k['id']
+    for r in rows:
+        r.update(weight=.001,weight_error=.001,pav_E_per_site=None,pav_E_per_site_error=None)
+    k.update(weight=.7,pav_E_per_site=-.34,pav_E_per_site_error=.001)
+    kp.update(weight=.15,pav_E_per_site=-.341,pav_E_per_site_error=.001)
+    gamma=next(r for r in rows if r['momentum']=='0,0' and r['point']=='lg_E1')
+    gamma.update(weight=.12,pav_E_per_site=-.33,pav_E_per_site_error=.001)
+    selected=select_shortlist(rows,2)
+    assert [r['id'] for r in selected]==[k['id'],gamma['id']]
+    assert selected[0]['tr_partner']==kp['id']
+    assert len(select_shortlist(rows,0))==len(rows)
+    print('PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained')
+
+if __name__=='__main__':
+    test_two_sector_shortlist()

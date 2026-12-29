@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """All-ordinary-symmetry-sector VAP from completed raw full-Pfaffian states.
 
-The default is exhaustive over permitted q and little-group irreps, not a
-fixed Gamma/trivial irrep. Every sector is independently optimized; no raw
-PAV weight or energy is a proof that an unoptimized sector cannot win.
+Screen ALL permitted q and little-group irreps, not a fixed Gamma sector.
+By default optimize two TR-distinct exploratory candidates; budget=0 keeps
+the exhaustive mode. A raw PAV energy is NOT a bound on an unoptimized sector.
+For compatible periodic72 raw states, exact quotient VAP is followed by release.
 """
 import argparse,hashlib,json,fcntl
 from pathlib import Path
@@ -11,7 +12,7 @@ import numpy as np
 import run_fullpf_symmetry_stages as staged
 import run_fullpf_vap as vap
 from run_unrestricted_vmc import geometry,write_json
-from fullpf_sector_search import enumerate_sectors,overlap_screen,ESTIMATOR_VERSION
+from fullpf_sector_search import enumerate_sectors,overlap_screen,ESTIMATOR_VERSION,select_shortlist
 from fullpf_symmetry import projectors
 
 def seed_for(*values):
@@ -103,7 +104,7 @@ def write_trajectory(raw,dest,outcomes):
         write_json(folder/'symmetry_stages.json',dict(raw_dir=str(raw),raw_parameter_sha256=sha,
                    plan=[p1,plan2],records=[raw_record,r,r2],workflow_kind='all_sector_vap',complete=True))
 
-def run_candidate(raw,root,a,row,steps):
+def run_direct_candidate(raw,root,a,row,steps):
     raw=Path(raw).resolve();root=Path(root);root.mkdir(parents=True,exist_ok=True)
     cfg,summary,sha=staged.complete_raw(raw)
     g,_=geometry(cfg)
@@ -168,22 +169,185 @@ def run_candidate(raw,root,a,row,steps):
         print('[sector result]',row['id'],row['momentum'],row['point'],best,flush=True)
         return result
 
+def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
+    """Restricted exact combined-sector VAP, one screened TR phase, then full release.
+    All trajectory states are actual measured checkpoints; retain a restricted
+    reference if the released finite-step optimization has higher energy.
+    """
+    from types import SimpleNamespace
+    from run_periodic72_hybrid_vscan import restricted_stage
+    cfg_keys=('geometry','L1','L2','filling','nf','t','t1','t2','V','ansatz','seed',
+              'backflow','jastrow_shells','trial_kind','pf_engine','kernel_backend','amplitude_kernel',
+              'pf_threads','random_kind','periodic_random_kind','random_amplitude','derivative_kernel',
+              'optimizer','direction','scan_mode','shell_index','shell_sector')
+    cfg={k:rawcfg[k] for k in cfg_keys if k in rawcfg}
+    cfg['trial_kind']='fullpf_only';cfg['pf_threads']=a['threads']
+    g=full.g
+    dest=root/row['id'];dest.mkdir(parents=True,exist_ok=True)
+    result_path=dest/'sector_result.json'
+    release_steps=min(a['release_steps'],steps-1)
+    restricted_steps=steps-release_steps
+    spec=dict(raw=str(raw),raw_sha=sha,sector=row,steps=steps,tr_steps=a['tr_steps'],
+              opts=a,execution='late_release_exact_quotient',restricted_steps=restricted_steps,release_steps=release_steps)
+    seed=seed_for(sha,row['id'],a['seed'],'late-release')
+    ns=SimpleNamespace(opts=a,projected_control='energy')
+    with (dest/'.candidate.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if result_path.exists():
+            old=staged.read(result_path)
+            if old.get('spec')!=spec:raise ValueError(f'Sector run settings changed: {dest}; choose a new output')
+            if old.get('complete'):return old
+        outcomes=[];phases=[];fail=[]
+        def stage_spec(level,n,phys):
+            return dict(level=level,momentum=row['momentum'],point=row['point'],steps=n,
+                        tr=phys.real,phase=phys.angle,projection=phys.description())
+        def restricted(source,theta,phys,level,n,idx,name):
+            folder=dest/name;folder.mkdir(exist_ok=True)
+            state=folder/'state'
+            use=ns
+            if level=='tr_phase_pav':
+                cap=max(4*a['chains'],(2048//a['chains'])*a['chains'])
+                use=SimpleNamespace(opts=dict(a,eval_samples=min(a['eval_samples'],cap)),projected_control='energy')
+            try:
+                tnew,header,report=restricted_stage(use,full,p,theta,cfg,state,source,phys,n,level,seed+idx)
+            except ValueError as e:
+                if 'No nonzero projected starts' in str(e):raise staged.SectorUnavailable(str(e))
+                raise
+            return tnew,state,report,stage_spec(level,n,phys)
+        def remember(state,report,s,kind):
+            outcomes.append(dict(kind=kind,state=str(state),E_per_site=report['E_per_site'],
+                E_per_site_error=report.get('chain_error_per_site'),initial_pav=report.get('before'),
+                spec=s,computed_projection_images=report.get('computed_projection_images')))
+        phys=projectors(g,row['momentum'],row['point'])
+        try:
+            tp,source,report,s=restricted(raw,tp,phys,'sector_vap',restricted_steps,1,'restricted_complex')
+        except staged.SectorUnavailable as e:
+            # A compatible character is not a guarantee of nonzero overlap.
+            # The direct route can open support by independent full jitter.
+            write_json(dest/'restricted_unavailable.json',dict(reason=str(e),raw_sha=sha))
+            return None
+        remember(source,report,s,'restricted_complex')
+        if a['tr'] and row['real_sector']:
+            # Only one real-component VAP is needed after comparing two
+            # exact independent PAV energies of the same intrinsic state.
+            for i,phase in enumerate((0.,float(np.pi/2))):
+                rs=projectors(g,row['momentum'],row['point'],True,phase)
+                try:
+                    _,ps,pr,_=restricted(source,tp,rs,'tr_phase_pav',0,10+i,f'phase_pav_{i}')
+                    phases.append(dict(phase=phase,E_per_site=pr['E_per_site'],
+                                       E_per_site_error=pr.get('chain_error_per_site'),state=str(ps)))
+                except staged.SectorUnavailable as e:
+                    fail.append(dict(kind=f'phase_pav_{i}',reason=str(e)))
+            if phases:
+                choice=min(phases,key=lambda x:(x['E_per_site'],x['phase']))
+                phys=projectors(g,row['momentum'],row['point'],True,choice['phase'])
+                tp,source,report,s=restricted(source,tp,phys,'time_reversal',a['tr_steps'],20,'restricted_real')
+                remember(source,report,s,'restricted_real')
+            else:
+                fail.append(dict(kind='TR',reason='both real starts numerically unresolved; retain complex reference'))
+        # Exact full-space release (not stochastic image subsampling). A
+        # fixed number of steps may be worse, so never discard its parent.
+        s=stage_spec('release',release_steps,phys)
+        released,report=train(a,source,dest/'release'/'state',s,seed+50,release=True)
+        remember(released,report,s,'released')
+        best=min(outcomes,key=lambda x:x['E_per_site'])
+        # Every real intermediate gets a smaller correlation measurement
+        # with original normalization. Full measurement for the selected
+        # best, and keep both the last tied parent and released candidate.
+        raw_record=dict(level='raw',index=0,run_dir=str(raw),measurement_dir=str(raw),
+                    parameter_sha256=sha,parent_parameter_sha256=None,projection=None,is_final=False)
+        plans=[];records=[raw_record];parent=sha
+        for i,o in enumerate(outcomes,1):
+            state=Path(o['state']);s=o['spec'];is_release=(i==len(outcomes))
+            is_best=(o is best)
+            measured_final=is_release or is_best
+            meas_a=dict(a,order_samples=a['order_samples'] if is_best else min(a['order_samples'],a['intermediate_order_samples']))
+            basis=a['basis'] if is_best else a['intermediate_basis']
+            write_json(state/'symmetry_stage_meta.json',dict(level=s['level'],is_final=measured_final,
+                         workflow_kind='all_sector_vap',workflow=str(dest),
+                         chosen_best=is_best,restricted_reference=not is_release))
+            order=staged.measure_stage(meas_a,s,state,state.parent,seed+100+i,basis)
+            o['measurement']=str(order)
+            h=staged.param_sha(state)
+            records.append(dict(level=s['level'],index=i,run_dir=str(state),measurement_dir=str(order),
+                        parameter_sha256=h,parent_parameter_sha256=parent,projection=s['projection'],is_final=is_release))
+            plans.append(dict(s,index=i,is_final=is_release));parent=h
+        write_json(dest/'symmetry_stages.json',dict(raw_dir=str(raw),raw_parameter_sha256=sha,
+                   plan=plans,records=records,workflow_kind='all_sector_vap',complete=True))
+        result=dict(spec=spec,complete=True,tr_restored=bool(best['spec']['tr']),
+                    tr_phase_screen=phases,results=outcomes,failed_starts=fail,best=best)
+        write_json(result_path,result)
+        print('[late-release sector result]',row['id'],row['momentum'],row['point'],best,flush=True)
+        return result
+
+def selected_row(base,selection):
+    return {**base,**{k:selection[k] for k in ('tr_partner','tr_partner_momentum','tr_partner_point','selection_reason') if k in selection}}
+
+def save_tr_partner(row,result,threads):
+    """Exact antiunitary partner of the best optimized state, not another VAP.
+    Its energy is identical for the real Hamiltonian; do not report a
+    fictitious independent Monte Carlo measurement.
+    """
+    best=result.get('best')
+    if (not best or row.get('tr_partner') in (None,row['id'])
+            or 'tr_partner_momentum' not in row):return
+    source=Path(best['state'])
+    t,theta,cfg,sha=vap.read_start(source,threads)
+    original=cfg['projection']
+    q=','.join(map(str,original['q']))
+    p=projectors(t.g,q,original['point'],original['time_reversal'],original['phase'])
+    partner=projectors(t.g,row['tr_partner_momentum'],row['tr_partner_point'])
+    if p.real or not np.array_equal(p.forward,partner.forward) or not np.allclose(p.coeff.conj(),partner.coeff,atol=1e-10,rtol=0):
+        raise ValueError('TR partner projector is not the exact conjugate')
+    F,J,B=t.unpack(theta);transformed=t.pack(F.conj(),np.conjugate(J),B.conj())
+    dest=Path(source).parent.parent/'TR_partner';dest.mkdir(exist_ok=True)
+    # source.parent.parent is the sector candidate folder (complex/state,
+    # restricted/state or release/state).
+    vap.save_npz(dest/'final_params.npz',theta=transformed)
+    write_json(dest/'partner.json',dict(source_state=str(source),source_parameter_sha256=sha,
+              parameter_sha256=vap.digest(transformed),projection=partner.description(),
+              E_per_site=best['E_per_site'],E_per_site_error=best.get('E_per_site_error'),
+              exact_conjugation=True,independent_mc=False,
+              note='Equal expectation by time reversal; no separate energy optimization or sampling'))
+    return str(dest)
+
+def run_candidate(raw,root,a,row,steps):
+    raw=Path(raw).resolve();root=Path(root).resolve();a=options(a)
+    cfg,_,sha=staged.complete_raw(raw)
+    if a['defer_release'] and cfg.get('restricted_periodic72') and steps>1 and a['release_steps']>0:
+        from fullpf_periodic_projection import periodic_trial,restrict,quotient
+        full,theta,_,_=vap.read_start(raw,a['threads']);p=periodic_trial(full,cfg)
+        phys=projectors(full.g,row['momentum'],row['point'])
+        try:quotient(p,phys)
+        except ValueError as e:
+            if 'incompatible with zero supercell momentum' not in str(e):raise
+            print('[sector search] incompatible tied momentum; start unrestricted',row['id'],flush=True)
+        else:
+            tp=restrict(full,p,theta)
+            result=run_compatible_candidate(raw,root,a,row,steps,full,p,tp,cfg,sha)
+            if result is not None:
+                save_tr_partner(row,result,a['threads'])
+                return result
+            print('[sector search] tied start has no support; retry unrestricted',row['id'],flush=True)
+    result=run_direct_candidate(raw,root,a,row,steps)
+    save_tr_partner(row,result,a['threads'])
+    return result
+
 def options(a):
     # These must be full, exact samples even when the legacy path used probes.
-    return dict(a,probes=0,eval_probes=0,full_from=0,order_probes=0,correlation_probes=0)
+    return {**dict(defer_release=True,release_steps=12,intermediate_order_samples=2048),**a,**dict(probes=0,eval_probes=0,full_from=0,order_probes=0,correlation_probes=0)}
 
-def run_all(raw,root,a,steps,screen_samples,budget=0):
+def run_all(raw,root,a,steps,screen_samples,budget=2):
     raw=Path(raw).resolve();root=Path(root).resolve();a=options(a)
     cfg,_,_=staged.complete_raw(raw);g,_=geometry(cfg)
     rows=enumerate_sectors(g)
     screen=screen_raw(raw,root,a,rows,screen_samples)
-    ranked=sorted(screen['sectors'],key=lambda r:(r['pav_E_per_site'] is None,
-        r['pav_E_per_site'] if r['pav_E_per_site'] is not None else np.inf,r['id']))
-    selected=ranked if budget==0 else ranked[:budget]
-    write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=[r['id'] for r in selected],
-        screening_only=bool(budget and budget<len(rows)),not_scheduled=[r['id'] for r in ranked if r not in selected]))
+    selected=select_shortlist(screen['sectors'],budget)
+    scheduled={r['id'] for r in selected}
+    write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=sorted(scheduled),selection=selected,
+        screening_only=bool(budget and budget<len(rows)),not_scheduled=[r['id'] for r in rows if r['id'] not in scheduled]))
     byid={r['id']:r for r in rows}
-    for r in selected:run_candidate(raw,root,a,byid[r['id']],steps)
+    for r in selected:run_candidate(raw,root,a,selected_row(byid[r['id']],r),steps)
 
 def build_plan(raw_root,output,V,seeds):
     entries=[];cache={}
@@ -205,9 +369,36 @@ def build_plan(raw_root,output,V,seeds):
     print(f'{len(entries)} raw states; screen-only array 0-{len(entries)-1}; {jobs} independent sector jobs, VAP array 0-{jobs-1}',flush=True)
     return jobs
 
+def build_shortlist_plan(source,output,budget):
+    """Freeze two-sector jobs after every raw screen; no changing array mapping.
+    Keep all_sectors separately so reuse of the complete screen is verified.
+    """
+    entries=staged.read(source)['entries'];out_entries=[]
+    for e in entries:
+        raw=Path(e['raw']);root=raw.parent/'sector_search';screen=staged.read(root/'raw_sector_screen.json')
+        if (staged.param_sha(raw)!=e['raw_sha'] or screen.get('identity',{}).get('raw_sha')!=e['raw_sha']
+                or screen.get('estimator')!=ESTIMATOR_VERSION):
+            raise ValueError(f'Raw checkpoint or node-safe screen differs: {raw}')
+        all_rows=e.get('all_sectors',e['sectors'])
+        if screen['identity']['rows']!=all_rows:raise ValueError(f'Screen roster differs: {raw}')
+        ranked=select_shortlist(screen['sectors'],budget)
+        byid={r['id']:r for r in all_rows}
+        selected=[byid[r['id']] for r in ranked]
+        out_entries.append(dict(e,all_sectors=all_rows,sectors=selected,selection=ranked))
+        write_json(root/'sector_coverage.json',dict(expected=len(all_rows),scheduled=[r['id'] for r in selected],
+                    selection=ranked,screening_only=bool(budget and budget<len(all_rows)),
+                    not_scheduled=[r['id'] for r in all_rows if r not in selected]))
+    if Path(output).exists():raise ValueError('Shortlist plan already exists; use a new frozen path')
+    Path(output).parent.mkdir(parents=True,exist_ok=True)
+    write_json(Path(output),dict(version=2,source_plan=str(Path(source).resolve()),budget=budget,entries=out_entries))
+    jobs=sum(len(e['sectors']) for e in out_entries)
+    print(f'{len(out_entries)} raw states, {jobs} shortlisted jobs, VAP array 0-{jobs-1}',flush=True)
+    return jobs
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--raw-root',type=Path);p.add_argument('--write-plan',type=Path)
+    p.add_argument('--write-shortlist-plan',type=Path,help='After node-safe screening, freeze selected sectors from --plan')
     p.add_argument('--V',type=float);p.add_argument('--seeds',nargs='+')
     p.add_argument('--plan',type=Path);p.add_argument('--job-index',type=int)
     p.add_argument('--list-plan',action='store_true',help='Print stable array indices and available raw PAV diagnostics')
@@ -216,16 +407,23 @@ def main(argv=None):
     p.add_argument('--output',type=Path,help='New per-raw analysis directory (default raw parent/sector_search)')
     p.add_argument('--sector-steps',type=int,default=60)
     p.add_argument('--screen-samples',type=int,default=1024)
-    p.add_argument('--sector-budget',type=int,default=0,help='0 exhaustive; positive exploratory PAV shortlist only')
+    p.add_argument('--sector-budget',type=int,default=2,help='Default 2 TR-distinct exploratory sectors, 0 exhaustive')
+    p.add_argument('--release-steps',type=int,default=12,help='Full-space steps at end of compatible sector VAP (included in sector-steps)')
+    p.add_argument('--defer-release',action=argparse.BooleanOptionalAction,default=True)
+    p.add_argument('--intermediate-order-samples',type=int,default=2048,help='Intermediate correlation samples; full order-samples for best measured candidate')
     p.add_argument('--release-jitter',type=float,default=.005)
     staged.add_options(p)
     z=p.parse_args(argv)
     if z.write_plan is not None:
         if z.raw_root is None:p.error('--write-plan needs --raw-root')
         return build_plan(z.raw_root,z.write_plan,z.V,z.seeds)
+    if z.write_shortlist_plan is not None:
+        if z.plan is None:p.error('--write-shortlist-plan requires --plan')
+        return build_shortlist_plan(z.plan,z.write_shortlist_plan,z.sector_budget)
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
-    a['release_jitter']=z.release_jitter
-    if z.sector_steps<1 or z.screen_samples<4*a['chains'] or z.screen_samples%a['chains'] or z.sector_budget<0 or not np.isfinite(z.release_jitter) or z.release_jitter<=0:
+    a.update(release_jitter=z.release_jitter,release_steps=z.release_steps,defer_release=z.defer_release,
+             intermediate_order_samples=z.intermediate_order_samples)
+    if z.release_steps<1 or z.intermediate_order_samples<a['chains'] or z.intermediate_order_samples%a['chains'] or z.sector_steps<1 or z.screen_samples<4*a['chains'] or z.screen_samples%a['chains'] or z.sector_budget<0 or not np.isfinite(z.release_jitter) or z.release_jitter<=0:
         p.error('Invalid steps, screen samples, budget or release jitter')
     if z.plan is not None:
         entries=staged.read(z.plan)['entries']
@@ -253,8 +451,10 @@ def main(argv=None):
         raw=Path(e['raw'])
         if staged.param_sha(raw)!=e['raw_sha']:raise ValueError('Raw checkpoint changed after plan creation')
         root=z.output or raw.parent/'sector_search'
-        screen_raw(raw,root,a,e['sectors'],z.screen_samples)
-        if not z.screen_only:run_candidate(raw,root,a,s,z.sector_steps)
+        screen_raw(raw,root,a,e.get('all_sectors',e['sectors']),z.screen_samples)
+        if not z.screen_only:
+            selection=next((r for r in e.get('selection',[]) if r['id']==s['id']),{})
+            run_candidate(raw,root,a,selected_row(s,selection),z.sector_steps)
     elif z.raw is not None:
         raw=z.raw.resolve();root=z.output or raw.parent/'sector_search'
         if z.screen_only:

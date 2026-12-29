@@ -16,6 +16,7 @@ export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
 threads="${SLURM_CPUS_PER_TASK:-3}"
 args=(--plan "$SECTOR_PLAN" --job-index "${SLURM_ARRAY_TASK_ID:-0}"
       --sector-steps "${SECTOR_STEPS:-60}" --tr-steps "${TR_STEPS:-24}"
+      --release-steps "${RELEASE_STEPS:-12}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}"
       --screen-samples "${SECTOR_SCREEN_SAMPLES:-1024}"
       --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-16384}"
       --order-samples "${ORDER_SAMPLES:-16384}" --chains "${CHAINS:-32}"
@@ -25,6 +26,7 @@ args=(--plan "$SECTOR_PLAN" --job-index "${SLURM_ARRAY_TASK_ID:-0}"
       --batch "${BATCH:-64}" --max-mib "${MAX_MIB:-8192}"
       --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --basis "${BASIS:-ab}"
       --release-jitter "${RELEASE_JITTER:-0.005}" --no-auto-scan)
+if [[ "${DEFER_RELEASE:-1}" == 0 ]]; then args+=(--no-defer-release); fi
 if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then args+=(--screen-only); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then args+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi

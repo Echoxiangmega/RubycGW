@@ -46,7 +46,7 @@ def namespace(a,level,steps,seed):
     d=dict(a.opts)
     d.update(steps=steps,seed=seed,cg_tol=1.e-6,cg_maxiter=100,dual_rows=2048,
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
-             eval_probes=0,control='overlap')
+             eval_probes=0,control=getattr(a,'projected_control','overlap'))
     if level=='raw':
         d.update(samples=a.raw_samples,lr=.02 if a.raw_lr is None else a.raw_lr,
                  shift=.05 if a.raw_shift is None else a.raw_shift,
@@ -308,7 +308,8 @@ def scan_seed(a,seed):
             if a.sector_mode=='all':
                 from run_fullpf_sector_search import run_all
                 nsteps=a.sector_steps if a.sector_steps is not None else a.opts['translation_steps']+a.opts['point_steps']+a.release_steps
-                run_all(raw,folder/'sector_search',dict(opts,release_jitter=a.release_jitter),
+                run_all(raw,folder/'sector_search',dict(opts,release_jitter=a.release_jitter,release_steps=a.release_steps,
+                                  intermediate_order_samples=a.intermediate_order_samples),
                         nsteps,a.sector_screen_samples,a.sector_budget)
             continue
         parent=raw
@@ -397,7 +398,8 @@ def main(argv=None):
         help='Default: all physical momenta and little-group irreps; fixed is explicit legacy sector only')
     parser.add_argument('--sector-steps',type=int,help='Direct combined-sector VAP updates; defaults to translation+point+release')
     parser.add_argument('--sector-screen-samples',type=int,default=1024)
-    parser.add_argument('--sector-budget',type=int,default=0,help='0 exhaustive, positive is exploratory PAV shortlist, NOT a global ground-state search')
+    parser.add_argument('--intermediate-order-samples',type=int,default=2048)
+    parser.add_argument('--sector-budget',type=int,default=2,help='Default 2 TR-distinct exploratory sectors; 0 exhaustive')
     parser.add_argument('--final-continuation',action='store_true',
                         help='Also continue the previous unrestricted fully projected state, independently of raw')
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
@@ -427,7 +429,8 @@ def main(argv=None):
     if a.sector_mode!='fixed' and a.final_continuation:
         parser.error('Final-to-final continuation is currently for an explicitly fixed sector only; all-sector search uses independent raw->raw starts')
     if a.sector_mode=='all':
-        if (a.sector_screen_samples<4*a.opts['chains'] or a.sector_screen_samples%a.opts['chains']
+        if (a.intermediate_order_samples<a.opts['chains'] or a.intermediate_order_samples%a.opts['chains']
+                or a.sector_screen_samples<4*a.opts['chains'] or a.sector_screen_samples%a.opts['chains']
                 or a.sector_budget<0 or (a.sector_steps is not None and a.sector_steps<1)
                 or (a.sector_steps is None and a.opts['translation_steps']+a.opts['point_steps']+a.release_steps<1)):
             parser.error('Invalid all-sector screen/optimization budget')

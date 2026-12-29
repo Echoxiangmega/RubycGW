@@ -287,8 +287,10 @@ def main(argv=None):
                    help='All physical momentum/little-group sectors by default; fixed requires explicit choice')
     p.add_argument('--sector-steps',type=int)
     p.add_argument('--sector-screen-samples',type=int,default=1024)
-    p.add_argument('--sector-budget',type=int,default=0,help='0 exhaustive; positive is exploratory shortlist')
+    p.add_argument('--sector-budget',type=int,default=2,help='Default 2 TR-distinct exploratory sectors; 0 exhaustive')
     p.add_argument('--release-jitter',type=float,default=.005)
+    p.add_argument('--release-steps',type=int,default=12)
+    p.add_argument('--intermediate-order-samples',type=int,default=2048)
     add_options(p)
     opts=vars(p.parse_args(argv))
     a=resolved(opts)
@@ -299,9 +301,9 @@ def main(argv=None):
         from run_fullpf_sector_search import run_all
         n=opts['sector_steps'] if opts['sector_steps'] is not None else a['translation_steps']+a['point_steps']
         m=opts['sector_screen_samples']
-        if n<1 or m<4*a['chains'] or m%a['chains'] or opts['sector_budget']<0 or not np.isfinite(opts['release_jitter']) or opts['release_jitter']<=0:
+        if opts['release_steps']<1 or opts['intermediate_order_samples']<a['chains'] or opts['intermediate_order_samples']%a['chains'] or n<1 or m<4*a['chains'] or m%a['chains'] or opts['sector_budget']<0 or not np.isfinite(opts['release_jitter']) or opts['release_jitter']<=0:
             p.error('Invalid all-sector screen or optimization budget')
-        run_all(opts['raw'],opts['output'],dict(a,release_jitter=opts['release_jitter']),n,m,opts['sector_budget'])
+        run_all(opts['raw'],opts['output'],dict(a,release_jitter=opts['release_jitter'],release_steps=opts['release_steps'],intermediate_order_samples=opts['intermediate_order_samples']),n,m,opts['sector_budget'])
     scan(opts['output'].parent,a)
 
 
