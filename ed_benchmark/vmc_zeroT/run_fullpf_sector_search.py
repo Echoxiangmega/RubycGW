@@ -11,7 +11,7 @@ import numpy as np
 import run_fullpf_symmetry_stages as staged
 import run_fullpf_vap as vap
 from run_unrestricted_vmc import geometry,write_json
-from fullpf_sector_search import enumerate_sectors,overlap_screen
+from fullpf_sector_search import enumerate_sectors,overlap_screen,ESTIMATOR_VERSION
 from fullpf_symmetry import projectors
 
 def seed_for(*values):
@@ -22,14 +22,20 @@ def screen_raw(raw,root,a,rows,samples):
     root.mkdir(parents=True,exist_ok=True)
     path=root/'raw_sector_screen.json'
     cfg,summary,sha=staged.complete_raw(raw)
-    identity=dict(raw_sha=sha,samples=samples,chains=a['chains'],micro=a['micro'],
+    identity=dict(estimator=ESTIMATOR_VERSION,raw_sha=sha,samples=samples,chains=a['chains'],micro=a['micro'],
                   eval_burn=a['eval_burn'],eval_thin=a['eval_thin'],rows=rows)
     with (root/'.screen.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if path.is_file():
             old=staged.read(path)
             if old.get('identity')==identity:return old
-            raise ValueError(f'Screen settings changed: use a new output root ({path})')
+            if not old.get('identity',{}).get('estimator'):
+                # v1 energy may miss raw-node contributions. Preserve it
+                # for provenance and recompute with the node-safe numerator.
+                archived=root/'raw_sector_screen_legacy_v1.json'
+                if archived.exists():raise ValueError(f'Legacy screen already archived: {archived}')
+                path.replace(archived)
+            else:raise ValueError(f'Screen settings changed: use a new output root ({path})')
         t,theta,cfg,_=vap.read_start(raw,a['threads'])
         result=overlap_screen(t,theta,cfg,rows,a,samples,seed_for(sha,'sector-screen'))
         result.update(identity=identity,raw=str(raw.resolve()),V=cfg['V'],seed=cfg['seed'])

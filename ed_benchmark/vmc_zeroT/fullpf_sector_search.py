@@ -1,13 +1,13 @@
 """Complete ordinary space-group sector enumeration and shared raw PAV screen.
 
 For a real, translation-invariant H and Hermitian projector P_a,
-w_a=<psi|P_a|psi>/||psi||², n_a=<H psi|P_a psi>/||psi||².
-Under p=|psi|²/||psi||² estimate them by R_a=(P_a psi)/psi
-and E_loc* R_a. The correlated ratio n_a/w_a is a screening estimate,
-not a bound or a reason to permanently discard a sector.
+w_a=<psi|P_a|psi>/||psi||², n_a=<psi|P_a H|psi>/||psi||².
+Under p=|psi|²/||psi||² estimate R_a=(P_a psi)/psi and (P_a H psi)/psi.
+The image Hamiltonian numerator must be evaluated even at intrinsic nodes:
+E_loc* R_a can lose terms at raw nodes. The correlated ratio n_a/w_a is a
+screening estimate, not a bound or a reason to permanently discard a sector.
 """
 from fractions import Fraction
-from dataclasses import replace
 import numpy as np
 from fullpf_symmetry import Sector,projectors,little_irreps,momentum_vector
 
@@ -38,6 +38,44 @@ def chain_estimate(weights,numerators,chains):
     return dict(weight=w,weight_error=werr,numerator_per_site=n,
             pav_E_per_site=e,pav_E_per_site_error=err,
             status='resolved' if resolved else 'unresolved_weight')
+
+ESTIMATOR_VERSION='raw_bra_PHpsi_v2'
+
+def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch):
+    """Exact (H psi)(g^-1 x)/psi(x), including nodes of individual images.
+
+    Raw samples x have nonzero psi. At an image node evaluate H psi with
+    the same exact cofactor/neighbor fallback used in projected energies.
+    The numerator is shared across all sector projectors.
+    """
+    from fullpf_kernels import parameters,_energy,_energy_scratch,_map
+    from fullpf_projected_sampler import _pull
+    from fullpf_projected import _fallback
+    s=parameters(prep);m,ng=image_log.shape
+    out=np.empty((m,ng),complex)
+    def run(rows):
+        work=_energy_scratch(s,trial.edge_i,trial.edge_j)
+        fallback=[]
+        for i in rows:
+            roots=_pull(sector.inverse,occ[i])
+            bad=~np.isfinite(image_log[i].real)
+            good=np.flatnonzero(~bad)
+            for start in range(0,len(good),batch):
+                idx=good[start:start+batch]
+                el,_=_energy(s,roots[idx],trial.edge_i,trial.edge_j,trial.edge_t,float(v),
+                             False,None,None,work,None)
+                invalid=~np.isfinite(el)
+                bad[idx]=invalid
+                out[i,idx[~invalid]]=np.exp(image_log[i,idx[~invalid]]-raw_log[i])*el[~invalid]
+            if bad.any():fallback.append((i,roots[bad],np.flatnonzero(bad)))
+        return fallback
+    for failed in _map(run,np.array_split(np.arange(m),min(trial.pf_threads,m)),trial.pf_threads):
+        for i,roots,idx in failed:
+            for x,j in zip(roots,idx):
+                value,_=_fallback(trial,theta,prep,x,image_log[i,j],1.,raw_log[i].real,v,False)
+                out[i,j]=value*np.exp(-1j*raw_log[i].imag)
+    if not np.isfinite(out).all():raise ValueError('Nonfinite H psi image ratio')
+    return out
 
 def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
     """One raw Markov chain pool; share raw local H and image Pfaffians."""
@@ -82,11 +120,12 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
             ratio=np.exp(z-logs[sl,0,None])
         if not np.isfinite(ratio).all():
             raise ValueError('Nonfinite overlap ratios; increase raw sampling / inspect nodes')
+        hratio=image_hpsi_over_raw(trial,theta,prep,combined,occ[sl],z,logs[sl,0],cfg['V'],v.batch)
         for j,entry in enumerate(coeff):
             if entry is None: continue
             ix,c=zip(*entry)
             w=ratio[:,ix]@np.asarray(c)
-            W[sl,j]=w;H[sl,j]=el[sl].conj()*w/trial.g.Ns
+            W[sl,j]=w;H[sl,j]=(hratio[:,ix]@np.asarray(c))/trial.g.Ns
     for j,r in enumerate(result):
         if coeff[j] is not None:
             r.update(chain_estimate(W[:,j],H[:,j],v.chains))
@@ -94,9 +133,9 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
                      numerator_imag=float(H[:,j].mean().imag))
     # Completeness is pointwise, not a statistical statement.
     w_res=float(np.max(abs(W.sum(axis=1)-1)))
-    h_res=float(np.max(abs(H.sum(axis=1)-el.conj()/trial.g.Ns)))
+    h_res=float(np.max(abs(H.sum(axis=1)-el/trial.g.Ns)))
     if w_res>1e-7 or h_res>1e-7*max(1,float(np.max(abs(el/trial.g.Ns)))):
         raise ValueError(f'Sector resolution of identity failed: norm {w_res:g}, H {h_res:g}')
-    return dict(samples=samples,raw_energy_per_site=float(el.mean().real/trial.g.Ns),
+    return dict(estimator=ESTIMATOR_VERSION,samples=samples,raw_energy_per_site=float(el.mean().real/trial.g.Ns),
                 weight_completeness_max=w_res,energy_completeness_max=h_res,
                 unique_images=len(maps),sampler=stats,sectors=result)

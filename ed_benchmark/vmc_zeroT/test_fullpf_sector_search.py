@@ -71,3 +71,32 @@ def test_mc():
 
 if __name__=='__main__':
     test_exact();test_mc()
+
+def test_node_safe_numerator():
+    from fullpf_sector_search import image_hpsi_over_raw
+    from fullpf_projected_sampler import image_logs
+    cfg=dict(geometry='ring3',L1=1,L2=1,t=1.,t1=-.5,t2=.5,nf=2,filling='1/9',
+             V=2.5,ansatz='pfaffian',backflow='none',jastrow_shells=2,trial_kind='fullpf_only',
+             pf_engine='fused',kernel_backend='numba',pf_threads=1,random_kind='mixed',seed='normal')
+    g,nf=geometry(cfg);t=make_trial(g,nf,cfg);H=FixedHamiltonian(g,nf,2.5)
+    # A single nonzero Fock amplitude: exact zeros under image operations
+    # can nevertheless have nonzero H psi and MUST enter P(H psi).
+    F=np.zeros((g.Ns,g.Ns),complex);F[0,1]=1;F[1,0]=-1
+    theta=t.pack(F,np.zeros(t.nj),np.zeros(t.nb,complex));prep=t.prepare(theta)
+    x=np.array([[0,1]],np.int64);ident=projectors(g,'off','none')
+    base=image_logs(prep,ident,x)[:,0]
+    bit=np.uint64((1<<(g.Ns-1))|(1<<(g.Ns-2)));i=int(np.searchsorted(H.states,bit))
+    psi=np.zeros(H.n,complex);psi[i]=np.exp(base[0]);hpsi=H.operator@psi
+    miss=0
+    for row in enumerate_sectors(g):
+        sec=projectors(g,row['momentum'],row['point']);logs=image_logs(prep,sec,x)
+        hr=image_hpsi_over_raw(t,theta,prep,sec,x,logs,base,2.5,4)
+        got=(hr@sec.coeff)[0]
+        ref=sum(c*second_quantize_site_map(H.states,g.Ns,m).apply(hpsi)[i] for c,m in zip(sec.coeff,sec.forward))/psi[i]
+        np.testing.assert_allclose(got,ref,atol=1e-11)
+        miss+=int(np.any(~np.isfinite(logs.real) & (abs(hr)>1e-10)))
+    assert miss>0
+    print('PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0',miss,flush=True)
+
+if __name__=='__main__':
+    test_node_safe_numerator()
