@@ -442,7 +442,23 @@ def test_mapped_projected_derivatives_match_in_memory(tmp_path,tr):
         assert isinstance(z,np.memmap)==(scratch is not None)
         op,g,f = sr_system(t,sec,w,el,z,j,scratch=scratch)
         if tr:
-            assert isinstance(op,np.memmap)==(scratch is not None)
+            from fullpf_sr import RealTRDesign
+            # The operator wraps the mapped complex buffer. Check the
+            # actual storage and both signs in physical parameter order.
+            assert isinstance(op,RealTRDesign)
+            assert isinstance(op.x,np.memmap)==(scratch is not None)
+            assert np.shares_memory(op.x,z)
+            n = t.norb
+            dense = np.column_stack((z[:,:n].real,-z[:,:n].imag,j.real,
+                                     z[:,n:].real,-z[:,n:].imag))
+            np.testing.assert_array_equal(op.columns(np.arange(t.nparam)),dense)
+            np.testing.assert_allclose(op@g,dense@g,rtol=1.e-11,atol=1.e-11)
+            np.testing.assert_allclose(g,dense.T@f,rtol=1.e-11,atol=1.e-11)
+            for axis in (0,1):
+                np.testing.assert_allclose(op.norms(axis),(dense**2).sum(axis=axis),atol=1.e-11)
+            shift = .08
+            ref = np.linalg.solve(dense@dense.T+shift*np.eye(len(f)),f)
+            np.testing.assert_allclose(op.dual_solver(shift)(f),ref,rtol=1.e-10,atol=1.e-10)
         products.append((op@g,g,f))
     for a,b in zip(*products):
         np.testing.assert_allclose(a,b,atol=1.e-11)

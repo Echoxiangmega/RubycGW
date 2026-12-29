@@ -129,41 +129,116 @@ def _pivot_floor(best):
 
 
 @jit
+def _pair_pivot(a, k):
+    pivot = k+1
+    best = abs(a[k,pivot])
+    floor = _pivot_floor(best)
+    for j in range(k+2,len(a)):
+        z = a[k,j]
+        if z.real*z.real + z.imag*z.imag < floor:
+            continue
+        candidate = abs(z)
+        if candidate > best:
+            best, pivot = candidate,j
+            floor = _pivot_floor(best)
+    return pivot,best
+
+
+@jit
+def _pivot_swap(a, k, pivot):
+    """Swap k+1 with pivot in the active upper triangle, skew signs included."""
+    a[k,k+1],a[k,pivot] = a[k,pivot],a[k,k+1]
+    for j in range(k+2,pivot):
+        a[k+1,j],a[j,pivot] = -a[j,pivot],-a[k+1,j]
+    a[k+1,pivot] = -a[k+1,pivot]
+    for j in range(pivot+1,len(a)):
+        a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
+
+
+@jit
+def _pair_update(row, left, right, u, v):
+    # Zero-based, contiguous tails let LLVM vectorize independent columns
+    # without fastmath or changes to the order of the complex operations.
+    for j in range(len(row)):
+        row[j] += u*left[j]-v*right[j]
+
+
+@jit
 def _logpf_upper(a):
     """Destructive pivoted log Pfaffian. Access only the upper triangle."""
     n = len(a)
     value = 0j
     for k in range(0,n,2):
-        pivot = k+1
-        best = abs(a[k,pivot])
-        floor = _pivot_floor(best)
-        for j in range(k+2,n):
-            z = a[k,j]
-            if z.real*z.real + z.imag*z.imag < floor:
-                continue
-            candidate = abs(z)
-            if candidate > best:
-                best, pivot = candidate,j
-                floor = _pivot_floor(best)
+        pivot,best = _pair_pivot(a,k)
         if best <= np.finfo(np.float64).tiny:
             return complex(-np.inf,0.)
         if not np.isfinite(best):
             return complex(np.nan,np.nan)
         if pivot != k+1:
-            a[k,k+1],a[k,pivot] = a[k,pivot],a[k,k+1]
-            for j in range(k+2,pivot):
-                a[k+1,j],a[j,pivot] = -a[j,pivot],-a[k+1,j]
-            a[k+1,pivot] = -a[k+1,pivot]
-            for j in range(pivot+1,n):
-                a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
+            _pivot_swap(a,k,pivot)
             value += 1j*np.pi
         p = a[k,k+1]
         value += np.log(p)
         for i in range(k+2,n):
-            u, v = a[k+1,i]/p, a[k,i]/p
-            for j in range(i+1,n):
-                a[i,j] += u*a[k,j]-v*a[k+1,j]
+            u,v = a[k+1,i]/p,a[k,i]/p
+            _pair_update(a[i,i+1:],a[k,i+1:],a[k+1,i+1:],u,v)
     return value
+
+
+@jit
+def _sweep_inverse(a):
+    """Principal pivot transforms on skew 2x2 blocks, in particle order.
+
+    For a pivot D = [[0,w],[-w,0]] and coupling block B, transform [[D,B],[-B.T,C]] to
+        [[D^-1, -D^-1 B], [-B.T D^-1, C + B.T D^-1 B]].
+    Sweeping every index exchanges input and output in y = A x. The
+    trailing blocks give the signed Pfaffian in the same pass. Consumers
+    must check the inverse residual before use, including a failed pivot.
+    """
+    n = len(a)
+    if n % 2 or a.shape[1] != n:
+        raise ValueError('Skew sweep needs an even square matrix')
+    f = a.copy()
+    order = np.arange(n)
+    left = np.empty(n,np.complex128)
+    right = np.empty(n,np.complex128)
+    log = 0j
+    for k in range(0,n,2):
+        q = k+1
+        pivot,best = _pair_pivot(f,k)
+        if not np.isfinite(best) or best <= np.finfo(np.float64).tiny:
+            return np.zeros_like(a),complex(-np.inf,0.)
+        if pivot != q:
+            order[q],order[pivot] = order[pivot],order[q]
+            for j in range(k):
+                f[j,q],f[j,pivot] = f[j,pivot],f[j,q]
+            _pivot_swap(f,k,pivot)
+            log += 1j*np.pi
+        w = f[k,q]
+        log += np.log(w)
+        for j in range(k):
+            left[j],right[j] = -f[j,k],-f[j,q]
+        left[k],right[k],left[q],right[q] = 0.,0.,0.,0.
+        for j in range(q+1,n):
+            left[j],right[j] = f[k,j],f[q,j]
+        # Previous pivot columns must be transformed too. Write each
+        # cross block once, with the sign of its stored upper triangle.
+        for i in range(k):
+            u,v = right[i]/w,left[i]/w
+            _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
+            f[i,k],f[i,q] = -u,v
+        for i in range(q+1,n):
+            u,v = right[i]/w,left[i]/w
+            _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
+            f[k,i],f[q,i] = u,-v
+        f[k,q] = -1./w
+    inv = np.empty_like(a)
+    for i in range(n):
+        uidx = order[i]
+        inv[uidx,uidx] = 0.
+        for j in range(i+1,n):
+            inv[uidx,order[j]],inv[order[j],uidx] = f[i,j],-f[i,j]
+    return inv,log
 
 
 @jit
@@ -206,7 +281,7 @@ def _jhop(s, x, src, dst):
 
 
 @jit
-def _stable(a, inv, check):
+def _inverse_bound(a, inv):
     # Conservative l1 majorant of the complex absolute value.
     ma, mi = 0., 0.
     for i in range(len(a)):
@@ -216,9 +291,14 @@ def _stable(a, inv, check):
             sa += abs(z.real) + abs(z.imag)
             si += abs(w.real) + abs(w.imag)
         if not np.isfinite(sa + si):
-            return False
+            return np.inf
         ma, mi = max(ma, sa), max(mi, si)
-    if ma * mi >= 1.e10:
+    return mi if ma*mi < 1.e10 else np.inf
+
+
+@jit
+def _stable(a, inv, check):
+    if not np.isfinite(_inverse_bound(a,inv)):
         return False
     if check:
         residual = a @ inv
@@ -238,9 +318,20 @@ def _inverse(a):
     try:
         inv = np.linalg.inv(a)
     except Exception:
-        return np.zeros_like(a), False
-    inv = .5 * (inv - inv.T)
-    return inv, _stable(a, inv, True)
+        return np.zeros_like(a),False
+    inv = .5*(inv-inv.T)
+    return inv,_stable(a,inv,True)
+
+
+@jit
+def _rebuild(a):
+    """Keep the LAPACK path for small, large or poorly resolved roots."""
+    if 48 <= len(a) <= 192:
+        inv,log = _sweep_inverse(a)
+        if np.isfinite(log.real) and _stable(a,inv,True):
+            return log.real,inv,True
+    inv,safe = _inverse(a)
+    return _root_logpf(a).real,inv,safe
 
 
 @jit
@@ -505,10 +596,10 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
     saved = np.empty((frames, len(x)), np.int64)
     r = _row_data(s, x)
     a = _matrix(s, x, r)
-    lp = _root_logpf(a).real + _jastrow(s, x)
+    logabs,inv,safe = _rebuild(a)
+    lp = logabs + _jastrow(s,x)
     if not np.isfinite(lp):
         raise ValueError("Chain starts at a node")
-    inv, safe = _inverse(a)
     accepted, globals_accepted, locals_seen, rebuilds, fallbacks = 0, 0, 0, 1, 0
     nbal, abal, stuck, screened = 0, 0, 0, 0
     since = 0
@@ -572,8 +663,8 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
             lp += delta
             if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0):
                 a = _matrix(s, x, r)
-                lp = _root_logpf(a).real + _jastrow(s, x)
-                inv, safe = _inverse(a)
+                logabs,inv,safe = _rebuild(a)
+                lp = logabs + _jastrow(s,x)
                 since = 0
                 rebuilds += 1
         sweep = step // sweep_size
@@ -714,6 +805,101 @@ def _products(s, x, r, inv, need_pairs, local=None, right=None):
 
 
 @jit
+def _green_residual(s, x, r, a, inv, p, g):
+    """Check every entry of A inv - I using A = R P and G = P inv.
+
+    The sparse contraction R G costs O(width * Nf**2). Use a tighter
+    tolerance than the direct check and revert to that check if the
+    change of association could be significant, including near nodes.
+    """
+    n = len(x)
+    mi = _inverse_bound(a,inv)
+    if not np.isfinite(mi):
+        return False
+    mr,mp = 0.,0.
+    for i in range(n):
+        row = 0.
+        for z in r[i]:
+            row += abs(z.real)+abs(z.imag)
+        mr = max(mr,row)
+    for i in range(len(p)):
+        for j in range(n):
+            z = p[i,j]
+            mp = max(mp,abs(z.real)+abs(z.imag))
+    # Bound the roundoff scale of the two complex contractions by
+    # ||R||_inf * max|P_ij| * ||inv||_1. inv is explicitly skew.
+    scale = mi*mr*mp
+    if not 0. < scale*8*np.finfo(np.float64).eps*(n+2*r.shape[1]) < 1.e-9:
+        return False
+    row_values = np.empty(n,np.complex128)
+    for i,u in enumerate(x):
+        row_values[:] = 0.
+        for t in range(r.shape[1]):
+            site = s[1][u,t]
+            coeff = r[i,t]
+            for j in range(n):
+                row_values[j] += coeff*g[site,j]
+        row_values[i] -= 1.
+        for z in row_values:
+            if not z.real*z.real+z.imag*z.imag < 1.e-20:
+                return False
+    return True
+
+
+@jit
+def _checked_green(s, x, r, a, pt):
+    """Reuse the same validated inverse in hopping and pair measurements."""
+    inv,_ = _sweep_inverse(a)
+    p = np.ascontiguousarray(pt.T)
+    g = p @ inv
+    safe = _green_residual(s,x,r,a,inv,p,g)
+    if not safe:
+        inv,safe = _inverse(a)
+        g = p @ inv
+    return inv,safe,g,p
+
+
+@jit
+def _energy_products(s, x, r, a, pt, local):
+    """Keep P and G contiguous by site for both the residual and local H."""
+    if local is None or not 48 <= len(a) <= 192:
+        inv,safe = _inverse(a)
+        gt,h = _products(s,x,r,inv,False,local,pt)
+        return inv,safe,gt,h
+    inv,safe,g,p = _checked_green(s,x,r,a,pt)
+    rows,cols,h = local
+    _fill_local(s[0],g,p,rows,cols,h)
+    return inv,safe,g.T,h
+
+
+@jit
+def _pair_products(s, x, r, a, pt):
+    """Form the full skew contraction for one- and two-body observables.
+
+    With no conjugation, H = F + P inv P.T is skew. Multiply one block
+    row at a time from its diagonal onwards. Copy the opposite triangle
+    with the fermionic sign, including when a tile ends inside a row.
+    """
+    f = s[0]
+    n = len(f)
+    if n < 144 or not 48 <= len(a) <= 192:
+        inv,safe = _inverse(a)
+        gt,h = _products(s,x,r,inv,True,None,pt)
+        return inv,safe,gt,h
+    inv,safe,g,p = _checked_green(s,x,r,a,pt)
+    h = np.empty_like(f)
+    for start in range(0,n,32):
+        end = min(start+32,n)
+        block = g[start:end] @ p[start:].T
+        for i in range(start,end):
+            h[i,i] = 0.
+            for j in range(i+1,n):
+                value = f[i,j]+block[i-start,j-start]
+                h[i,j],h[j,i] = value,-value
+    return inv,safe,g.T,h
+
+
+@jit
 def _minor(s, x, r, inv, gt, h, y, ry):
     sites = s[1]
     w = sites.shape[1]
@@ -805,17 +991,21 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
             filled[u] = i
         r = _row_data(s, x)
         a = _matrix(s, x, r, pt)
-        inv, safe = _inverse(a)
         if not need_energy:
-            if joint is not None and need_grad and safe:
-                write_root(joint,b,x,filled,r,inv,pt,True,orbit)
+            if joint is not None and need_grad:
+                if 48 <= len(a) <= 192:
+                    _,inv,safe = _rebuild(a)
+                else:
+                    inv,safe = _inverse(a)
+                if safe:
+                    write_root(joint,b,x,filled,r,inv,pt,True,orbit)
             continue
+        inv,safe,gt,h = _energy_products(s,x,r,a,pt,local)
         field = jastrow_field(s,x)
         for i, u in enumerate(x):
             for j in range(i):
                 if x[j] // 3 == u // 3:
                     out[b] += v
-        gt, h = _products(s, x, r, inv, False, local, pt)
         if joint is not None and need_grad and safe:
             write_root(joint,b,x,filled,r,inv,gt,False,orbit)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):
