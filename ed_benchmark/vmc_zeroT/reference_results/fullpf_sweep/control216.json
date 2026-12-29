@@ -1,0 +1,24 @@
+{
+  "Ns": 216,
+  "steps": 48,
+  "initial_sha256": "b999f7e146079ac663cf6dd17be148ea3a89646024294c0b979b14e811e43bf3",
+  "final_walkers_identical": true,
+  "final_rng_identical": true,
+  "unique_sum": 11535,
+  "max_abs_step_E_per_site": 1.1102230246251565e-16,
+  "max_abs_final_theta": 4.440892098500626e-16,
+  "old": {
+    "final_sha256": "d017133b0f8351fab1b57c89853e0e482abba8b58990ce3441a85b4abd2feab0",
+    "train_wall_seconds": 1950.917614838996,
+    "E_per_site": -0.3386544971120889,
+    "chain_error_per_site": 0.00045849261976947864,
+    "split_rhat": 1.0101136383006466
+  },
+  "new": {
+    "final_sha256": "acd614b239635b42025e519602c1b92f8af6450682ef27ec47acae85691548e1",
+    "train_wall_seconds": 2387.32819475601,
+    "E_per_site": -0.3386544971120889,
+    "chain_error_per_site": 0.00045849261976947247,
+    "split_rhat": 1.0101136383006466
+  }
+}
