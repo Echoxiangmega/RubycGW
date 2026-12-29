@@ -9,6 +9,13 @@ from numba import njit
 
 
 @njit(cache=True, nogil=True, fastmath=False)
+def _add_tail(dst, src, z):
+    """Accumulate contiguous upper-triangle entries without reassociation."""
+    for j in range(len(src)):
+        dst[j] += z*src[j]
+
+
+@njit(cache=True, nogil=True, fastmath=False)
 def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=None):
     """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic.
 
@@ -60,19 +67,27 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
         # One row of C R, followed by a sparse-row outer product. Avoid
         # materializing R or differentiating each pair of backflow legs.
         row[:] = 0.
-        for j, src in enumerate(x):
-            value = inv[j,i]
-            for t in range(r.shape[1]):
-                row[targets[src,t]] += value*r[j,t]
+        # The inverse was explicitly antisymmetrized. Read one contiguous
+        # row and specialize the five entries of the Ruby bond map.
+        if r.shape[1] == 5:
+            for j,src in enumerate(x):
+                value = -inv[i,j]
+                for t in range(5):
+                    row[targets[src,t]] += value*r[j,t]
+        else:
+            for j,src in enumerate(x):
+                value = -inv[i,j]
+                for t in range(r.shape[1]):
+                    row[targets[src,t]] += value*r[j,t]
         for t in range(r.shape[1]):
             if r[i,t] != 0.:
                 u = targets[site,t]
                 base = u*(2*ns-u-1)//2-u-1
                 v = r[i,t]
-                for j in range(u+1,ns):
-                    if orbit is None:
-                        z[b,base+j] += v*row[j]
-                    else:
+                if orbit is None:
+                    _add_tail(z[b,base+u+1:base+ns],row[u+1:],v)
+                else:
+                    for j in range(u+1,ns):
                         code=orbit[u,j]
                         if code:
                             z[b,abs(code)-1] += (1 if code>0 else -1)*v*row[j]
