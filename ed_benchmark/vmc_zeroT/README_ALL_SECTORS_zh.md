@@ -107,3 +107,40 @@ sector_search_coverage.csv 列出每个 raw 的所有期望 sector、PAV 权重�
 线搜索10.43/18.84s。这是小样本的实际完整一步，不是8192样本生产步时。
 72-site Nf=22 的真实LC/CO raw各两条 shortlist 已通过完整约简→可选TR筛相→release→关联及
 量子数输出，冻结plan 2个raw→4个数组job通过实际一job和汇总，K/K'优化态精确共轭参数另存。
+
+## 按物理总动量分层的 random seed（不增加配对源）
+
+旧 random_kind=mixed/normal/pair 保留，仍可复现旧任务。新计算推荐：
+
+```bash
+RANDOM_KIND=sector L1=2 L2=1 RANDOM_SEEDS=20 PLAN_ONLY=1 \
+  bash ed_benchmark/vmc_zeroT/slurm_periodic72_hybrid_cpu.sh
+```
+
+新模式 random_XXXX 不再只给普通费米面轨道加噪声。以实际
+torus 的所有允许物理总动量 Q（合并精确 TR 共轭对）为计划，轮换
+LC opposite / LC same / CO even / CO odd / normal 背景，随机化手性、
+CO 方向、原胞内小势及近费米能占据。对动量及粒子数用整数动态
+规划选择低代价 Slater 占据，构造 rank-N_f 的反对称 F；不加入任何
+超导配对源。显式检查实际平移字符与目标 Q 一致。144-site 的前14
+个定向 random 覆盖全部14个 TR 非等价总动量，20个中11个带 LC
+opposite 背景；288-site 需至少26个 random 才覆盖全部26个 Q 类。
+注意这里的 Q 是波函数总动量，不是 LC/CDW 结构因子峰的位置。
+
+兼容72-site周期性且可由不变 F 表示的初始态走原来的精确约简，
+不兼容的自动走完整 PF 参数空间的 raw，**不是**先用72周期态把
+该 Q 权重强制为零再凭噪声探索。raw 仍有四阶段与 raw-to-raw
+延续；它并不强制最终优化停留在初始 Q。后续 PAV 筛查覆盖所有
+普通空间群扇区，并在两扇区预算中保留目标 Q 的一个最有支持的
+小群表示（如目标不是当前最重扇区，另一个保留最重扇区；否则
+按原 PAV 竞争规则选第二个）。完整点群表示仍需筛查；目标 Q
+不等于已经遍历该 Q 的所有不可约表示，有限变分优化也不认证
+基态。对不可约表示的探索仍可使用 budget=0。
+
+`PLAN_ONLY=1` 会打印 seed、目标 Q、背景和周期/完整初始化路径。
+144-site 20个定向 random 中7个须使用完整参数起点，耗时可能明显
+高于旧 random。已生成结果不要覆盖；为 RANDOM_KIND=sector 指定
+新的 OUT_ROOT。旧 sh 的 `--random-kind "${RANDOM_KIND:-mixed}"`
+无需改动，设置 RANDOM_KIND=sector 即可。如明确暂不考虑配对
+初始态，可另外设置 PRESET_SEEDS='normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw'
+并相应将默认数组改为0–27（8个preset+20个random；原32数组继续用旧preset即可）。

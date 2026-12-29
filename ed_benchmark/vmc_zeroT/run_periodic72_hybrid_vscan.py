@@ -59,8 +59,10 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     stage=Path(stage)
     stage.mkdir(parents=True,exist_ok=True)
     cpd=stage/'restricted_checkpoint';cpd.mkdir(exist_ok=True)
-    sec=quotient(p,physical)
-    expanded=lift(full,p,tp)
+    tied=p is not None
+    sec=quotient(p,physical) if tied else physical
+    expand=lambda theta:lift(full,p,theta) if tied else theta
+    expanded=expand(tp)
     parent_sha=vap.digest(expanded)
     source_cfg=read(source/'config.json') if source is not None else {}
     if source is not None and vap.digest(np.load(source/'final_params.npz')['theta'])!=parent_sha:
@@ -71,8 +73,8 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     if raw_plan is not None and raw_plan['schedule']!='constant':
         identity['raw_schedule']=raw_plan
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
-    header=dict(**cfg,Ns=full.g.Ns,Nf=full.nf,restricted_periodic72=True,
-                reduced_nparam=p.nparam,expanded_nparam=full.nparam,
+    header=dict(**cfg,Ns=full.g.Ns,Nf=full.nf,restricted_periodic72=tied,
+                reduced_nparam=p.nparam if tied else full.nparam,expanded_nparam=full.nparam,
                 quotient_images=len(sec.coeff),steps=steps,vap=dict(vars(v),momentum='off' if physical.q is None else
                     ','.join(map(str,physical.q)),point=physical.point,tr=physical.real,phase=physical.angle),
                 source_run=str(source) if source is not None else None,
@@ -102,14 +104,14 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
         report=read(summaryfile)
         if (len(history)==steps and report.get('steps_completed')==steps
                 and report.get('reduced_parameter_sha256')==vap.digest(tp)
-                and report.get('final_parameter_sha256')==vap.digest(lift(full,p,tp))
+                and report.get('final_parameter_sha256')==vap.digest(expand(tp))
                 and (stage/'final_params.npz').exists()):
-            assert np.array_equal(np.load(stage/'final_params.npz')['theta'],lift(full,p,tp))
+            assert np.array_equal(np.load(stage/'final_params.npz')['theta'],expand(tp))
             print('[periodic72] reuse',stage,flush=True)
             return tp,header,report
         raise ValueError(f'Stale or incompatible saved restricted result: {stage}')
     print('[periodic72]',level,'V=',cfg['V'],'images',len(physical.coeff),'->',len(sec.coeff),
-          'params',full.nparam,'->',p.nparam,'steps',steps,flush=True)
+          'params',full.nparam,'->',p.nparam if tied else full.nparam,'steps',steps,flush=True)
     for i in range(len(history),steps):
         use=v; phase={}
         if raw_plan is not None:
@@ -124,7 +126,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
         vap.save(cpd,tp,chain,history,key)
         print(f'[periodic72] {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} '
               f'ESS={row["ess_fraction"]:.4f} dt={row["total_seconds"]:.1f}s',flush=True)
-    expanded=lift(full,p,tp)
+    expanded=expand(tp)
     # Exact validation on a fresh stream, even if noisy training probes were used.
     report=vap.energy_report(full,expanded,sec,cfg['V'],v,2)
     sources=runner.source_hashes(dict(cfg,measure_orders=(level=='raw')))
@@ -138,7 +140,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
                   jastrow_shells=cfg['jastrow_shells'],seed=cfg['seed'],ansatz='pfaffian',
                   steps_completed=len(history),initial_parameter_sha256=parent_sha,
                   final_parameter_sha256=vap.digest(expanded),reduced_parameter_sha256=vap.digest(tp),
-                  restricted_periodic72=True,computed_projection_images=len(sec.coeff))
+                  restricted_periodic72=tied,computed_projection_images=len(sec.coeff))
     if level!='raw':
         report['projection']=physical.description()
     elif raw_plan is not None:
@@ -147,12 +149,14 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     vap.save_npz(stage/'final_params.npz',theta=expanded)
     vap.save_npz(stage/'reduced_params.npz',theta=tp)
     if level=='raw':
+        if cfg.get('momentum_seed') is not None:
+            sources['momentum_stratified_seeds.py']=hashlib.sha256((here/'momentum_stratified_seeds.py').read_bytes()).hexdigest()
         sources['periodic72_hybrid_schedule.py']=hashlib.sha256((here/'periodic72_hybrid_schedule.py').read_bytes()).hexdigest()
         # Baseline shares old observable definitions and an independent pool.
         from fullpf_projected_correlations import measure_correlations
         sampler=vap.sampler(full,sec,v,3)
         x,logs,_=sampler.draw(expanded,a.opts['order_samples'],v.eval_burn,v.eval_thin)
-        obs=measure_correlations(full,expanded,x,logs,sec,stage,v.chains,0,seed+3,subgroup=supercell_maps(p))
+        obs=measure_correlations(full,expanded,x,logs,sec,stage,v.chains,0,seed+3,subgroup=supercell_maps(p) if tied else None)
         report.update(obs)
         if a.raw_basis!='off':
             from fullpf_order import measure
@@ -278,10 +282,16 @@ def scan_seed(a,seed):
     out=Path(a.output).resolve()
     out.mkdir(parents=True,exist_ok=True)
     previous=None; previous_raw=None; previous_final=None; comparisons=[]
+    from momentum_stratified_seeds import target_plan,initialize as momentum_initialize
     for V in a.V_values:
         cfg=config(a,seed,V)
         g,nf=runner.geometry(cfg)
         full=runner.make_trial(g,nf,cfg);p=periodic_trial(full,cfg)
+        seed_plan=target_plan(g,seed) if a.random_kind=='sector' else None
+        if seed_plan is not None and (a.sector_mode=='fixed' or a.start_periodic_run):
+            raise ValueError('Targeted random seeds require sector-mode all/raw-only, no imported start')
+        if seed_plan is not None and not seed_plan['compatible_periodic72']:
+            p=None
         if a.sector_mode=='fixed':
             stages=staged.plan(g,opts)
             for s in stages:
@@ -294,8 +304,23 @@ def scan_seed(a,seed):
         manifest=folder/'symmetry_stages.json'
         if previous is not None and a.scan_mode=='continuation':
             tp=previous.copy()
+            if seed_plan is not None:
+                previous_cfg=read(previous_raw/'config.json')
+                cfg['momentum_seed']=previous_cfg['momentum_seed']
+                if not previous_cfg.get('restricted_periodic72'):p=None
         elif a.start_periodic_run is not None:
             tp=import_periodic(a,p,full)
+        elif seed_plan is not None:
+            try:
+                tp,diagnostics=momentum_initialize(full,seed_plan,a.seed_amplitude,a.random_amplitude,
+                    branch_rng_seed(a.rng_seed,seed),p)
+            except ValueError as ex:
+                if p is None or 'unreachable in invariant pair chart' not in str(ex):raise
+                p=None
+                tp,diagnostics=momentum_initialize(full,seed_plan,a.seed_amplitude,a.random_amplitude,
+                    branch_rng_seed(a.rng_seed,seed))
+            cfg['momentum_seed']=diagnostics
+            print('[targeted random]',diagnostics,flush=True)
         else:
             tp=p.initialize(seed,a.seed_amplitude,a.jitter,branch_rng_seed(a.rng_seed,seed))
         raw=folder/'raw'
@@ -386,7 +411,7 @@ def main(argv=None):
     parser.add_argument('--seeds',nargs='+',default=PRESETS)
     parser.add_argument('--random-seeds',type=int,default=20)
     parser.add_argument('--seed-index',type=int);parser.add_argument('--list-seeds',action='store_true')
-    parser.add_argument('--random-kind',choices=['mixed','normal','pair'],default='mixed')
+    parser.add_argument('--random-kind',choices=['mixed','normal','pair','sector'],default='mixed')
     parser.add_argument('--random-amplitude',type=float,default=.5)
     parser.add_argument('--rng-seed',type=int,default=2026)
     parser.add_argument('--seed-amplitude',type=float,default=.09);parser.add_argument('--jitter',type=float,default=.01)
@@ -414,8 +439,14 @@ def main(argv=None):
     a=parser.parse_args(argv)
     seeds=seed_candidates(a.seeds,a.random_seeds)
     if a.list_seeds:
+        g=None
+        if a.random_kind=='sector':
+            from momentum_stratified_seeds import target_plan
+            g,_=runner.geometry(dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,filling=a.filling,nf=a.nf))
         for i,seed in enumerate(seeds):
-            print(f'{i}\t{seed}')
+            plan=target_plan(g,seed) if g is not None else None
+            detail='' if plan is None else f"\t{plan['target_momentum']}\t{plan['background']}\t{'periodic72' if plan['compatible_periodic72'] else 'full'}"
+            print(f'{i}\t{seed}'+detail)
         return
     if a.output is None:
         parser.error('Supply --output')

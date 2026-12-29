@@ -48,7 +48,7 @@ def conjugate_sector_pairs(rows):
     return out
 
 
-def select_shortlist(rows,budget=2):
+def select_shortlist(rows,budget=2,target_q=None):
     """Conservative exploratory shortlist, always retaining dominant raw support.
 
     One choice is the largest combined TR-pair weight (using the better
@@ -85,7 +85,17 @@ def select_shortlist(rows,budget=2):
                              tr_partner_momentum=partner['momentum'],tr_partner_point=partner['point'],
                              tr_group_weight=g['weight']))
         remaining.remove(g)
-    if remaining:add(max(remaining,key=lambda g:(g['weight'],g['rep']['id'])),'dominant_raw_weight')
+    dominant=max(remaining,key=lambda g:(g['weight'],g['rep']['id'])) if remaining else None
+    if target_q is not None:
+        target=np.asarray(target_q,dtype=float)
+        def matches(group):
+            q=np.asarray(group['rep']['q'])
+            return any(np.allclose(d,np.rint(d),atol=1e-9,rtol=0) for d in (q-target,q+target))
+        eligible=[g for g in remaining if matches(g)]
+        if not eligible:raise ValueError('Targeted random momentum is not in sector table')
+        add(max(eligible,key=lambda g:(g['weight'],g['rep']['id'])),'targeted_random_momentum')
+    if any(dominant is g for g in remaining) and len(selected)<budget:
+        add(dominant,'dominant_raw_weight')
     def resolved(g):
         r=g['rep'];return r.get('pav_E_per_site') is not None and r.get('pav_E_per_site_error') is not None
     while remaining and len(selected)<budget:
