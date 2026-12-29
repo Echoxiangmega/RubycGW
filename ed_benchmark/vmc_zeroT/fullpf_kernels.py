@@ -983,37 +983,50 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     reverse, work, local = _energy_scratch(s,edge_i,edge_j) if scratch is None else scratch
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
+    # A single-site orbital changes exactly one slot. On sparse graphs
+    # contract that row of the inverse only with active destinations.
+    direct = s[1].shape[1] == 1 and 4*len(edge_i) < roots.shape[1]*len(s[0])
     for b, x in enumerate(roots):
         need_energy = mask is None or mask[b,0]
         need_grad = joint is not None and (mask is None or mask[b,1])
+        if not (need_energy or need_grad):
+            continue
         filled = np.full(len(s[0]), -1, np.int64)
         for i, u in enumerate(x):
             filled[u] = i
         r = _row_data(s, x)
         a = _matrix(s, x, r, pt)
+        if direct or not need_energy:
+            if 48 <= len(a) <= 192:
+                _,inv,safe = _rebuild(a)
+            else:
+                inv,safe = _inverse(a)
+            # Even when eta starts at zero, retain d log(Pf)/d eta using
+            # P.T and the potentially wider derivative support.
+            product,h = pt,np.empty((0,0),np.complex128)
+        else:
+            inv,safe,product,h = _energy_products(s,x,r,a,pt,local)
+        if joint is not None and need_grad and safe:
+            write_root(joint,b,x,filled,r,inv,product,direct or not need_energy,orbit)
         if not need_energy:
-            if joint is not None and need_grad:
-                if 48 <= len(a) <= 192:
-                    _,inv,safe = _rebuild(a)
-                else:
-                    inv,safe = _inverse(a)
-                if safe:
-                    write_root(joint,b,x,filled,r,inv,pt,True,orbit)
             continue
-        inv,safe,gt,h = _energy_products(s,x,r,a,pt,local)
         field = jastrow_field(s,x)
         for i, u in enumerate(x):
             for j in range(i):
                 if x[j] // 3 == u // 3:
                     out[b] += v
-        if joint is not None and need_grad and safe:
-            write_root(joint,b,x,filled,r,inv,gt,False,orbit)
         for k, (i, j) in enumerate(zip(edge_i, edge_j)):
             if (filled[i] < 0) == (filled[j] < 0):
                 continue
             src, dst = (i, j) if filled[i] >= 0 else (j, i)
             if safe:
-                ratio = transition_minor(s,reverse,work,filled,r,inv,gt,h,src,dst,-1,-1)
+                if direct:
+                    slot = filled[src]
+                    ratio = 0j
+                    for l in range(len(x)):
+                        ratio -= inv[slot,l]*pt[l,dst]
+                else:
+                    ratio = transition_minor(s,reverse,work,filled,r,inv,product,h,src,dst,-1,-1)
             if not safe or not np.isfinite(ratio) or abs(ratio) < 1.e-10:
                 y = x.copy()
                 y[filled[src]] = dst

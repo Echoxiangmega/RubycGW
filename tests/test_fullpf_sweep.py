@@ -118,3 +118,38 @@ def test_block_pair_green_matches_dense_and_slot_replacements(backflow):
         actual = _minor(s,x,r,inv,gt,h,y,ry)
         before,after = logpf_batch(np.stack([a,_matrix(s,y,ry)]))
         np.testing.assert_allclose(actual,np.exp(after-before),atol=2.e-10,rtol=2.e-10)
+
+
+@pytest.mark.parametrize('train_eta',[False,True])
+def test_zero_backflow_hops_and_all_parameter_derivatives(train_eta):
+    from fullpf_kernels import _energy
+    from fullpf_projected import _workspace
+    t = FullSpaceTrial(primitive_geometry(6,6),66,backflow=train_eta,kernel_backend='numba')
+    rng = np.random.default_rng(6387)
+    theta = rng.normal(0.,.07,t.nparam)
+    if train_eta:
+        theta[-2*t.nb:] = 0.
+    prep = t.prepare(theta)
+    s = parameters(prep)
+    assert s[1].shape[1]==1
+    x = rng.choice(t.g.Ns,t.nf,replace=False)
+    data = _workspace(t,1)
+    energy,hops = _energy(s,x[None],t.edge_i,t.edge_j,t.edge_t,4.,True,data)
+    assert data[3].all()
+    slots = np.full(t.g.Ns,-1)
+    slots[x] = np.arange(t.nf)
+    active = (slots[t.edge_i]>=0) != (slots[t.edge_j]>=0)
+    i,j = t.edge_i[active],t.edge_j[active]
+    target = np.tile(x,(len(i),1))
+    target[np.arange(len(i)),np.maximum(slots[i],slots[j])] = np.where(slots[i]>=0,j,i)
+    ratios = np.exp(prep.logpsi(target)-prep.logpsi(x[None])[0])
+    np.testing.assert_allclose(hops[0,active].sum(axis=1),ratios,atol=2.e-10,rtol=2.e-10)
+    assert not np.any(hops[0,~active])
+    n = np.bincount(x//3)
+    np.testing.assert_allclose(energy[0],2*(n@(n-1))+t.edge_t[active]@ratios,atol=2.e-9)
+    f,jastrow,eta = data[:3]
+    if train_eta:
+        assert np.linalg.norm(eta)>0.
+    compact = np.column_stack((f,1j*f,jastrow,eta,1j*eta))
+    np.testing.assert_allclose(compact,t.dense_logderivatives(x[None],theta),
+                               atol=2.e-10,rtol=2.e-10)
