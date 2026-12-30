@@ -57,7 +57,8 @@ def check(momentum,point,tr,backflow,nf=2,seed=61,sparse=False):
     sign=np.array([1. if lp[0]%6<3 else -1. for lp in sites])/len(sites)
     j=eg[::4,::4]
     errors.extend([abs(p[ids]@js[:,0]-j.sum()/len(sites)**2),
-                   abs(p[ids]@js[:,1]-sign@j@sign)])
+                   abs(p[ids]@js[:,1]-sign@j@sign),
+                   abs(p[ids]@js[:,2]-np.trace(j)/len(sites)**2)])
     print(momentum,point,tr,backflow,'nodes',len(p)-len(ids),'image nodes',np.sum(~np.isfinite(logs.real)), 'max error',max(errors),flush=True)
     assert max(errors)<3e-9,errors
     from fullpf_quantum_numbers import diagnose

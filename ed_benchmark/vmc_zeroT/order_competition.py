@@ -2,6 +2,7 @@
 import numpy as np
 from pseudospin_co_observables import charge_pseudospin_vertices
 from unrestricted_ansatz import block_error
+from fullpf_stats import energy_diagnostics
 
 
 def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
@@ -29,6 +30,20 @@ def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
     nmat = nvert@nn@nvert.T-nbar*(nmean[:,None]+nmean[None,:])-nbar**2
     rows = []
     mc = ev is not None and ev.psi is None and chains>=2 and len(ev.occ)%chains==0
+    unweighted=mc and np.allclose(ev.weights,1./len(ev.occ),rtol=0.,atol=1.e-13)
+    def diagnostics(values):
+        values=np.asarray(values).real
+        if not unweighted or not np.isfinite(values).all():return {}
+        d=energy_diagnostics(values,chains)
+        return {'_ess':d.get('energy_ess_estimate'),'_rhat':d.get('energy_split_rhat')} if 'energy_chain_error' in d else {}
+    def checked_diagnostics(result,prefix,values):
+        if not unweighted:return
+        observed=float(np.asarray(values).real.mean());expected=result[prefix]
+        if not np.isclose(observed,expected,rtol=1.e-8,atol=1.e-10):
+            # Never label a different estimator as this measured mode.
+            result[prefix+'_mixing_mean_mismatch']=float(abs(observed-expected))
+            return
+        result.update({prefix+k:v for k,v in diagnostics(values).items()})
     if mc:
         # Diagonal density observables are exact on each configuration.
         n = np.zeros((len(ev.occ),g.Ns))
@@ -41,6 +56,8 @@ def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
         else:
             cjj = cjj[:,order][:,:,order]/jscale**2
             cjm = accumulator.chain_jm[:,order]/jscale
+        second_frames=getattr(accumulator,'jsecondsamples',None)
+        if second_frames is not None:second_frames=np.asarray(second_frames)/jscale**2
 
     def block(mat,mean,phase,dim,sign,channel):
         v = np.zeros((nt*dim,dim if sign else 2*dim),complex)
@@ -84,6 +101,24 @@ def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
                 sem=lambda a:block_error(a,chains)
             result.update(_error=sem(raw),_intertriangle_error=sem(interraw),
                           _connected_error=sem(connected))
+            # Fixed-mode CO/CDW are exact diagonal estimators per frame.
+            # LC in the coherent kernel has exact per-frame Q=0 same/opposite
+            # operator products and the on-triangle contribution, not the
+            # square of a local hopping estimator. Arbitrary-q LC only has
+            # chain-resolved aggregates, and must not invent frame R-hat.
+            if channel in ('CO','CDW'):
+                for prefix,a in (('',raw),('_intertriangle',interraw),('_connected',connected)):
+                    checked_diagnostics(result,prefix,a)
+            elif (cjj is not None and sign and np.allclose(phase,1.,rtol=0.,atol=1.e-12)
+                    and second_frames is not None and second_frames.shape==(len(ev.occ),3)
+                    and not getattr(accumulator,'correlation_image_probes',0)):
+                rawf=second_frames[:,0 if sign==1 else 1]
+                interf=rawf-second_frames[:,2]
+                jloc=np.concatenate(accumulator.jsamples)[:,order]/jscale
+                meanloc=jloc@z
+                connf=rawf-2*np.real(meanloc*np.conj(z@mean))+abs(z@mean)**2
+                for prefix,a in (('',rawf),('_intertriangle',interf),('_connected',connf)):
+                    checked_diagnostics(result,prefix,a)
         return result
 
     channels = ('LC_same','LC_opposite','LC_full','CO_even','CO_odd','CO_full',
@@ -102,12 +137,22 @@ def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
     write_csv(out/'competition_structure.csv',rows)
     summary = dict(competition_normalization='LC=J/(abs(t)/sqrt(3)), CO=density Pauli vertices, CDW=triangle number minus filling; Fourier amplitudes divided by Ntriangle, squared; full uses both sublattices with unit mode norm; intertriangle excludes same triangle',
                    competition_error_note='Fixed-mode chain errors, do not include q/mode selection uncertainty; intertriangle_opt reoptimizes after removing local terms. CDW unit is one electron, not a universal energy comparison.')
+    summary['competition_mixing_note']='Variance-ratio ESS and split R-hat of unweighted fixed-mode frame estimators. CO/CDW are exact diagonal products at the reported mode. LC same/opposite at Gamma uses exact coherent two-current products with/without same-triangle terms; no arbitrary-q LC frame diagnostic.'
+    gamma=next((r for r in rows if np.allclose([r['q1'],r['q2']],0.,rtol=0.,atol=1.e-12)),None)
+    if gamma is not None:
+        for key in ('LC_same','LC_opposite'):
+            for suffix in ('','_intertriangle','_connected'):
+                field=key+suffix
+                if field+'_ess' in gamma:
+                    for label in ('','_ess','_rhat'):
+                        summary['competition_'+field+'_gamma'+label]=gamma[field+label]
     for key in channels:
         for suffix in ('','_intertriangle','_intertriangle_opt','_connected'):
             field = key+suffix
             best = max(rows,key=lambda r:r[field])
             summary['competition_'+field+'_qmax'] = best[field]
             summary['competition_'+field+'_q'] = [best['q1'],best['q2']]
-            if field+'_error' in best:
-                summary['competition_'+field+'_qmax_error'] = best[field+'_error']
+            for label in ('error','ess','rhat'):
+                if field+'_'+label in best:
+                    summary['competition_'+field+'_qmax_'+label]=best[field+'_'+label]
     return summary

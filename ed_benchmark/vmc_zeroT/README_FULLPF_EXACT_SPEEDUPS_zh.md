@@ -144,3 +144,10 @@ raw 内层复用占据 mask 和候选 backflow 行缓冲，只更新源/目的
 因此只在 SR 成为明显瓶颈且有多余内存时建议尝试，不默认开启。
 `reference_results/sr_preconditioners_20261231/` 有固定设计/实际整步记录
 与失败重试、内存/溢出检查及原 SR 回归。
+
+独立 `remeasure_vmc_competitors.py orders`（Slater/PF 共用）
+保持原物理扇区，支持训练之外较长的 sweep、thin，且只测 LC/CO/CDW。
+新的 normalized summary 同时报告 Gamma LC 两电流直接算符乘积
+（含/去掉同三角形项）及 CO/CDW 固定模式的 frame ESS/Rhat；
+不要把能量 Rhat 当作所有序参量的混合保证。详见 Slater README
+及 `reference_results/slater_symmetry_speedups_20261231/` 回归。

@@ -254,3 +254,38 @@ PF 从971提高到2779。因此不建议为了省时间把所有投影阶段 swe
 时使用 early 单精度矩阵向量乘积，最终原始 FP64 方程严格验收。
 默认 0，旧计算不变；内存不足或数值不满足时自动退回全精度。
 需要新的 OUT_ROOT 来改变数值优化路径。
+
+### 冻结态的独立高精度 LC/CO/CDW 测量
+
+沿用前面创建的 frozen energy plan，不再训练或重新选扇区，另一次
+独立 MCMC 只测 LC、CO、CDW，不测超导。建议 final order 的 sweep
+可以大于训练，尤其 CO 慢模。默认 ORDER_SWEEP_SIZE=248、
+ORDER_THIN=2、ORDER_CORRECTION_SPAN=2、ORDER_SAMPLES=16384。
+例如（数组范围以 plan list 输出为准）：
+
+```bash
+PLAN_PATH=results/final_energy_plan.json OUT_ROOT=results/final_remeasure \
+MEASURE_ORDERS=1 ORDER_TAG=long_sweep ORDER_SAMPLES=16384 \
+ORDER_SWEEP_SIZE=248 ORDER_THIN=2 \
+sbatch --array=0-2 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_competitors_cpu.sh
+
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py collect-orders \
+  --output results/final_remeasure --tag long_sweep
+```
+
+输出每个 candidate 的独立 order 测量及
+`remeasured_orders_long_sweep.csv`，自动与同一冻结 candidate 的
+高精度 energy measurement 合并；没有独立 energy 时明确标示使用
+source energy 或（ORDER_ENERGY=1）同一次 order pool energy。
+真实 Q/irrep/TR、有效图像数、源参数 hash 保留。重复提交相同
+tag/设置自动复用，改变采样需新 tag。
+
+所有新的 exact coherent correlation 测量也报告 **真实的 Gamma
+LC opposite/same 总关联与去掉同三角形项的 ESS/split R-hat**，
+并报告 CO/CDW 各 q 固定模式的对角算符乘积 ESS/Rhat。
+LC 此处使用每帧的直接二电流算符，不是 local current 均值的平方；
+非 Gamma 的 LC 仍只有 chain-resolved 误差，不伪造帧 Rhat。
+Rhat/ESS 是对所测算符的经典混合诊断，不能保证整个波函数已遍历
+所有模式。24-site signed-Fock 与 native/direct/PF embedding
+交叉验证通过，72-site raw 及 K/A2 projected 的 Slater/PF
+冻结 order 测量和重复复用均实测通过。

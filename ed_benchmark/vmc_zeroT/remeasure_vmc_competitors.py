@@ -220,6 +220,106 @@ def _run_candidate(a,c,dest):
         variance_per_site=float(np.mean(abs(values-mean.real)**2)/t.g.Ns),elapsed_seconds=elapsed,**d)
     runner.write_json(dest/'summary.json',result)
 
+def orders(a):
+    """Independently remeasure LC/CO/CDW, never optimize or measure pairing."""
+    plan=read(a.plan)
+    if not 0<=a.index<len(plan['candidates']):raise ValueError('Candidate index outside frozen roster')
+    if not a.tag or not a.tag.replace('-','').replace('_','').isalnum():
+        raise ValueError('Order tag must contain only letters, numbers, hyphens, underscores')
+    if min(a.chains,a.threads,a.micro,a.thin,a.correction_span,a.batch)<1 or a.chains<4 or a.samples<4*a.chains or a.samples%a.chains or min(a.burn,a.raw_burn)<0:
+        raise ValueError('Order measurement needs complete chain frames, at least four chains and four frames')
+    if not 0<=a.global_probability<1:
+        raise ValueError('Invalid global probability')
+    c=plan['candidates'][a.index]
+    dest=Path(a.output).resolve()/f'candidate_{a.index:04d}'/f'orders_{a.tag}'
+    from vmc_run_lock import writer_lock
+    with writer_lock(dest,'orders'):
+        return _orders_candidate(a,c,dest)
+
+def _orders_candidate(a,c,dest):
+    t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
+    balance=a.balanced_probability if a.balanced_probability is not None else (.4 if c['ansatz']=='pfaffian' else 0.)
+    if not 0<=balance<1-a.global_probability:raise ValueError('Invalid proposal probabilities')
+    seed=int.from_bytes(hashlib.sha256(f'orders:{a.rng_seed}:{c["parameter_sha256"]}:{c["projection"]}:{a.index}'.encode()).digest()[:4],'little')
+    cfg=dict(candidate=c,samples=a.samples,chains=a.chains,threads=a.threads,micro=a.micro,thin=a.thin,
+        burn=a.burn,raw_burn=a.raw_burn,seed=seed,global_probability=a.global_probability,
+        balanced_probability=balance,correction_span=a.correction_span,correlation_engine=a.correlation_engine,
+        physical_projection=physical,computed_images=len(sec.coeff),measure_energy=a.energy,
+        method='independent_exact_LC_CO_CDW_only')
+    ident=hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()
+    conf=dest/'config.json';done=dest/'summary.json'
+    if conf.exists() and read(conf).get('identity')!=ident:
+        raise ValueError('Order settings/source changed; choose another --tag or --output')
+    if done.exists():
+        r=read(done)
+        if r.get('identity')!=ident or r.get('source_theta_sha256')!=c['parameter_sha256']:
+            raise ValueError('Stale completed order measurement')
+        print(f'Candidate {a.index} order measurement already complete',flush=True)
+        return r
+    runner.write_json(conf,dict(cfg,identity=ident))
+    if c['ansatz']=='pfaffian':
+        from fullpf_projected_sampler import ProjectedSampler
+        t.global_probability=a.global_probability;t.balanced_probability=balance
+        chain=ProjectedSampler(t,sec,seed,a.chains,a.micro,False,a.global_probability,balance,a.raw_burn,a.correction_span)
+    else:
+        from slater_projected import SlaterSampler
+        chain=SlaterSampler(t,sec,seed,a.chains,a.micro,a.global_probability,a.correction_span,a.raw_burn,balance)
+    start=perf_counter();x,logs,stats=chain.draw(theta,a.samples,a.burn,a.thin);sampled=perf_counter()
+    subgroup=None
+    if physical['q'] is None:
+        source_cfg=read(Path(c['run_dir'])/'config.json')
+        if c['restricted_periodic72']:
+            from fullpf_periodic_projection import periodic_trial,supercell_maps
+            subgroup=supercell_maps(periodic_trial(t,source_cfg))
+        if c['restricted_chart']:
+            from slater_periodic_chart import Chart
+            subgroup=Chart(t,source_cfg['L1'],source_cfg['L2'],source_cfg['bloch_counts']).maps
+    if c['ansatz']=='pfaffian':
+        from fullpf_projected_correlations import measure_correlations
+        obs=measure_correlations(t,theta,x,logs,sec,dest,a.chains,probes=0,seed=seed+1,subgroup=subgroup)
+    else:
+        from slater_correlations import measure
+        obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine,subgroup=subgroup)
+    extra={}
+    if a.energy:
+        if c['ansatz']=='pfaffian':
+            local,_=vap.validation_values(t,theta,sec,V,x,logs,a.batch,0,seed+2)
+        else:
+            from slater_projected import evaluate
+            pool=ProjectedPool(sec,x,logs);local=evaluate(t,theta,sec,pool.occ,pool.logs,V)[0][pool.index]
+        d=energy_diagnostics(local,a.chains)
+        extra=dict(E_per_site=float(local.mean().real/t.g.Ns),E_per_site_error=d['energy_chain_error']/t.g.Ns,
+                   E_per_site_imag=float(local.mean().imag/t.g.Ns),**d)
+    result=dict(cfg,**obs,**extra,identity=ident,source_theta_sha256=c['parameter_sha256'],
+        sampling_seconds=sampled-start,total_seconds=perf_counter()-start,sampler=stats)
+    runner.write_json(done,result)
+    print(f'Candidate {a.index} {c["seed"]} order measurement complete: {a.samples} samples',flush=True)
+    return result
+
+def collect_orders(a):
+    if not a.tag or not a.tag.replace('-','').replace('_','').isalnum():raise ValueError('Invalid order tag')
+    root=Path(a.output).resolve();rows=[]
+    for path in sorted(root.glob(f'candidate_*/orders_{a.tag}/summary.json')):
+        r=read(path);c=r['candidate'];conf=read(path.parent/'config.json')
+        if r.get('identity')!=conf.get('identity') or r.get('source_theta_sha256')!=c['parameter_sha256']:
+            raise ValueError(f'Stale order summary: {path}')
+        e=read(path.parent.parent/'summary.json') if (path.parent.parent/'summary.json').exists() else None
+        if e and e.get('candidate')==c:
+            energy,err,provenance=e['E_per_site'],e['E_per_site_error'],'independent_energy_remeasurement'
+        elif 'E_per_site' in r:
+            energy,err,provenance=r['E_per_site'],r['E_per_site_error'],'order_measurement_pool'
+        else:energy,err,provenance=c['prior_E_per_site'],c['prior_error_per_site'],'source_checkpoint'
+        row=dict(**c['model'],ansatz=c['ansatz'],seed=c['seed'],index=c['index'],source=c['run_dir'],
+            projection=str(c['projection']),level='raw' if c['projection'] is None else 'sector_vap',
+            run_dir=c['run_dir'],final_parameter_sha256=c['parameter_sha256'],
+            E_per_site=energy,E_per_site_error=err,chain_error_per_site=err,energy_provenance=provenance,
+            order_samples=r['samples'],order_micro=r['micro'],order_thin=r['thin'],order_correction_span=r['correction_span'])
+        row.update({k:v for k,v in r.items() if k.startswith('competition_')})
+        rows.append(row)
+    if rows:runner.write_csv(root/f'remeasured_orders_{a.tag}.csv',rows)
+    print(f'{len(rows)} measured order candidates',flush=True)
+    return rows
+
 def collect(a):
     root=Path(a.output).resolve();rows=[]
     for f in sorted(root.glob('candidate_*/summary.json')):
@@ -255,9 +355,21 @@ def main(argv=None):
     q.add_argument('--correction-span',type=int,default=1);q.add_argument('--rng-seed',type=int,default=921033)
     q.add_argument('--batch',type=int,default=64);q.add_argument('--max-chunks',type=int,default=0,help='Pause after this many chunks; 0 runs all remaining')
     q=sub.add_parser('collect');q.add_argument('--output',type=Path,required=True)
+    q=sub.add_parser('orders');q.add_argument('--plan',type=Path,required=True);q.add_argument('--index',type=int,required=True)
+    q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')
+    q.add_argument('--samples',type=int,default=16384);q.add_argument('--chains',type=int,default=32)
+    q.add_argument('--threads',type=int,default=3);q.add_argument('--micro',type=int,default=248)
+    q.add_argument('--thin',type=int,default=2);q.add_argument('--burn',type=int,default=96);q.add_argument('--raw-burn',type=int,default=64)
+    q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float)
+    q.add_argument('--correction-span',type=int,default=2);q.add_argument('--rng-seed',type=int,default=813029)
+    q.add_argument('--correlation-engine',choices=('auto','native','direct','embedding'),default='auto')
+    q.add_argument('--energy',action='store_true');q.add_argument('--batch',type=int,default=64)
+    q=sub.add_parser('collect-orders');q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')
     a=p.parse_args(argv)
     if a.command=='plan':make_plan(a)
     elif a.command=='list':list_plan(a.plan)
     elif a.command=='run':run(a)
+    elif a.command=='orders':orders(a)
+    elif a.command=='collect-orders':collect_orders(a)
     else:collect(a)
 if __name__=='__main__':main()

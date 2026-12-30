@@ -1,0 +1,109 @@
+[
+  {
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "Ns": 72,
+    "Nf": 22,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "computed_images": 72,
+    "screen_weight": 1.0005243853945023,
+    "micro": 7,
+    "thin": 1,
+    "span": 1,
+    "samples": 16,
+    "chains": 4,
+    "threads": 1,
+    "sampling_seconds": 0.04527130299993587,
+    "total_seconds": 2.255298725999978,
+    "acceptance": 1.0,
+    "moved": 1.0,
+    "inner_acceptance": 0.4166666666666667,
+    "proposed_nodes": 0,
+    "balanced_proposals": 0,
+    "balanced_acceptance": null,
+    "filter_rejections": 0,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.06828630196943668,
+      "ess": 10.119430609779194,
+      "rhat": 1.51497052533987,
+      "ess_per_second": 4.4869579772818495
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.1730798588246726,
+      "ess": 11.567785599444445,
+      "rhat": 0.9537712290578882,
+      "ess_per_second": 5.129158929629332
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.020260409197166145,
+      "ess": 6.341494633084943,
+      "rhat": 1.5202261351908366,
+      "ess_per_second": 2.811820252447127
+    }
+  },
+  {
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "Ns": 72,
+    "Nf": 22,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "computed_images": 72,
+    "screen_weight": 1.0005243853945023,
+    "micro": 7,
+    "thin": 1,
+    "span": 1,
+    "samples": 16,
+    "chains": 4,
+    "threads": 1,
+    "sampling_seconds": 0.1384083659999078,
+    "total_seconds": 1.9690998259999333,
+    "raw_hops": 168,
+    "correction_span": 1,
+    "outer_steps": 24,
+    "local_screened": 0,
+    "acceptance": 1.0,
+    "moved": 0.9583333333333334,
+    "raw_identity_fast": false,
+    "proposed_nodes": 0,
+    "projected_endpoints": 23,
+    "inner_acceptance": 0.4642857142857143,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.19715687634157653,
+      "ess": 5.165205969419243,
+      "rhat": 1.769056772693149,
+      "ess_per_second": 2.623130580389081
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.14485685560818065,
+      "ess": 3.6405013610060615,
+      "rhat": 6.296895943449386,
+      "ess_per_second": 1.8488150336194205
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.04094290219635818,
+      "ess": 4.154016973672682,
+      "rhat": 2.1052394366486946,
+      "ess_per_second": 2.109602021605594
+    }
+  }
+]

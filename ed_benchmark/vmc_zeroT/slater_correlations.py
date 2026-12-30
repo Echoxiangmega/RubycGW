@@ -51,7 +51,7 @@ def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
         gram=np.zeros((len(anchors),4,nt,4),complex)
         means=np.zeros((len(ids),nt,4),complex)
         hops=np.zeros((len(t.g.edges),2),complex)
-        js=np.zeros((len(ids),2),complex)
+        js=np.zeros((len(ids),3),complex)
         for b,r in enumerate(ids):
             state=x[r];unique={};single_rows=[];product_rows=[]
             def add(y):
@@ -90,11 +90,11 @@ def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
             gram_b=np.zeros_like(gram)
             for ai,h,k,c in product_rows:gram_b[ai,:,h,:]+=c*ratios[k]
             gram+=gram_b
-            # Two chain-resolved gamma second moments, reconstructed with
+            # Two gamma second moments and the on-triangle term per frame, reconstructed with
             # the same translation anchor average as the full Gram.
             gb=expand_gram(gram_b,anchors,perms,nt)[:,0,:,0]
             ab=np.array([1 if lp[0]%6<3 else -1 for lp in sites])
-            js[b]=gb.sum()/nt**2,ab@gb@ab/nt**2
+            js[b]=gb.sum()/nt**2,ab@gb@ab/nt**2,np.trace(gb)/nt**2
         return means,hops/len(ids),gram/len(ids),js
     # The reference path does not launch inner threads concurrently.
     old=t.pf_threads;t.pf_threads=1
@@ -103,7 +103,7 @@ def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
     n=np.zeros((len(x),ns));np.put_along_axis(n,x,1.,axis=1)
     acc.density=w@n;acc.nn=n.T@(w[:,None]*n)
     acc.rho=np.mean([r[1] for r in result],axis=0)
-    local=np.empty((len(x),nt,4),complex);second=np.empty((len(x),2))
+    local=np.empty((len(x),nt,4),complex);second=np.empty((len(x),3))
     for i,(means,_,_,js) in enumerate(result):local[i::chains]=means;second[i::chains]=js.real
     gram=expand_gram(np.mean([r[2] for r in result],axis=0),anchors,perms,nt)
     gram=.5*(gram+gram.transpose(2,3,0,1).conj())

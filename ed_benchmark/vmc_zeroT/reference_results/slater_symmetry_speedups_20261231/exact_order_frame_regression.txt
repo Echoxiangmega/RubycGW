@@ -1,0 +1,9 @@
+off TR False LC opposite intertriangle exact frame ESS 28.259474282491983 Rhat 1.0215813213833487
+gamma TR True LC opposite intertriangle exact frame ESS 5.5532393781752445 Rhat 1.9837689096941191
+1/2,0 TR False LC opposite intertriangle exact frame ESS 32 Rhat 1.1224238996873643
+gamma c3 True True nodes 0 image nodes 0 max error 1.1102270375142258e-15
+K c3+ False True nodes 0 image nodes 0 max error 5.859634131693195e-16
+off none False False nodes 0 image nodes 0 max error 3.8859207900619657e-16
+gamma A2 False False nodes 0 image nodes 0 max error 1.8873808718876887e-15
+gamma A1 True True nodes 27 image nodes 0 max error 7.771568727568498e-16
+gamma none False False nodes 141 image nodes 24 max error 2.7879758679332684e-17

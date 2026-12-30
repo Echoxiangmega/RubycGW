@@ -158,7 +158,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
     jm = np.zeros((m,nt,4), np.complex128)
     hops = np.zeros((ne,2), np.complex128)
     gram = np.zeros((len(anchors),4,nt,4), np.complex128)
-    jseconds = np.zeros((m,2),np.complex128)
+    jseconds = np.zeros((m,3),np.complex128)
     index = np.empty(len(s[0]),np.int64)
     reverse = incoming(s)
     work = workspace(s,reverse)
@@ -271,6 +271,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                                     jseconds[b,0] += v
                                     sign = 1 if sites[ti,0]%6//3 == sites[tj,0]%6//3 else -1
                                     jseconds[b,1] += sign*v
+                                    if ti==tj:jseconds[b,2] += v
     jseconds /= len(anchors)*nt
     return jm,hops,gram,jseconds
 
@@ -340,7 +341,7 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
         joint.finish()
     nt = len(sites)
     local = np.empty((len(x),nt,4),complex)
-    rawsecond = np.empty((len(x),2),complex)
+    rawsecond = np.empty((len(x),3),complex)
     for i,(means,hop,gram,js) in enumerate(results):
         local[i::chains] = means
         rawsecond[i::chains] = js
@@ -358,6 +359,7 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
     acc.pp = gram[order][:,1:,order,1:].reshape(trial.g.Ns,trial.g.Ns)
     acc.jsamples = [local[:,:,0]]
     acc.jsecondsamples = rawsecond.real
+    acc.correlation_image_probes=probes
     acc.chain_jj = np.array([expand_gram(r[2],anchors,perms,nt)[:,0,:,0] for r in results])
     acc.chain_jm = np.array([means[:,:,0].mean(axis=0) for means,_,_,_ in results])
     acc.consumed = len(x)

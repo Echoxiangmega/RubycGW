@@ -68,7 +68,7 @@ def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,wo
 def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights):
     m,nt,ne=len(roots),len(sites),len(edges)
     means=np.zeros((m,nt,4),np.complex128);hops=np.zeros((ne,2),np.complex128)
-    gram=np.zeros((len(anchors),4,nt,4),np.complex128);js=np.zeros((m,2),np.complex128)
+    gram=np.zeros((len(anchors),4,nt,4),np.complex128);js=np.zeros((m,3),np.complex128)
     reverse=incoming(s);work=work_arrays(reverse)
     for b,physical in enumerate(roots):
         amp,den,scale,_=_parts(logs[b],coeff,real)
@@ -130,6 +130,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                     js[b,0]+=v
                                     sign=1 if sites[ti,0]%6//3==sites[tj,0]%6//3 else -1
                                     js[b,1]+=sign*v
+                                    if ti==tj:js[b,2]+=v
     js/=len(anchors)*nt
     return means,hops,gram,js
 
@@ -147,7 +148,7 @@ def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None):
             return a[idx],b,c,d[idx]
         return _corr(s,occ,ll,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,np.ones(len(occ))/len(occ))
     r=_map(run,list(range(chains)),t.pf_threads);nt=len(sites);ns=t.g.Ns
-    local=np.empty((len(x),nt,4),complex);seconds=np.empty((len(x),2),complex)
+    local=np.empty((len(x),nt,4),complex);seconds=np.empty((len(x),3),complex)
     for i,(a,_,_,d) in enumerate(r):local[i::chains]=a;seconds[i::chains]=d
     gram=expand_gram(np.mean([a[2] for a in r],axis=0),anchors,perms,nt)
     gram=.5*(gram+gram.transpose(2,3,0,1).conj())
