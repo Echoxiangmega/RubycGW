@@ -122,3 +122,20 @@ python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py collect --output resu
 续算无需重复热化（除第一次），可调 CHUNK_SAMPLES。最终 CSV 含 chain SE、
 ESS、split R-hat、同物理模型的 ΔE 和 combined SE。不是重新选择扇区或
 将所有结果强制进 Γ。若实际测得的误差仍覆盖能量差，则不能宣布唯一最低态。
+
+## 稀疏反向邻接与同像缓存
+
+只收集被改变密度列影响的已占据 backflow 轨道行，精确小行列式与
+Jastrow 局域场；两体 LC/CO 关联也使用原生双替换。原始链接受同一
+symmetry image 连续段时保留行列式矩阵、逆矩阵及 8/32 次重建检查，
+外层投影拒绝或切换 image 则清空缓存。逆矩阵只按占据行重排对应列。
+均为精确比值；不删减任何投影 image、采样数或关联算符。
+
+72/144/288-site 独立完整行列式单/双替换测试最大相对标度误差
+1.18e-13。相同 RNG、64 samples、8 chains、sweep55、3 CPU 的
+原始/12-image quotient 重放（普通、balanced+filter 两种）链末态、
+测量配置与计数完全一致，能量/导数最大绝对差4.3e-14。测试入口：
+test_slater_sparse_ratios.py、test_slater_symmetry.py。
+比较上一个版本的可复算入口 benchmark_slater_sparse_replay.py 和
+benchmark_slater_matched_steps.py。基准脚本中明确区分 raw、restricted
+quotient、full release，不把约束空间的速度冒充完整任务速度。

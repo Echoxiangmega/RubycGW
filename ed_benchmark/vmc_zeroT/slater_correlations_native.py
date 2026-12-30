@@ -5,7 +5,8 @@ import numpy as np
 from fullpf_kernels import jit,parameters,_map
 from fullpf_projected_sampler import _parts
 from fullpf_projected_correlations import plans,expand_gram,_sequential
-from slater_projected import _root,_matrix,_checked,_filled,_green_ratio
+from slater_projected import _root,_matrix,_checked,_filled
+from slater_sparse_ratios import incoming,jastrow_field,work_arrays,green_ratio
 from unrestricted_observables import OrderAccumulator,measure_orders
 from unrestricted_ansatz import Evaluation
 
@@ -52,12 +53,12 @@ def _two(s,x,n,green,index,i,k,j,l):
     return np.linalg.det(small)*np.exp(dj)
 
 @jit
-def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,i,k,j,l):
+def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,work,i,k,j,l):
     # For a healthy root use the exterior-product ratio. At exact/near
     # image nodes evaluate the signed target amplitude itself.
     valid_two=j<0 or (not n[k] and not n[l] and k!=l and i!=j)
     if safe and valid_two:
-        r=_green_ratio(s,x,n,green,index[i],k) if j<0 else _two(s,x,n,green,index,i,k,j,l)
+        r=green_ratio(s,x,n,green,index,reverse,field,work,i,k,j,l)
         if np.isfinite(r):return np.conj(a*r/den)
     y=x.copy();y[index[i]]=k
     if j>=0:y[index[j]]=l
@@ -68,6 +69,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     m,nt,ne=len(roots),len(sites),len(edges)
     means=np.zeros((m,nt,4),np.complex128);hops=np.zeros((ne,2),np.complex128)
     gram=np.zeros((len(anchors),4,nt,4),np.complex128);js=np.zeros((m,2),np.complex128)
+    reverse=incoming(s);work=work_arrays(reverse)
     for b,physical in enumerate(roots):
         amp,den,scale,_=_parts(logs[b],coeff,real)
         if den==0:raise ValueError('Projected node in Slater correlations')
@@ -78,6 +80,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
             a=_matrix(s,x,n);inv,safe=_checked(a)
             green=s[0]@inv if safe else np.empty((0,0),np.complex128)
             if not np.isfinite(logs[b,im].real):safe=False
+            field=jastrow_field(s,x)
             contact=np.conj(amp[im]/den)
             single=np.zeros((nt,3,3),np.complex128);active=np.zeros((nt,3,3),np.bool_)
             for ti in range(nt):
@@ -87,7 +90,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                     for aa in range(3):
                         k=p[sites[ti,aa]]
                         if i==k:value=contact
-                        elif index[k]<0:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,i,k,-1,-1)
+                        elif index[k]<0:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
                         else:continue
                         active[ti,aa,bb]=True;single[ti,aa,bb]=value
                         if real:value=complex(value.real,0.)
@@ -96,7 +99,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                 for d in range(2):
                     k,i=p[edges[ee,d]],p[edges[ee,1-d]]
                     if index[i]>=0 and index[k]<0:
-                        value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,i,k,-1,-1)
+                        value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
                         hops[ee,d]+=weights[b]*(complex(value.real,0.) if real else value)
             for ar,ti in enumerate(anchors):
                 for tj in range(nt):
@@ -113,12 +116,12 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                     if ti!=tj:
                                         if i==k:value=single[tj,cc,dd]
                                         elif j==l:value=single[ti,aa,bb]
-                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,i,k,j,l)
+                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,j,l)
                                     else:
                                         ii,kk,jj,ll=_sequential(index,i,k,j,l)
                                         if ii==-2:continue
                                         if ii==-1:value=contact
-                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,ii,kk,jj,ll)
+                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,ii,kk,jj,ll)
                                     if real:value=complex(value.real,0.)
                                     for c in range(4):
                                         v=op[ti,aa,bb,c]*value

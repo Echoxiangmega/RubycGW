@@ -8,6 +8,7 @@ import numpy as np
 from fullpf_kernels import jit, _map, proposals, _empty_site, _balanced_site, balance_choices, parameters
 from fullpf_projected_sampler import _parts, _pick, _pull, coherent_logs, correction_schedule
 from fullpf_projected import ProjectedPool, sr_system
+from slater_sparse_ratios import incoming,jastrow_field,jastrow_change,work_arrays,changed_rows,small_det,green_ratio as sparse_ratio
 
 @jit
 def _filled(ns,x):
@@ -106,6 +107,31 @@ def _hop(s,x,n,a,inv,slot,dst):
     return ratio*np.exp(dj),ids,d,col,small,dj
 
 @jit
+def _hop_sparse(s,x,n,index,reverse,field,work,a,inv,slot,dst):
+    src=x[slot];q=s[0];nf=len(x);ids,coef,_=work
+    rank=changed_rows(reverse,index,src,dst,-1,-1,ids,coef)
+    d=np.empty((rank,nf),np.complex128)
+    n[src]=False;n[dst]=True
+    d[0]=_slater_row(s,dst,n)-a[slot]
+    for k in range(1,rank):
+        for j in range(nf):d[k,j]=coef[k,0]*q[src,j]+coef[k,1]*q[dst,j]
+    n[src]=True;n[dst]=False
+    col=np.ascontiguousarray(inv[:,ids[:rank]])
+    if rank==1:
+        small=np.empty((1,1),np.complex128);z=1.+0j
+        for j in range(nf):z+=d[0,j]*col[j,0]
+        small[0,0]=z
+    else:small=d@col+np.eye(rank,dtype=np.complex128)
+    dj=jastrow_change(s[4],field,src,dst,-1,-1)
+    return small_det(small,rank)*np.exp(dj),ids[:rank],d,col,small,dj
+
+@jit
+def _index(ns,x):
+    index=np.full(ns,-1,np.int64)
+    for i,u in enumerate(x):index[u]=i
+    return index
+
+@jit
 def _green_ratio(s,x,n,green,slot,dst):
     """Ratio-only Woodbury using Q A^{-1}, without any Nf-length products
     per hopping edge. Moved row is the complete new backflow row; other
@@ -161,7 +187,7 @@ def _jhop(s,x,src,dst):
     return dj
 
 @jit
-def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,global_filter):
+def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,global_filter,reverse,resume=None):
     """Exact raw kernel with determinant Woodbury updates and rebuild guard.
 
     Balanced proposals preserve the intra-triangle interaction, and the
@@ -169,10 +195,20 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
     (each factor satisfies detailed balance, and the product does too).
     """
     x=x.copy()
-    n=_filled(len(s[0]),x);a=_matrix(s,x,n)
-    lp=_logdet(a)+_jastrow(s,x,constant)
-    inv,safe=_checked(a)
-    accepted=0;since=0;nbal=abal=filtered=0;scratch=np.empty(len(n),np.bool_)
+    n=_filled(len(s[0]),x);index=_index(len(n),x)
+    since=0;reuse=False
+    if resume is not None:
+        last,mat,old,steps,valid,lp0,field0=resume
+        if valid:
+            lookup=_index(len(n),last);order=lookup[x]
+            if np.min(order)<0:raise ValueError('Inconsistent Slater cached endpoint')
+            a=np.ascontiguousarray(mat[order]);inv=np.ascontiguousarray(old[:,order])
+            lp=complex(lp0.real,0.);safe=True;since=steps;field=field0.copy();reuse=True
+    if not reuse:
+        a=_matrix(s,x,n);lp=_logdet(a)+_jastrow(s,x,constant)
+        inv,safe=_checked(a);field=jastrow_field(s,x)
+    accepted=0;nbal=abal=filtered=0;scratch=np.empty(len(n),np.bool_)
+    work=work_arrays(reverse)
     for k in range(len(slots)):
         slot=slots[k];balanced=False;threshold=logu[k]
         if glob[k]>=0:
@@ -189,26 +225,31 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
                 if y[slot]==x[slot]:continue
             else:y[slot]=_empty_site(x,scratch,empties[k])
             if local_filter:
-                dj=_jhop(s,x,x[slot],y[slot])
+                dj=jastrow_change(s[4],field,x[slot],y[slot],-1,-1)
                 if threshold>=2*dj:filtered+=1;continue
                 threshold+=max(0.,2*dj)
         use=glob[k]<0 and safe
         if use:
-            ratio,ids,d,col,small,dj=_hop(s,x,n,a,inv,slot,y[slot])
+            ratio,ids,d,col,small,dj=_hop_sparse(s,x,n,index,reverse,field,work,a,inv,slot,y[slot])
             if not np.isfinite(ratio) or abs(ratio)<1.e-10:
                 ln=_root(s,y,constant)
                 if threshold<2*(ln.real-lp.real):
                     x=y;n=_filled(len(n),x);a=_matrix(s,x,n);lp=ln
+                    index=_index(len(n),x);field=jastrow_field(s,x)
                     inv,safe=_checked(a);since=0;accepted+=1;abal+=int(balanced)
                 continue
             take=threshold<2*np.log(abs(ratio))
             if not take:continue
-            x=y;n=_filled(len(n),x);accepted+=1;abal+=int(balanced);since+=1
+            src=x[slot];dst=y[slot]
+            index[src]=-1;index[dst]=slot;n[src]=False;n[dst]=True
+            for i in range(len(field)):field[i]+=s[4][dst,i]-s[4][src,i]
+            x=y;accepted+=1;abal+=int(balanced);since+=1
             lp+=np.log(ratio)
             for ii,i in enumerate(ids):a[i]+=d[ii]
             if since<32:
                 try:
-                    inv-=col@np.linalg.solve(small,d@inv)
+                    right=d@inv
+                    inv-=col@(right/small[0,0] if len(ids)==1 else np.linalg.solve(small,right))
                     safe=np.isfinite(inv).all()
                 except Exception:safe=False
                 if safe and since%8==0:
@@ -216,13 +257,15 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
                     safe=norm<1.e10 and np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
                 if safe:continue
             a=_matrix(s,x,n);lp=_logdet(a)+_jastrow(s,x,constant)
+            field=jastrow_field(s,x)
             inv,safe=_checked(a);since=0
         else:
             ln=_root(s,y,constant)
             if threshold<2*(ln.real-lp.real):
                 x=y;n=_filled(len(n),x);a=_matrix(s,x,n);lp=ln
+                index=_index(len(n),x);field=jastrow_field(s,x)
                 inv,safe=_checked(a);since=0;accepted+=1;abal+=int(balanced)
-    return x,accepted,nbal,abal,filtered
+    return x,accepted,nbal,abal,filtered,(x,a,inv,since,safe,lp,field)
 
 @jit
 def _walk(s,constant,inverse,forward,coeff,real,start,logs,
@@ -231,10 +274,13 @@ def _walk(s,constant,inverse,forward,coeff,real,start,logs,
     saved=np.empty((frames,len(x)),np.int64)
     amplitudes=np.empty((frames,len(coeff)),np.complex128)
     accepted=moved=inner=nodes=nbal=abal=filtered=0
+    reverse=incoming(s);last=None;previous_image=-1
     for step in range(len(outer)):
         idx=_pick(a,pick[step]);lo,hi=bounds[step],bounds[step+1]
-        z,acc,nb,ab,ff=_raw_walk(s,constant,inverse[idx,x],slots[lo:hi],empties[lo:hi],
-                        glob[lo:hi],repl,logu[lo:hi],balance[lo:hi],local_filter,global_filter)
+        cache=last if idx==previous_image else None
+        z,acc,nb,ab,ff,last=_raw_walk(s,constant,inverse[idx,x],slots[lo:hi],empties[lo:hi],
+                        glob[lo:hi],repl,logu[lo:hi],balance[lo:hi],local_filter,global_filter,reverse,cache)
+        previous_image=idx
         inner+=acc;nbal+=nb;abal+=ab;filtered+=ff
         y=np.sort(forward[idx,z])
         if np.array_equal(x,y):accepted+=1
@@ -245,6 +291,7 @@ def _walk(s,constant,inverse,forward,coeff,real,start,logs,
             if outer[step]<cy-corr:
                 x,logs,a,den,scale,corr=y,ly,b,dy,sy,cy
                 accepted+=1;moved+=1
+            else:last=None;previous_image=-1
         if step>=warm and (step+1-warm)%stride==0:
             k=(step+1-warm)//stride-1
             saved[k]=x;amplitudes[k]=logs
@@ -305,13 +352,14 @@ class SlaterSampler:
             balanced_proposals=int(nbal),balanced_acceptance=float(abal/nbal) if nbal else None,filter_rejections=int(filtered))
 
 @jit
-def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V):
+def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work):
     n=_filled(len(s[0]),x);a=_matrix(s,x,n)
     log=_logdet(a)+_jastrow(s,x,constant);inv,safe=_checked(a)
     green=s[0]@inv if safe else np.empty((0,0),np.complex128)
     if not np.isfinite(log.real):return log,complex(np.nan,0),a,inv,False
     idx=np.full(len(n),-1,np.int64)
     for i,u in enumerate(x):idx[u]=i
+    field=jastrow_field(s,x)
     e=0j
     for i in range(0,len(n),3):
         k=(1 if n[i] else 0)+(1 if n[i+1] else 0)+(1 if n[i+2] else 0);e+=V*k*(k-1)/2
@@ -320,7 +368,7 @@ def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V):
         if n[i]==n[j]:continue
         slot,dst=(idx[i],j) if n[i] else (idx[j],i)
         if safe:
-            ratio=_green_ratio(s,x,n,green,slot,dst)
+            ratio=sparse_ratio(s,x,n,green,idx,reverse,field,work,x[slot],dst)
         if not safe or not np.isfinite(ratio):
             y=x.copy();y[slot]=dst;ratio=np.exp(_root(s,y,constant)-log)
         e+=edge_t[k]*ratio
@@ -376,13 +424,14 @@ def _add_derivative(s,x,inv,bm,targets,nb,weight,z,index,factor,norb):
 def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,grad,
                 bm,targets,jm,jr,jc,nb,shared_j,index,factor,norb,out,z,j):
     bad=np.zeros((len(occ),len(coeff)),np.bool_)
+    reverse=incoming(s);work=work_arrays(reverse)
     for i in range(len(occ)):
         aa,den,scale,_=_parts(logs[i],coeff,real)
         if den==0:raise ValueError('Projected root is a node')
         for h in range(len(coeff)):
             if coeff[h]==0:continue
             x=inverse[h,occ[i]]
-            log,el,mat,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V)
+            log,el,mat,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work)
             if not np.isfinite(el) or (grad and not safe):
                 bad[i,h]=True;continue
             out[i]+=aa[h]*el
@@ -449,11 +498,11 @@ def _cached_energy(coeff,real,logs,energy,out):
 @jit
 def _screen_chunk(s,constant,inverse,occ,edges_i,edges_j,edge_t,V):
     logs=np.empty((len(occ),len(inverse)),np.complex128)
-    el=np.empty_like(logs)
+    el=np.empty_like(logs);reverse=incoming(s);work=work_arrays(reverse)
     for i in range(len(occ)):
         for h in range(len(inverse)):
             x=inverse[h,occ[i]]
-            logs[i,h],el[i,h],_,_,_=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V)
+            logs[i,h],el[i,h],_,_,_=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work)
     return logs,el
 
 
