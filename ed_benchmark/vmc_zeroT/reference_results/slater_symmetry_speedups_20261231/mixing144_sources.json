@@ -1,0 +1,32 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5,
+    "E_per_site": -0.35033934641989944,
+    "chain_error_per_site": 0.000376157765735287,
+    "competition_LC_opposite_intertriangle_qmax": 0.383824718145685,
+    "competition_CO_full_intertriangle_qmax": 0.03672273470716282,
+    "steps_completed": 40,
+    "final_parameter_sha256": "82da162ab9610538f4b3d04620fb893a00c7c4626c36f60fbf0b8d7bd3516e0f"
+  },
+  {
+    "seed": "ps_co_even",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5,
+    "E_per_site": -0.34685440209676366,
+    "chain_error_per_site": 0.0005538810928481687,
+    "competition_LC_opposite_intertriangle_qmax": 0.036845545475289704,
+    "competition_CO_full_intertriangle_qmax": 0.07859568114159263,
+    "steps_completed": 40,
+    "final_parameter_sha256": "fa67bca9498c5bfdd4264a9ad5833aa962038ae99d11abfef62b9d095d5936cf"
+  }
+]

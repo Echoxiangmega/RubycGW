@@ -52,6 +52,9 @@ def namespace(a,level,steps,seed):
                  shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
                  probes=0,full_from=0,burn=a.raw_burn_steps)
+        for k in ('micro','thin'):
+            value=getattr(a,'raw_'+k,None)
+            if value is not None:d[k]=value
     return SimpleNamespace(**d)
 
 
@@ -421,6 +424,8 @@ def main(argv=None):
     parser.add_argument('--raw-steps',type=int,default=120);parser.add_argument('--continuation-steps',type=int,default=80)
     parser.add_argument('--raw-samples',type=int,default=2048);parser.add_argument('--raw-lr',type=float)
     parser.add_argument('--raw-shift',type=float);parser.add_argument('--raw-burn-steps',type=int,default=16)
+    parser.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
+    parser.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
     raw_schedule.add_arguments(parser)
     parser.add_argument('--sector-mode',choices=['all','raw-only','fixed'],default='all',
         help='Default: all physical momenta and little-group irreps; fixed is explicit legacy sector only')
@@ -468,6 +473,7 @@ def main(argv=None):
         seeds=[seeds[a.seed_index]]
     if a.start_periodic_run and len(seeds)!=1:parser.error('Existing periodic state requires a single seed')
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
+    if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):parser.error('Invalid raw sampling override')
     if a.raw_samples%a.opts['chains'] or a.raw_samples<a.opts['chains'] or min(a.raw_steps,a.continuation_steps,a.release_steps)<0:
         parser.error('Invalid raw/release iteration or sample counts')
     if a.sector_mode!='fixed' and a.final_continuation:

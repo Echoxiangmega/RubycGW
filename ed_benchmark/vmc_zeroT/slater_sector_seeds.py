@@ -1,10 +1,13 @@
 """Stratify determinant starts over ordinary TR-distinct (q, irrep) pairs."""
+import copy
 import numpy as np
 from fullpf_sector_search import enumerate_sectors,conjugate_sector_pairs
 from momentum_stratified_seeds import target_plan,BACKGROUNDS
 from periodic72_ansatz import RANDOM_PATTERN
 
-def roster(g):
+def _roster(g):
+    cached=getattr(g,'_vmc_tr_sector_roster',None)
+    if cached is not None:return cached
     rows=enumerate_sectors(g);partners=conjugate_sector_pairs(rows)
     groups={}
     for r in rows:
@@ -16,14 +19,20 @@ def roster(g):
     # little-group irreps. Within each momentum, rotate backgrounds on repeats.
     priorities=[(0.,0.),(0.,.5),(.5,0.),(.5,.5),(round(1/3,10),)*2]
     keys=list(dict.fromkeys([k for k in priorities if k in groups]+sorted(groups)))
-    return [groups[k][i] for i in range(max(map(len,groups.values()))) for k in keys if i<len(groups[k])]
+    value=tuple(groups[k][i] for i in range(max(map(len,groups.values()))) for k in keys if i<len(groups[k]))
+    g._vmc_tr_sector_roster=value
+    return value
+
+def roster(g):
+    # Callers are free to decorate rows; never expose the cached dictionaries.
+    return copy.deepcopy(list(_roster(g)))
 
 def plan(g,seed):
     m=RANDOM_PATTERN.fullmatch(seed)
     if not m:return None
-    i=int(m[1]);rows=roster(g);r=rows[i%len(rows)]
+    i=int(m[1]);rows=_roster(g);r=rows[i%len(rows)]
     original=target_plan(g,seed)
-    return dict(original,target_momentum=r['momentum'],target_q=r['q'],
+    return dict(original,target_momentum=r['momentum'],target_q=r['q'].copy(),
                 target_point=r['point'],target_sector_id=r['id'],
                 tr_distinct_sectors=len(rows),background=BACKGROUNDS[(i+i//len(rows))%len(BACKGROUNDS)])
 

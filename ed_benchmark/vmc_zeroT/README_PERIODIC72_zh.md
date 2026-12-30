@@ -343,3 +343,12 @@ bash ed_benchmark/vmc_zeroT/slurm_periodic72_hybrid_cpu.sh
 2 个独立 TR 类 VAP，强制保留目标小群表示及 dominant/competitive
 候选；不代表穷举变分基态。test_pf_irrep_seeds.py 检查三个生产几何的
 全目标覆盖、TR 配对、真实 Fock 动量及零超胞字符条件。
+
+新计算也可直接用 `slurm_periodic72_sector_aware_cpu.sh`：默认
+144-site（L1=2,L2=1）8个物理非配对 seed 加21个 TR 不等价
+Q/irrep 随机起点，共29个，array 0–28。288-site L1=L2=2
+默认共53个，需显式 `sbatch --array=0-52`；PLAN_ONLY=1
+检查实际 roster。随机种子不加配对源，但 PF 变分空间保持完整。
+旧 hybrid 脚本及旧 seed mapping 不改，已有任务可按原命令续算。
+本脚本和 Slater 一样可用 RAW_SWEEP_SIZE/RAW_THIN 与
+VAP_SWEEP_SIZE/VAP_THIN 分开设置，未设置兼容旧 SWEEP_SIZE/THIN。

@@ -236,3 +236,15 @@ CO even -0.346308(776) vs -0.330635(1056)。
 
 重复提交相同输出/seed 现在会阻止第二个写入者（POSIX 文件锁），
 避免同时覆盖 checkpoint；不同 seed/候选可照常并行。
+
+### Raw 与 VAP 分别调采样（不改变旧默认）
+
+`RAW_SWEEP_SIZE` / `RAW_THIN` 只作用 raw；`VAP_SWEEP_SIZE` /
+`VAP_THIN` 只作用投影/筛选。未设置继续继承旧 `SWEEP_SIZE` /
+`THIN`。有效 raw 参数不变时，可以调整 VAP 的采样参数而复用
+原来的 raw checkpoint，72 PF / 144 Slater 的实际复用均通过。
+VAP 不是只看能量 ESS：144 CO 分支 8192 样本下，Slater 的
+CO-even 密度 proxy ESS 从 sweep124 的371提高到 sweep248 的915，
+PF 从971提高到2779。因此不建议为了省时间把所有投影阶段 sweep
+降为55；raw 根据接受/混合情况可用55，投影124起步，
+必要时更长。原始能量和密度 mixing 数据在 reference_results。

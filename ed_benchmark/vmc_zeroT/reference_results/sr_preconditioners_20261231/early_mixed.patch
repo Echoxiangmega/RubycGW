@@ -1,0 +1,49 @@
+--- unrestricted_sr.py
++++ sr_early_mixed_experimental.py
+@@ -59 +59 @@
+-                        maxiter=100, rank=64, progress=None):
++                        maxiter=100, rank=64, progress=None, mixed_until=0):
+@@ -120,0 +121,20 @@
++    approx=None
++    if mixed_until:
++        import copy
++        approx=copy.copy(design)
++        if hasattr(design,'z'):
++            approx.z=design.z.astype(np.complex64);approx.j=design.j.astype(np.float32)
++            approx.nbytes=approx.z.nbytes+approx.j.nbytes
++            approx_forward=lambda v:approx@v
++            approx_transpose=approx.transpose_product
++        elif hasattr(design,'x'):
++            approx.x=design.x.astype(np.float32);approx.j=design.j.astype(np.float32)
++            approx.nbytes=approx.x.nbytes+approx.j.nbytes
++            def approx_forward(v):
++                z,j=design._parts(v)
++                return approx.x@z.astype(np.float32)+approx.j@j.astype(np.float32)
++            def approx_transpose(v):
++                return design._pack(approx.x.T@v,approx.j.T@v)
++        else:raise ValueError('Early mixed prototype needs a compact design')
++        if approx_forward(np.ones(design.shape[1],np.float32)).dtype!=np.float32:
++            raise TypeError('Mixed operator dtype is not single precision')
+@@ -138,2 +158,7 @@
+-        projected = design.T@search
+-        product = design@projected+shift*search
++        if approx is not None and iteration<=mixed_until:
++            projected32=approx_transpose(search.astype(np.float32))
++            product=approx_forward(projected32).astype(float)+shift*search
++            projected=projected32.astype(float)
++        else:
++            projected = design.T@search
++            product = design@projected+shift*search
+@@ -170 +195 @@
+-                sr_precondition_seconds=setup_seconds,sr_sample_force_mismatch=mismatch,
++                sr_precondition_seconds=setup_seconds,sr_sample_force_mismatch=mismatch,mixed_until=mixed_until,
+@@ -190,3 +215,6 @@
+-        if iteration == maxiter:
+-            first_info,first_residual = maxiter,residual
+-            # Reliable restart at the requested shift before extending budget.
++        if iteration == maxiter or (mixed_until and iteration==mixed_until):
++            if iteration==maxiter:first_info,first_residual = maxiter,residual
++            # Replace solve and residual in full precision before the next
++            # exact CG segment; the original equation is always checked.
++            if approx is not None and iteration<=mixed_until:
++                direction=design.T@y

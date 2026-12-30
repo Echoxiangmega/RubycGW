@@ -1,0 +1,94 @@
+[
+  {
+    "rank": 0,
+    "seconds": 44.53557719699984,
+    "cpu_seconds": 133.334327694,
+    "relative_to_first_fixed_shift": null,
+    "original_shift_residual": 0.00015979269786932357,
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 8192,
+    "chains": 32,
+    "threads": 3,
+    "images": 1,
+    "unique": 8192,
+    "design": [
+      16384,
+      20463
+    ],
+    "E_per_site": -0.21284678449042424,
+    "sr_shift_effective": 0.05,
+    "cg_iterations": 600,
+    "cg_status": 600,
+    "precondition_seconds": 0.17106706899994606
+  },
+  {
+    "rank": 64,
+    "seconds": 36.05590690700001,
+    "cpu_seconds": 107.959941023,
+    "relative_to_first_fixed_shift": null,
+    "original_shift_residual": 5.6874258095901135e-05,
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 8192,
+    "chains": 32,
+    "threads": 3,
+    "images": 1,
+    "unique": 8192,
+    "design": [
+      16384,
+      20463
+    ],
+    "E_per_site": -0.21284678449042424,
+    "sr_shift_effective": 0.05,
+    "cg_iterations": 600,
+    "cg_status": 600,
+    "precondition_seconds": 1.0154284449999977
+  },
+  {
+    "rank": 128,
+    "seconds": 42.79721210999969,
+    "cpu_seconds": 127.63146790999997,
+    "relative_to_first_fixed_shift": null,
+    "original_shift_residual": 2.7048185975737573e-05,
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 8192,
+    "chains": 32,
+    "threads": 3,
+    "images": 1,
+    "unique": 8192,
+    "design": [
+      16384,
+      20463
+    ],
+    "E_per_site": -0.21284678449042424,
+    "sr_shift_effective": 0.05,
+    "cg_iterations": 600,
+    "cg_status": 600,
+    "precondition_seconds": 1.7786450809999224
+  },
+  {
+    "rank": 256,
+    "seconds": 45.12863281999989,
+    "cpu_seconds": 135.13022354299994,
+    "relative_to_first_fixed_shift": null,
+    "original_shift_residual": 1.1496705891268421e-05,
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 8192,
+    "chains": 32,
+    "threads": 3,
+    "images": 1,
+    "unique": 8192,
+    "design": [
+      16384,
+      20463
+    ],
+    "E_per_site": -0.21284678449042424,
+    "sr_shift_effective": 0.05,
+    "cg_iterations": 600,
+    "cg_status": 600,
+    "precondition_seconds": 3.5553132239997467
+  }
+]

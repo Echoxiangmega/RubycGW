@@ -112,14 +112,25 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
         sampling_seconds=draw-start,energy_gradient_seconds=evaluated-draw,
         sr_seconds=solved-evaluated,control_seconds=end-solved,total_seconds=end-start,**info)
 
+def stage_options(a,level):
+    # Override only the physical raw-stage sampling kernel. New settings
+    # do not leak into an old stage key when the effective values match.
+    opts=SimpleNamespace(**vars(a))
+    if level=='raw':
+        for k in ('micro','thin'):
+            value=getattr(a,'raw_'+k,None)
+            if value is not None:setattr(opts,k,value)
+    return opts
+
 def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=None):
+    a=stage_options(a,level)
     physical=sec
     def lift(u):return u if chart is None else chart.lift(u)
     if chart is not None:sec=chart.quotient(physical)
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
@@ -137,7 +148,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     else:
         runner.write_json(conf,dict(cfg,stage_key=key,steps=steps,projection=None if level=='raw' else physical.description(),
                           restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,
-                          computed_images=len(sec.coeff),
+                          computed_images=len(sec.coeff),sampling_micro=a.micro,sampling_thin=a.thin,
                           source_run=None if source is None else str(source),
                           source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
                           initial_theta_sha256=parent,
@@ -171,7 +182,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(full),
                   initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
                   restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
-                  order_stage_samples=order_budget,level=level)
+                  order_stage_samples=order_budget,level=level,sampling_micro=a.micro,sampling_thin=a.thin)
     io.save_npz(folder/'final_params.npz',theta=full)
     if chart is not None:io.save_npz(folder/'reduced_params.npz',theta=theta)
     runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
@@ -394,6 +405,8 @@ def parser():
     p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--intermediate-order-samples',type=int,default=2048)
     p.add_argument('--raw-order-samples',type=int);p.add_argument('--chains',type=int,default=32)
     p.add_argument('--threads',type=int,default=3);p.add_argument('--micro',type=int,default=55)
+    p.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
+    p.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
     p.add_argument('--thin',type=int,default=1);p.add_argument('--eval-thin',type=int,default=2)
     p.add_argument('--burn',type=int,default=6);p.add_argument('--eval-burn',type=int,default=96)
     p.add_argument('--raw-burn',type=int,default=64);p.add_argument('--global-probability',type=float,default=.01)
@@ -428,6 +441,7 @@ def main(argv=None):
     if a.seed_index is not None:
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
+    if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):p.error('Invalid raw sampling override')
     if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')
     if any(n%a.chains or n<a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.raw_samples,a.sector_screen_samples)) or min(a.eval_samples,a.sector_screen_samples)<4*a.chains:p.error('Sample counts must be divisible by chains; eval/screen need >=4 frames')
     if a.intermediate_order_samples<0 or (a.intermediate_order_samples and min(a.intermediate_order_samples,a.order_samples)%a.chains) or (a.raw_order_samples is not None and (a.raw_order_samples<a.chains or a.raw_order_samples%a.chains)):

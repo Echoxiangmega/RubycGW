@@ -108,3 +108,26 @@ direct -0.348804(268), training 143 s vs148 s. CO warm
 The warm start improves finite-budget convergence; it does not imply
 a thermodynamic phase, or a universal time ratio. No explicit pairing
 source is inserted. See `pf_warmstart72_summary.json`.
+
+### 144-site MCMC mixing, rather than just timing
+
+40-step Bloch72 Slater raw sources at V/t=4, Nf44, constant LR .02,
+shift .05, 2048 training samples, 32 chains, sweep55. The LC source
+has raw E/N=-.35034 and LC intertriangle .384; CO source is independent.
+Exact common determinant embedding for PF. Complete physical screen
+selects LC Q=(0,1/2)/A1 (weight .930) and CO Gamma/A1 (weight .780).
+Compare 2048 sampled configurations in two independent runs, and CO projected with
+8192 samples. All records include E, energy ESS/Rhat, diagonal
+CO-even/odd and CDW-odd proxy ESS/Rhat. These are not LC-square
+mixing diagnostics and must not be used to claim ground-state order.
+
+At 2048 samples the LC projected Slater min ESS/s among the density
+proxies improves from about 27 (sweep55) to72 (sweep124), while PF
+improves from40 to73. CO mixing is slower: energy Rhat may look excellent
+while density proxies are still >1.2. At 8192 CO projected Slater
+sweep124→248 raises even-density proxy ESS from371→915 and
+Rhat1.079→1.031; PF 971→2779 and Rhat1.024→1.010. Longer sweeps
+increase energy wall time but improve slow order sampling. Use shorter
+raw sweeps selectively; do not shorten the physically important
+projected/final-order sampling just for the energy throughput.
+Separate raw/VAP sweep and thin controls are now available.

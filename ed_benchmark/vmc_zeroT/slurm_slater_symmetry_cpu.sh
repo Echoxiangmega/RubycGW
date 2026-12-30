@@ -32,8 +32,8 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --sector-mode "${SECTOR_MODE:-all}" --sector-budget "${SECTOR_BUDGET:-2}"
       --sector-steps "${SECTOR_STEPS:-90}" --sector-screen-samples "${SECTOR_SCREEN_SAMPLES:-4096}"
       --tr-steps "${TR_STEPS:-40}" --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-16384}"
-      --order-samples "${ORDER_SAMPLES:-16384}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}" --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-55}"
-      --thin "${THIN:-1}" --eval-thin "${EVAL_THIN:-2}" --burn "${BURN:-6}"
+      --order-samples "${ORDER_SAMPLES:-16384}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}" --chains "${CHAINS:-32}" --micro "${VAP_SWEEP_SIZE:-${SWEEP_SIZE:-55}}"
+      --thin "${VAP_THIN:-${THIN:-1}}" --eval-thin "${EVAL_THIN:-2}" --burn "${BURN:-6}"
       --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}"
       --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --correction-span "${CORRECTION_SPAN:-1}"
       --global-probability "${GLOBAL_PROBABILITY:-0.01}" --balanced-probability "${BALANCED_PROBABILITY:-0}" --backflow "${BACKFLOW:-bond}"
@@ -46,6 +46,8 @@ for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_S
     TRAIN_SAMPLES_EARLY TRAIN_SAMPLES_LATE TRAIN_SAMPLES_TRANSITION TRAIN_SAMPLES_REFINE; do
     if [[ -n "${!name:-}" ]]; then option="${name,,}"; args+=("--${option//_/-}" "${!name}"); fi
 done
+if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
+if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
 if [[ -n "${RAW_ORDER_SAMPLES:-}" ]]; then args+=(--raw-order-samples "$RAW_ORDER_SAMPLES"); fi
 if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then args+=(--local-filter); fi
