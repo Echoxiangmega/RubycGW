@@ -714,3 +714,11 @@ python ed_benchmark/vmc_zeroT/plot_vmc_energy_vs_order.py correlation_scan.csv \
 ```
 strict 文件与主 CSV 放同目录时自动读取；缺少 strict 证据则不猜测。
 不同物理模型需分开绘制。这个分析只读取 CSV，不重新 VMC。
+
+实际 SR previous-direction recycle 也做过受控试验：成熟 288 raw PF、
+4096 samples、1 CPU，两个新样本池的前一步方向都未通过当前固定
+shift 残差 guard；精确冷启动/尝试 warm 均120次 CG，7.90/8.06s 对
+8.11/8.15s，没有收益。保留到 reference_results/sr_recycle_experimental_20261231，
+未改生产 SR。144 LC 的等价 Slater→PF SO rotation17 20步测试，独立终态
+−0.353568±0.000166 与默认相邻占据配对 −0.353631±0.000164 的能差
+亦未分辨，保留各自真实候选，不声称改变坐标就一定降低能量。
