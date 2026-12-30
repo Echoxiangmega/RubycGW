@@ -42,6 +42,9 @@ def quotient(p,sec):
     state). H has trivial character on the tied wavefunction. A character
     incompatible with H kills the projected state and is rejected.
     """
+    if getattr(sec,'gauge_mask',None) is not None:
+        from fullpf_gauge_symmetry import signed_quotient
+        return signed_quotient(sec,p,'pfaffian')
     g=p.g
     lookup={tuple(m):i for i,m in enumerate(sec.forward)}
     H=[]

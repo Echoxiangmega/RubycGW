@@ -35,11 +35,27 @@ def test_weight_fock():
             np.testing.assert_allclose(np.vdot(projected,projected),expected,atol=1e-11)
     print('PASS signed Fock exact determinant point central weights',flush=True)
 
-def coverage(sites,kind,trials,t1=-.5,t2=.5):
+def test_gauge_weight_fock():
+    from unrestricted_ansatz import FullSpaceTrial,primitive_geometry
+    from fullpf_gauge_symmetry import gauge_projectors,gauge_sectors
+    from test_fullpf_gauge_symmetry import fock_projector
+    g=primitive_geometry(2,2,1.,-.5,.5);n=2;g._vmc_particle_number=n
+    t=FullSpaceTrial(g,n,'slater',True,2)
+    target=next(p for p in gauge_sectors(g,n) if p['momentum']=='0,0' and p['point']=='sg_B1')
+    plan0=dict(background='lc_opposite',target_momentum='0,0',target_q=target['q'],target_point=target['point'],gauge_sectors=True)
+    u,info=initialize(t,plan0,.09,.5,221,irrep_trials=8);Q=t.unpack(u)[0]
+    occ=np.asarray(list(combinations(range(g.Ns),n)),int);lookup={tuple(x):i for i,x in enumerate(occ)}
+    psi=np.linalg.det(Q[occ]);np.testing.assert_allclose(np.vdot(psi,psi),1.,atol=1e-12)
+    for label,expected in info['initial_point_weights'].items():
+        p=fock_projector(gauge_projectors(g,'gamma',label,n),occ,lookup)
+        np.testing.assert_allclose(np.vdot(psi,p@psi),expected,atol=1e-11)
+    print('PASS exact gauge-compensated determinant point weights',flush=True)
+
+def coverage(sites,kind,trials,t1=-.5,t2=.5,nf_per_72=None,gauge=False):
     l1,l2={72:(1,1),144:(2,1),288:(2,2)}[sites]
-    t,p=model(l1,l2,kind,t1=t1,t2=t2);rr=roster(t.g);records=[]
+    t,p=model(l1,l2,kind,nf=None if nf_per_72 is None else nf_per_72*l1*l2,t1=t1,t2=t2);rr=roster(t.g,gauge,t.nf);records=[]
     for i in range(len(rr)):
-        seed=f'random_{i:04d}';q=plan(t.g,seed) if kind=='slater' else pf_plan(t.g,seed)
+        seed=f'random_{i:04d}';q=plan(t.g,seed,gauge,t.nf) if kind=='slater' else pf_plan(t.g,seed,gauge,t.nf)
         chart=p if q['compatible_periodic72'] else None
         if kind=='slater':chart=None
         rng=branch_rng_seed(2026,seed);st=time.perf_counter()
@@ -52,7 +68,7 @@ def coverage(sites,kind,trials,t1=-.5,t2=.5):
         improved,new=init(trials)
         assert new['initial_q_verified']
         assert new['initial_target_point_weight']+1e-10>=old['initial_target_point_weight']
-        rec=dict(sites=sites,ansatz=kind,t1=t1,t2=t2,seed=seed,momentum=q['target_momentum'],point=q['target_point'],
+        rec=dict(sites=sites,Nf=t.nf,ansatz=kind,t1=t1,t2=t2,gauge=gauge,seed=seed,momentum=q['target_momentum'],point=q['target_point'],
           background=q['background'],weight_first=old['initial_target_point_weight'],
           weight_trial=new['initial_target_point_weight'],candidates=new['initial_point_candidates'],
           initial_energy_first=old['initial_energy_sum'],initial_energy_trial=new['initial_energy_sum'],
@@ -67,9 +83,11 @@ def main():
     p.add_argument('--sites',nargs='+',type=int,default=[72,144,288]);p.add_argument('--ansatz',nargs='+',default=['slater','pfaffian'])
     p.add_argument('--trials',type=int,default=16);p.add_argument('--output',type=Path)
     p.add_argument('--t1',type=float,default=-.5);p.add_argument('--t2',type=float,default=.5)
-    a=p.parse_args();test_weight_fock();res=[]
+    p.add_argument('--gauge',action='store_true',help='Gauge-aware even-N roster')
+    p.add_argument('--nf-per-72',type=int,help='Override particles per 72-site supercell (e.g.24 at 1/3,26 at 13/36)')
+    a=p.parse_args();test_weight_fock();test_gauge_weight_fock();res=[]
     for n in a.sites:
         for k in a.ansatz:
-            res+=coverage(n,k,a.trials,a.t1,a.t2)
+            res+=coverage(n,k,a.trials,a.t1,a.t2,a.nf_per_72,a.gauge)
             if a.output:a.output.write_text(json.dumps(res,indent=2)+'\n')
 if __name__=='__main__':main()

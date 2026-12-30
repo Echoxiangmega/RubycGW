@@ -144,3 +144,8 @@ opposite 背景；288-site 需至少26个 random 才覆盖全部26个 Q 类。
 无需改动，设置 RANDOM_KIND=sector 即可。如明确暂不考虑配对
 初始态，可另外设置 PRESET_SEEDS='normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw'
 并相应将默认数组改为0–27（8个preset+20个random；原32数组继续用旧preset即可）。
+
+## 规范补偿点群
+
+对于 t1=-t2 的偶数 Nf，新可选 GAUGE_SECTORS=1 将普通小群进一步细分，
+见 [README_GAUGE_SECTORS_zh.md](README_GAUGE_SECTORS_zh.md)。

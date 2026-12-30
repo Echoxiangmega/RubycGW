@@ -64,6 +64,9 @@ class Chart:
         return z
 
     def quotient(self,sec):
+        if getattr(sec,'gauge_mask',None) is not None:
+            from fullpf_gauge_symmetry import signed_quotient
+            return signed_quotient(sec,self,'slater')
         lookup={tuple(m):i for i,m in enumerate(sec.forward)}
         H=[(h,char) for h,char in zip(self.maps,self.characters) if tuple(h) in lookup]
         if not H:raise ValueError('Empty subgroup intersection')

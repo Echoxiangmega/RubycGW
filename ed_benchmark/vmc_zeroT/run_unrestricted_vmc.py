@@ -225,7 +225,8 @@ def geometry(a):
         g = make_ring3_supercell(scale*a['L1'],scale*a['L2'],a['t'],a['t1'],a['t2'])
     else:
         g = primitive_geometry(a['L1'],a['L2'],a['t'],a['t1'],a['t2'])
-    return g, particle_number(g,a['filling'],a.get('nf'))
+    nf=particle_number(g,a['filling'],a.get('nf'));g._vmc_particle_number=nf
+    return g,nf
 
 
 def make_trial(g, nf, a):

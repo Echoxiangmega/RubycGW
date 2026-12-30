@@ -10,6 +10,7 @@ import numpy as np
 from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _pair_products)
 from fullpf_kernels import _checked_green, _hop_support, _fill_local
 from fullpf_transitions import incoming, workspace, jastrow_field
+from fullpf_projected_sampler import _gauge_parity
 from fullpf_projected_sampler import _parts
 from fullpf_projected_order import _weighted, _add_order_image
 from fullpf_projected import probe_weights
@@ -153,7 +154,7 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
 
 @jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None):
     m, nt, ne = len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
     mirror=lc_only and len(anchors)==nt
@@ -179,9 +180,11 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
         # Linear direct O_a O_b, optional unbiased quadrature, never
         # multiply stochastic image estimates.
         w = probe_weights(amp,probes,offsets[b])
+        gp=_gauge_parity(physical) if gauge_mask is not None else 1
         for im,p in enumerate(inverse):
             node = not np.isfinite(logs[b,im].real)
-            weight = np.conj(coeff[im]/den if node else
+            coef0=coeff[im]*(-1 if gp<0 and gauge_mask is not None and gauge_mask[im] else 1)
+            weight = np.conj(coef0/den if node else
                              w[im]/den)
             if weight == 0 and not node:
                 continue
@@ -327,7 +330,7 @@ def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offs
                 order = (order[0][np.argsort(restore,kind='stable')],)+order[1:]
                 visits = np.r_[0,counts.cumsum()]
     args=(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,sites,op,anchors,edges,weights,probes,offsets,order,visits)
-    if lc_only:means,hop,gram,seconds=_corr_kernel(*args,True)
+    if lc_only:means,hop,gram,seconds=_corr_kernel(*args,True,getattr(sec,'gauge_mask',None))
     else:means,hop,gram,seconds=_corr_kernel(*args)
     if restore is not None:
         means,seconds = means[restore],seconds[restore]
@@ -336,6 +339,8 @@ def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offs
 
 def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,subgroup=None,
                          joint=None,competition_only=False):
+    if getattr(sec,'gauge_mask',None) is not None and np.any(sec.gauge_mask) and not competition_only:
+        raise ValueError('Signed gauge projection currently supports exact LC/CO/CDW competition-only measurements, not intertriangle hopping or pairing maps')
     if competition_only and (joint is not None or probes):
         raise ValueError('Competition-only measurement uses exact LC products, no joint pair calculation or probes')
     if joint is not None and probes:

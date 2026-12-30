@@ -1,0 +1,2466 @@
+{
+  "samples": 2048,
+  "chains": 32,
+  "threads": 1,
+  "Ns": 144,
+  "Nf": 44,
+  "V": 4.0,
+  "ansatz": "slater",
+  "model_raw_energy_per_site": -0.350885951063972,
+  "union_spatial_images": 48,
+  "plain_sectors": 36,
+  "gauge_sectors": 44,
+  "sampler": {
+    "acceptance": 1.0,
+    "moved": 0.9993489583333334,
+    "inner_acceptance": 0.0957083753360215,
+    "proposed_nodes": 0,
+    "balanced_proposals": 0,
+    "balanced_acceptance": null,
+    "filter_rejections": 0
+  },
+  "checks": {
+    "plain": {
+      "weight_completeness_max": 8.005932084973443e-16,
+      "energy_completeness_max": 2.7833528704240246e-16
+    },
+    "gauge": {
+      "weight_completeness_max": 8.881784197001252e-16,
+      "energy_completeness_max": 2.7904445287824646e-16
+    }
+  },
+  "sectors": [
+    {
+      "id": "s000",
+      "momentum": "0,0",
+      "point": "lg_A1",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0026009531381297147,
+      "weight_error": 0.00094052838484544,
+      "numerator_per_site": -0.0008934310427931914,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.00015136576172583409,
+      "numerator_imag": 4.601220753092222e-05
+    },
+    {
+      "id": "s001",
+      "momentum": "0,0",
+      "point": "lg_A2",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0031511223155188035,
+      "weight_error": 0.001172818889431496,
+      "numerator_per_site": -0.0010549251367822693,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -2.9070830021819143e-05,
+      "numerator_imag": -3.250865686962661e-05
+    },
+    {
+      "id": "s002",
+      "momentum": "0,1/4",
+      "point": "none",
+      "q": [
+        0.0,
+        0.25
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.25
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s003",
+      "momentum": "0,1/2",
+      "point": "lg_A1",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.9351273838215376,
+      "weight_error": 0.005813441285571654,
+      "numerator_per_site": -0.3289182959747563,
+      "pav_E_per_site": -0.35173635342661297,
+      "pav_E_per_site_error": 0.00031860149235003293,
+      "status": "resolved",
+      "weight_imag": 0.0026502502383430665,
+      "numerator_imag": -0.000782208263617567
+    },
+    {
+      "id": "s004",
+      "momentum": "0,1/2",
+      "point": "lg_A2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0030347600396951175,
+      "weight_error": 0.0006924176822465672,
+      "numerator_per_site": -0.0010279207388628102,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0025418302099912493,
+      "numerator_imag": -0.0008451486053237278
+    },
+    {
+      "id": "s005",
+      "momentum": "0,3/4",
+      "point": "none",
+      "q": [
+        0.0,
+        0.75
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.75
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s006",
+      "momentum": "1/6,1/6",
+      "point": "none",
+      "q": [
+        0.16666666666666666,
+        0.16666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666666,
+          0.16666666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0068058715050002706,
+      "weight_error": 0.001433331688378163,
+      "numerator_per_site": -0.0023018384413208146,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.001864296238936539,
+      "numerator_imag": 0.0006150697306699653
+    },
+    {
+      "id": "s007",
+      "momentum": "1/6,5/12",
+      "point": "lg_A1",
+      "q": [
+        0.16666666666666669,
+        0.4166666666666667
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666669,
+          0.4166666666666667
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s008",
+      "momentum": "1/6,5/12",
+      "point": "lg_A2",
+      "q": [
+        0.16666666666666669,
+        0.4166666666666667
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666669,
+          0.4166666666666667
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s009",
+      "momentum": "1/6,2/3",
+      "point": "none",
+      "q": [
+        0.16666666666666663,
+        0.6666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.6666666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0036591404405247737,
+      "weight_error": 0.0011113545316504658,
+      "numerator_per_site": -0.0012701886304939383,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00033485036888878994,
+      "numerator_imag": -0.00013651069707606777
+    },
+    {
+      "id": "s010",
+      "momentum": "1/6,11/12",
+      "point": "lg_A1",
+      "q": [
+        0.16666666666666663,
+        0.9166666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.9166666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s011",
+      "momentum": "1/6,11/12",
+      "point": "lg_A2",
+      "q": [
+        0.16666666666666663,
+        0.9166666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.9166666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s012",
+      "momentum": "1/3,1/12",
+      "point": "none",
+      "q": [
+        0.3333333333333333,
+        0.08333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.08333333333333333
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s013",
+      "momentum": "1/3,1/3",
+      "point": "lg_A1",
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0028840942773472947,
+      "weight_error": 0.0009669987737481912,
+      "numerator_per_site": -0.0009711372670313001,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00010154176649335676,
+      "numerator_imag": -2.2935014750566487e-05
+    },
+    {
+      "id": "s014",
+      "momentum": "1/3,1/3",
+      "point": "lg_A2",
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0016760525315928274,
+      "weight_error": 0.0012815191039286403,
+      "numerator_per_site": -0.0005991587413335142,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0008260642125071417,
+      "numerator_imag": 0.00026430545143324153
+    },
+    {
+      "id": "s015",
+      "momentum": "1/3,7/12",
+      "point": "none",
+      "q": [
+        0.33333333333333337,
+        0.5833333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.5833333333333334
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s016",
+      "momentum": "1/3,5/6",
+      "point": "lg_A1",
+      "q": [
+        0.33333333333333337,
+        0.8333333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.8333333333333334
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0026099637600620184,
+      "weight_error": 0.0008723608237371609,
+      "numerator_per_site": -0.0008486272388894223,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00031141573803465184,
+      "numerator_imag": -0.00010787581847453091
+    },
+    {
+      "id": "s017",
+      "momentum": "1/3,5/6",
+      "point": "lg_A2",
+      "q": [
+        0.33333333333333337,
+        0.8333333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.8333333333333334
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.002307361459591583,
+      "weight_error": 0.0009073960152129204,
+      "numerator_per_site": -0.0007858856369017318,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 4.171977455995208e-05,
+      "numerator_imag": -1.6676222885753203e-06
+    },
+    {
+      "id": "s018",
+      "momentum": "1/2,0",
+      "point": "none",
+      "q": [
+        0.5,
+        0.0
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.0
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.005620635376678549,
+      "weight_error": 0.0014472797910891168,
+      "numerator_per_site": -0.0019390403632555944,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.002278099412036305,
+      "numerator_imag": -0.0007691909216476888
+    },
+    {
+      "id": "s019",
+      "momentum": "1/2,1/4",
+      "point": "lg_A1",
+      "q": [
+        0.5,
+        0.25
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.25
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s020",
+      "momentum": "1/2,1/4",
+      "point": "lg_A2",
+      "q": [
+        0.5,
+        0.25
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.25
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s021",
+      "momentum": "1/2,1/2",
+      "point": "none",
+      "q": [
+        0.5,
+        0.5
+      ],
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.5
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.005246109248029416,
+      "weight_error": 0.0014398448255242141,
+      "numerator_per_site": -0.0017498549652355244,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0022508144694685607,
+      "numerator_imag": 0.0008149660208808357
+    },
+    {
+      "id": "s022",
+      "momentum": "1/2,3/4",
+      "point": "lg_A1",
+      "q": [
+        0.5,
+        0.75
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.75
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s023",
+      "momentum": "1/2,3/4",
+      "point": "lg_A2",
+      "q": [
+        0.5,
+        0.75
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.75
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s024",
+      "momentum": "2/3,1/6",
+      "point": "lg_A1",
+      "q": [
+        0.6666666666666666,
+        0.16666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.16666666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0031037347571512617,
+      "weight_error": 0.0010213210588392232,
+      "numerator_per_site": -0.0010578906819063455,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.003845180232125064,
+      "numerator_imag": 0.0013368210016274189
+    },
+    {
+      "id": "s025",
+      "momentum": "2/3,1/6",
+      "point": "lg_A2",
+      "q": [
+        0.6666666666666666,
+        0.16666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.16666666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.002133678792595532,
+      "weight_error": 0.0009695941581546917,
+      "numerator_per_site": -0.0007180934581927863,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0003815716189645811,
+      "numerator_imag": -0.00010605351836701592
+    },
+    {
+      "id": "s026",
+      "momentum": "2/3,5/12",
+      "point": "none",
+      "q": [
+        0.6666666666666667,
+        0.4166666666666667
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666667,
+          0.4166666666666667
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s027",
+      "momentum": "2/3,2/3",
+      "point": "lg_A1",
+      "q": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.6666666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.003156862952833997,
+      "weight_error": 0.0014701437201682624,
+      "numerator_per_site": -0.0010721980607159827,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0004046626323161302,
+      "numerator_imag": 0.00015917644221335797
+    },
+    {
+      "id": "s028",
+      "momentum": "2/3,2/3",
+      "point": "lg_A2",
+      "q": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.6666666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0017327260576605137,
+      "weight_error": 0.0009261725928782667,
+      "numerator_per_site": -0.000575818156335079,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -7.697566870363718e-05,
+      "numerator_imag": 5.488985369669242e-05
+    },
+    {
+      "id": "s029",
+      "momentum": "2/3,11/12",
+      "point": "none",
+      "q": [
+        0.6666666666666666,
+        0.9166666666666666
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.9166666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s030",
+      "momentum": "5/6,1/12",
+      "point": "lg_A1",
+      "q": [
+        0.8333333333333334,
+        0.08333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.08333333333333333
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s031",
+      "momentum": "5/6,1/12",
+      "point": "lg_A2",
+      "q": [
+        0.8333333333333334,
+        0.08333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.08333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s032",
+      "momentum": "5/6,1/3",
+      "point": "none",
+      "q": [
+        0.8333333333333333,
+        0.3333333333333333
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333333,
+          0.3333333333333333
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.007585673031925555,
+      "weight_error": 0.0013305179967040726,
+      "numerator_per_site": -0.0025919962237715886,
+      "pav_E_per_site": -0.3416962757111657,
+      "pav_E_per_site_error": 0.0031285391204324254,
+      "status": "resolved",
+      "weight_imag": 0.0005423166207833778,
+      "numerator_imag": -0.00018945063339994255
+    },
+    {
+      "id": "s033",
+      "momentum": "5/6,7/12",
+      "point": "lg_A1",
+      "q": [
+        0.8333333333333334,
+        0.5833333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.5833333333333334
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s034",
+      "momentum": "5/6,7/12",
+      "point": "lg_A2",
+      "q": [
+        0.8333333333333334,
+        0.5833333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.5833333333333334
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "projection_kind": "plain",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "s035",
+      "momentum": "5/6,5/6",
+      "point": "none",
+      "q": [
+        0.8333333333333334,
+        0.8333333333333334
+      ],
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.8333333333333334
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24
+      },
+      "projection_kind": "plain",
+      "weight": 0.007563876494125174,
+      "weight_error": 0.0011300570675555114,
+      "numerator_per_site": -0.002509650305393956,
+      "pav_E_per_site": -0.33179419406744537,
+      "pav_E_per_site_error": 0.003414746146124584,
+      "status": "resolved",
+      "weight_imag": 0.0002648342977093606,
+      "numerator_imag": -0.0001234957191389455
+    },
+    {
+      "id": "g000",
+      "momentum": "0,0",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "sg_A1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0009549335660235984,
+      "weight_error": 0.0005541399023376921,
+      "numerator_per_site": -0.0003438760186485643,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0003967614668247932,
+      "numerator_imag": 0.000126867492460875
+    },
+    {
+      "id": "g001",
+      "momentum": "0,0",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "sg_A2",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "sg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0015439461150597025,
+      "weight_error": 0.0007884284488771291,
+      "numerator_per_site": -0.0005129369108001872,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0004939424875827803,
+      "numerator_imag": -0.00018489381764343426
+    },
+    {
+      "id": "g002",
+      "momentum": "0,0",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "sg_B1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "sg_B1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.001646019572106117,
+      "weight_error": 0.0006070715221355039,
+      "numerator_per_site": -0.0005495550241446266,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0002453957050989593,
+      "numerator_imag": -8.085528492995295e-05
+    },
+    {
+      "id": "g003",
+      "momentum": "0,0",
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "sg_B2",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "sg_B2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0016071762004591008,
+      "weight_error": 0.0006273782672663187,
+      "numerator_per_site": -0.0005419882259820821,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0005230133176045999,
+      "numerator_imag": 0.00015238516077380751
+    },
+    {
+      "id": "g004",
+      "momentum": "0,1/4",
+      "q": [
+        0.0,
+        0.25
+      ],
+      "point": "sg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.25
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g005",
+      "momentum": "0,1/4",
+      "q": [
+        0.0,
+        0.25
+      ],
+      "point": "sg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.25
+        ],
+        "point": "sg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g006",
+      "momentum": "0,1/2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.45340085333823393,
+      "weight_error": 0.008646154477422821,
+      "numerator_per_site": -0.15938049170191548,
+      "pav_E_per_site": -0.35152225790589486,
+      "pav_E_per_site_error": 0.00043419583195838056,
+      "status": "resolved",
+      "weight_imag": -0.0047105261113855705,
+      "numerator_imag": 0.0015976097848887489
+    },
+    {
+      "id": "g007",
+      "momentum": "0,1/2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A2",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.001643309298278801,
+      "weight_error": 0.000528126760641876,
+      "numerator_per_site": -0.0005695559585905547,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0009659289230796151,
+      "numerator_imag": -0.00034047425689866603
+    },
+    {
+      "id": "g008",
+      "momentum": "0,1/2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_B1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.48172653048330366,
+      "weight_error": 0.007300351914410708,
+      "numerator_per_site": -0.16953780427284085,
+      "pav_E_per_site": -0.35193786006086897,
+      "pav_E_per_site_error": 0.0003877189481337632,
+      "status": "resolved",
+      "weight_imag": 0.007360776349728645,
+      "numerator_imag": -0.0023798180485063167
+    },
+    {
+      "id": "g009",
+      "momentum": "0,1/2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B2",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_B2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0013914507414163168,
+      "weight_error": 0.0005338312382768124,
+      "numerator_per_site": -0.00045836478027225485,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0015759012869116336,
+      "numerator_imag": -0.0005046743484250617
+    },
+    {
+      "id": "g010",
+      "momentum": "0,3/4",
+      "q": [
+        0.0,
+        0.75
+      ],
+      "point": "sg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.75
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g011",
+      "momentum": "0,3/4",
+      "q": [
+        0.0,
+        0.75
+      ],
+      "point": "sg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.0,
+          0.75
+        ],
+        "point": "sg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g012",
+      "momentum": "1/6,1/6",
+      "q": [
+        0.16666666666666666,
+        0.16666666666666666
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666666,
+          0.16666666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0068058715050002706,
+      "weight_error": 0.001433331688378163,
+      "numerator_per_site": -0.0023018384413208146,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.001864296238936539,
+      "numerator_imag": 0.0006150697306699653
+    },
+    {
+      "id": "g013",
+      "momentum": "1/6,5/12",
+      "q": [
+        0.16666666666666669,
+        0.4166666666666667
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666669,
+          0.4166666666666667
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g014",
+      "momentum": "1/6,5/12",
+      "q": [
+        0.16666666666666669,
+        0.4166666666666667
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666669,
+          0.4166666666666667
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g015",
+      "momentum": "1/6,2/3",
+      "q": [
+        0.16666666666666663,
+        0.6666666666666666
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.6666666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0036591404405247737,
+      "weight_error": 0.0011113545316504658,
+      "numerator_per_site": -0.0012701886304939383,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00033485036888878994,
+      "numerator_imag": -0.00013651069707606777
+    },
+    {
+      "id": "g016",
+      "momentum": "1/6,11/12",
+      "q": [
+        0.16666666666666663,
+        0.9166666666666666
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.9166666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g017",
+      "momentum": "1/6,11/12",
+      "q": [
+        0.16666666666666663,
+        0.9166666666666666
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.16666666666666663,
+          0.9166666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g018",
+      "momentum": "1/3,1/12",
+      "q": [
+        0.3333333333333333,
+        0.08333333333333333
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.08333333333333333
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g019",
+      "momentum": "1/3,1/3",
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0028840942773472947,
+      "weight_error": 0.0009669987737481912,
+      "numerator_per_site": -0.0009711372670313001,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00010154176649335676,
+      "numerator_imag": -2.2935014750566487e-05
+    },
+    {
+      "id": "g020",
+      "momentum": "1/3,1/3",
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0016760525315928274,
+      "weight_error": 0.0012815191039286403,
+      "numerator_per_site": -0.0005991587413335142,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0008260642125071417,
+      "numerator_imag": 0.00026430545143324153
+    },
+    {
+      "id": "g021",
+      "momentum": "1/3,7/12",
+      "q": [
+        0.33333333333333337,
+        0.5833333333333334
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.5833333333333334
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g022",
+      "momentum": "1/3,5/6",
+      "q": [
+        0.33333333333333337,
+        0.8333333333333334
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.8333333333333334
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0026099637600620184,
+      "weight_error": 0.0008723608237371609,
+      "numerator_per_site": -0.0008486272388894223,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.00031141573803465184,
+      "numerator_imag": -0.00010787581847453091
+    },
+    {
+      "id": "g023",
+      "momentum": "1/3,5/6",
+      "q": [
+        0.33333333333333337,
+        0.8333333333333334
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.33333333333333337,
+          0.8333333333333334
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.002307361459591583,
+      "weight_error": 0.0009073960152129204,
+      "numerator_per_site": -0.0007858856369017318,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 4.171977455995208e-05,
+      "numerator_imag": -1.6676222885753203e-06
+    },
+    {
+      "id": "g024",
+      "momentum": "1/2,0",
+      "q": [
+        0.5,
+        0.0
+      ],
+      "point": "sg_m0",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.0
+        ],
+        "point": "sg_m0",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0026101175235306116,
+      "weight_error": 0.0009111128837358458,
+      "numerator_per_site": -0.0008960689107551642,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0008276090272148119,
+      "numerator_imag": -0.00027155868049916774
+    },
+    {
+      "id": "g025",
+      "momentum": "1/2,0",
+      "q": [
+        0.5,
+        0.0
+      ],
+      "point": "sg_m1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.0
+        ],
+        "point": "sg_m1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0030105178531479376,
+      "weight_error": 0.0008307012072943798,
+      "numerator_per_site": -0.00104297145250043,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0014504903848214935,
+      "numerator_imag": -0.0004976322411485214
+    },
+    {
+      "id": "g026",
+      "momentum": "1/2,1/4",
+      "q": [
+        0.5,
+        0.25
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.25
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g027",
+      "momentum": "1/2,1/4",
+      "q": [
+        0.5,
+        0.25
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.25
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g028",
+      "momentum": "1/2,1/2",
+      "q": [
+        0.5,
+        0.5
+      ],
+      "point": "sg_m0",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.5
+        ],
+        "point": "sg_m0",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0027161895124783487,
+      "weight_error": 0.0008297962640870233,
+      "numerator_per_site": -0.0009155447528189837,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0008336968689261497,
+      "numerator_imag": 0.0002921398924375264
+    },
+    {
+      "id": "g029",
+      "momentum": "1/2,1/2",
+      "q": [
+        0.5,
+        0.5
+      ],
+      "point": "sg_m1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.5,
+          0.5
+        ],
+        "point": "sg_m1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "projection_kind": "gauge",
+      "weight": 0.002529919735551071,
+      "weight_error": 0.0008389546782254713,
+      "numerator_per_site": -0.000834310212416542,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0014171176005424117,
+      "numerator_imag": 0.0005228261284433093
+    },
+    {
+      "id": "g030",
+      "momentum": "1/2,3/4",
+      "q": [
+        0.5,
+        0.75
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.75
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g031",
+      "momentum": "1/2,3/4",
+      "q": [
+        0.5,
+        0.75
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.5,
+          0.75
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g032",
+      "momentum": "2/3,1/6",
+      "q": [
+        0.6666666666666666,
+        0.16666666666666666
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.16666666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0031037347571512617,
+      "weight_error": 0.0010213210588392232,
+      "numerator_per_site": -0.0010578906819063455,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.003845180232125064,
+      "numerator_imag": 0.0013368210016274189
+    },
+    {
+      "id": "g033",
+      "momentum": "2/3,1/6",
+      "q": [
+        0.6666666666666666,
+        0.16666666666666666
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.16666666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.002133678792595532,
+      "weight_error": 0.0009695941581546917,
+      "numerator_per_site": -0.0007180934581927863,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": 0.0003815716189645811,
+      "numerator_imag": -0.00010605351836701592
+    },
+    {
+      "id": "g034",
+      "momentum": "2/3,5/12",
+      "q": [
+        0.6666666666666667,
+        0.4166666666666667
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666667,
+          0.4166666666666667
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g035",
+      "momentum": "2/3,2/3",
+      "q": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.6666666666666666
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.003156862952833997,
+      "weight_error": 0.0014701437201682624,
+      "numerator_per_site": -0.0010721980607159827,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -0.0004046626323161302,
+      "numerator_imag": 0.00015917644221335797
+    },
+    {
+      "id": "g036",
+      "momentum": "2/3,2/3",
+      "q": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.6666666666666666
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0017327260576605137,
+      "weight_error": 0.0009261725928782667,
+      "numerator_per_site": -0.000575818156335079,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "unresolved_weight",
+      "weight_imag": -7.697566870363718e-05,
+      "numerator_imag": 5.488985369669242e-05
+    },
+    {
+      "id": "g037",
+      "momentum": "2/3,11/12",
+      "q": [
+        0.6666666666666666,
+        0.9166666666666666
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.6666666666666666,
+          0.9166666666666666
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g038",
+      "momentum": "5/6,1/12",
+      "q": [
+        0.8333333333333334,
+        0.08333333333333333
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.08333333333333333
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g039",
+      "momentum": "5/6,1/12",
+      "q": [
+        0.8333333333333334,
+        0.08333333333333333
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.08333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g040",
+      "momentum": "5/6,1/3",
+      "q": [
+        0.8333333333333333,
+        0.3333333333333333
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333333,
+          0.3333333333333333
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.007585673031925555,
+      "weight_error": 0.0013305179967040726,
+      "numerator_per_site": -0.0025919962237715886,
+      "pav_E_per_site": -0.3416962757111657,
+      "pav_E_per_site_error": 0.0031285391204324254,
+      "status": "resolved",
+      "weight_imag": 0.0005423166207833778,
+      "numerator_imag": -0.00018945063339994255
+    },
+    {
+      "id": "g041",
+      "momentum": "5/6,7/12",
+      "q": [
+        0.8333333333333334,
+        0.5833333333333334
+      ],
+      "point": "lg_A1",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.5833333333333334
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g042",
+      "momentum": "5/6,7/12",
+      "q": [
+        0.8333333333333334,
+        0.5833333333333334
+      ],
+      "point": "lg_A2",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.5833333333333334
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.0,
+      "weight_error": 0.0,
+      "numerator_per_site": 0.0,
+      "pav_E_per_site": null,
+      "pav_E_per_site_error": null,
+      "status": "zero_by_supercell",
+      "weight_imag": 0.0,
+      "numerator_imag": 0.0
+    },
+    {
+      "id": "g043",
+      "momentum": "5/6,5/6",
+      "q": [
+        0.8333333333333334,
+        0.8333333333333334
+      ],
+      "point": "none",
+      "real_sector": false,
+      "projection": {
+        "q": [
+          0.8333333333333334,
+          0.8333333333333334
+        ],
+        "point": "none",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 24,
+        "gauge_compensated": false,
+        "gauge_signed_images": 0
+      },
+      "projection_kind": "gauge",
+      "weight": 0.007563876494125174,
+      "weight_error": 0.0011300570675555114,
+      "numerator_per_site": -0.002509650305393956,
+      "pav_E_per_site": -0.33179419406744537,
+      "pav_E_per_site_error": 0.003414746146124584,
+      "status": "resolved",
+      "weight_imag": 0.0002648342977093606,
+      "numerator_imag": -0.0001234957191389455
+    }
+  ],
+  "source": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_trained144_fast/V_4/lc_opposite/raw",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": null,
+    "parameter_sha256": "14636aa331efa6ad9df2bd9a406c2aa03ee8e517415f47958c272bb52a2c6324",
+    "prior_E_per_site": -0.3502314217006685,
+    "prior_error_per_site": 0.00046354779361470696,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "seconds": 34.785163476999514
+}

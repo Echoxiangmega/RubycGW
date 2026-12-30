@@ -6,6 +6,10 @@ from unrestricted_ansatz import block_error
 
 def diagnose(t,theta,sector,occ,logs,chains):
     g = t.g
+    if t.ansatz=='slater':
+        from slater_projected import image_logs as log_images
+    else:log_images=image_logs
+    signed=bool(getattr(sector,'gauge_mask',None) is not None and np.any(sector.gauge_mask))
     prep = t.prepare(theta)
     base = coherent_logs(logs,sector)
     result = dict(particle_number=t.nf,fermion_parity=(-1)**t.nf,
@@ -23,7 +27,7 @@ def diagnose(t,theta,sector,occ,logs,chains):
     def check(name,p,target=None,signs=None):
         # Pull back in original particle slots, never sort: Fock sign included.
         keys = [m.tobytes() for m in np.asarray(p[sector.forward],np.int64)]
-        if previous and all(k in previous['index'] for k in keys):
+        if not signed and previous and all(k in previous['index'] for k in keys):
             order = [previous['index'][key] for key in keys]
             transformed = np.empty(len(distinct),complex)
             for start in range(0,len(distinct),256):
@@ -32,7 +36,7 @@ def diagnose(t,theta,sector,occ,logs,chains):
                     np.ascontiguousarray(previous['logs'][sl][:,order]),sector)
         else:
             previous.clear()
-            fresh = image_logs(prep,sector,np.argsort(p)[distinct])
+            fresh = log_images(prep,sector,np.argsort(p)[distinct])
             previous.update(index={key:i for i,key in enumerate(keys)},logs=fresh)
             transformed = coherent_logs(fresh,sector)
         ratios = np.exp(transformed[restore]-base)
@@ -49,17 +53,23 @@ def diagnose(t,theta,sector,occ,logs,chains):
                         norm_residual_squared_estimate=float(2-2*np.real(np.conj(target)*z)))
         diagnostics[name] = info
         return z
-    def imposed_character(p):
-        # Use the actual operator coefficients instead of guessing the
-        # meaning of an irrep label at a generic momentum. A central
-        # multidimensional projector need not have a scalar character.
-        lookup={tuple(m):c for m,c in zip(sector.forward,sector.coeff)}
-        qcoeff=np.array([lookup.get(tuple(p[m]),0.) for m in sector.forward])
-        coeff=np.asarray(sector.coeff)
-        active=abs(coeff)>1e-12
+    def imposed_character(p,signflag=False):
+        # Use full physical coefficients for signed quotient sectors. Group
+        # multiplication of the even-N signed representation multiplies
+        # gauge masks by XOR (global minus is physically +1).
+        target_sector=sector
+        if signed:
+            from fullpf_gauge_symmetry import gauge_projectors
+            from fullpf_sector_search import momentum_label
+            target_sector=gauge_projectors(g,momentum_label(g,q),sector.point,t.nf,sector.real,sector.angle)
+        elif signflag:return None
+        mask=getattr(target_sector,'gauge_mask',None)
+        if mask is None:mask=np.zeros(len(target_sector.coeff),bool)
+        lookup={(tuple(m),bool(s)):c for m,c,s in zip(target_sector.forward,target_sector.coeff,mask)}
+        qcoeff=np.array([lookup.get((tuple(p[m]),bool(s)^signflag),0.) for m,s in zip(target_sector.forward,mask)])
+        coeff=np.asarray(target_sector.coeff);active=abs(coeff)>1e-12
         if not np.any(active):return None
-        # U_p P = lambda P iff its support is closed and the ratio is constant.
-        if any(tuple(p[m]) not in lookup for m,c in zip(sector.forward,coeff) if abs(c)>1e-12):return None
+        if any((tuple(p[m]),bool(s)^signflag) not in lookup for m,c,s in zip(target_sector.forward,coeff,mask) if abs(c)>1e-12):return None
         ratios=coeff[active]/qcoeff[active] if np.all(abs(qcoeff[active])>1e-12) else None
         if ratios is None or np.max(abs(ratios-ratios[0]))>1e-9:return None
         return complex(ratios[0])
@@ -97,7 +107,8 @@ def diagnose(t,theta,sector,occ,logs,chains):
                 label = 'gauge_'+label
         if p is None:
             continue
-        z = check(label,p,signs=signs)
+        target=imposed_character(p,signflag=signs is not None) if signed else None
+        z = check(label,p,target=target,signs=signs)
         power = np.ones(g.Ns,int)
         perm = np.arange(g.Ns)
         for _ in range(order):
@@ -111,7 +122,17 @@ def diagnose(t,theta,sector,occ,logs,chains):
             diagnostics[label].update(power_phase=phase,
                 closest_eigenvalue_real=float(best.real),closest_eigenvalue_imag=float(best.imag),
                 distance_to_closest_eigenvalue=float(abs(z-best)),
-                note='Measured, not imposed by the selected projector')
+                note='Imposed signed symmetry' if target is not None else 'Measured, not imposed by the selected projector')
+    if signed:
+        # The actual little-group mirror can be a gauge-dressed one; check
+        # one scalar-character generator when present.
+        from fullpf_gauge_symmetry import little_group
+        rr,mm,_=little_group(g,q,t.nf)
+        if mm is not None:
+            mp,ms=mm;target=imposed_character(mp,signflag=ms)
+            if target is not None:
+                signs=np.where(np.arange(g.Ns)%6<3,1,-1) if ms else None
+                check('gauge_little_mirror' if ms else 'little_mirror',mp,target=target,signs=signs)
     # Spinless TR is antiunitary (T^2=+1), not a unitary +/- quantum number.
     tr = np.exp(base.conj()-base)
     z = tr.mean()

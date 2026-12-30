@@ -3,7 +3,7 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 from fullpf_kernels import jit,parameters,_map
-from fullpf_projected_sampler import _parts
+from fullpf_projected_sampler import _parts,_gauge_parity
 from fullpf_projected_correlations import plans,expand_gram,_sequential
 from slater_projected import _root,_matrix,_checked,_filled
 from slater_sparse_ratios import incoming,jastrow_field,work_arrays,green_ratio
@@ -65,7 +65,7 @@ def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,wo
     return np.conj(coeff*np.exp(_root(s,y,constant)-scale)/den)
 
 @jit
-def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False):
+def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False,gauge_mask=None):
     m,nt,ne=len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
     mirror=lc_only and len(anchors)==nt
@@ -78,8 +78,10 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     for b,physical in enumerate(roots):
         amp,den,scale,_=_parts(logs[b],coeff,real)
         if den==0:raise ValueError('Projected node in Slater correlations')
+        gp=_gauge_parity(physical) if gauge_mask is not None else 1
         for im,p in enumerate(inverse):
             if coeff[im]==0:continue
+            coef0=coeff[im]*(-1 if gp<0 and gauge_mask is not None and gauge_mask[im] else 1)
             x=p[physical];n=_filled(len(s[0]),x);index=np.full(len(n),-1,np.int64)
             for slot,i in enumerate(x):index[i]=slot
             a=_matrix(s,x,n);inv,safe=_checked(a)
@@ -96,7 +98,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                         if lc_only and op[ti,aa,bb,0]==0:continue
                         k=p[sites[ti,aa]]
                         if i==k:value=contact
-                        elif index[k]<0:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
+                        elif index[k]<0:value=_weighted(s,constant,scale,den,coef0,amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
                         else:continue
                         active[ti,aa,bb]=True;single[ti,aa,bb]=value
                         if real:value=complex(value.real,0.)
@@ -105,7 +107,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                 for d in range(2):
                     k,i=p[edges[ee,d]],p[edges[ee,1-d]]
                     if index[i]>=0 and index[k]<0:
-                        value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
+                        value=_weighted(s,constant,scale,den,coef0,amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
                         hops[ee,d]+=weights[b]*(complex(value.real,0.) if real else value)
             for ar,ti in enumerate(anchors):
                 for tj in range(nt):
@@ -124,12 +126,12 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                     if ti!=tj:
                                         if i==k:value=single[tj,cc,dd]
                                         elif j==l:value=single[ti,aa,bb]
-                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,j,l)
+                                        else:value=_weighted(s,constant,scale,den,coef0,amp[im],x,n,green,index,safe,reverse,field,work,i,k,j,l)
                                     else:
                                         ii,kk,jj,ll=_sequential(index,i,k,j,l)
                                         if ii==-2:continue
                                         if ii==-1:value=contact
-                                        else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,ii,kk,jj,ll)
+                                        else:value=_weighted(s,constant,scale,den,coef0,amp[im],x,n,green,index,safe,reverse,field,work,ii,kk,jj,ll)
                                     if real:value=complex(value.real,0.)
                                     for c in range(nc):
                                         v=op[ti,aa,bb,c]*value
@@ -146,6 +148,8 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     return means,hops,gram,js
 
 def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_only=False):
+    if getattr(sec,'gauge_mask',None) is not None and np.any(sec.gauge_mask) and not competition_only:
+        raise ValueError('Gauge-compensated Slater correlations require competition-only LC/CO/CDW measurement')
     st=perf_counter();t=trial;p=t.prepare(theta);s=parameters(p)
     w=np.ones(len(x))/len(x);acc=OrderAccumulator(t,w)
     sites,op,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
@@ -156,7 +160,7 @@ def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_o
         idx=idx.reshape(-1)
         def kernel(xx,logs,weights):
             args=(s,xx,logs,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,weights)
-            return _corr(*args,True) if competition_only else _corr(*args)
+            return _corr(*args,True,getattr(sec,'gauge_mask',None)) if competition_only else _corr(*args)
         if np.array_equal(ll,ll[first][idx]):
             a,b,c,d=kernel(uniq,ll[first],count/len(occ))
             return a[idx],b,c,d[idx]

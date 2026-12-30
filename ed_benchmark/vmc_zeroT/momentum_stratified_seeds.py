@@ -60,7 +60,7 @@ def _choose_units(units, scores, labels, keys, wanted, count, n):
     if num or q!=lookup[(0,0)]:raise RuntimeError('Momentum-constrained shell backtracking failed')
     return chosen[::-1]
 
-def determinant_point_weights(g,Q,q):
+def determinant_point_weights(g,Q,q,gauge=False):
     """Exact little-group central projector weights for a normalized
     determinant already in total momentum q.  The Fock overlap under a
     site permutation is det(Q^dagger U_g Q), retaining its fermion sign.
@@ -71,12 +71,21 @@ def determinant_point_weights(g,Q,q):
     if np.linalg.norm(Q.conj().T@Q-np.eye(Q.shape[1]))>1e-8:
         raise ValueError('Expected orthonormal occupied orbitals')
     overlaps={};out={}
-    for label in little_irreps(g,q):
-        maps,coef=_points(g,label,q)
+    if gauge:
+        from fullpf_gauge_symmetry import little_irreps as gauge_irreps,point_actions
+        labels=gauge_irreps(g,q,Q.shape[1])
+    else:labels=little_irreps(g,q)
+    for label in labels:
+        if gauge:maps,coef,mask=point_actions(g,q,label,Q.shape[1])
+        else:
+            maps,coef=_points(g,label,q);mask=np.zeros(len(coef),bool)
         amp=0j
-        for m,c in zip(maps,coef):
-            key=m.tobytes()
-            if key not in overlaps:overlaps[key]=np.linalg.det(Q.conj().T@Q[np.argsort(m)])
+        for m,c,sg in zip(maps,coef,mask):
+            key=(m.tobytes(),bool(sg))
+            if key not in overlaps:
+                inv=np.argsort(m);U=Q[inv]
+                if sg:U=U*np.where(inv%6<3,1,-1)[:,None]
+                overlaps[key]=np.linalg.det(Q.conj().T@U)
             amp+=c*overlaps[key]
         if abs(amp.imag)>1e-8 or not -1e-8<=amp.real<=1+1e-8:
             raise ValueError('Invalid determinant projector weight')
@@ -144,7 +153,7 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None,irre
             chosen=_choose_units(units,scores,labels,keys,wanted,nf//2,n)
         if chosen is not None:
             if not check_point:break
-            ids=np.asarray(chosen).ravel();weight=determinant_point_weights(g,U[:,ids],plan['target_q'])[target_point]
+            ids=np.asarray(chosen).ravel();weight=determinant_point_weights(g,U[:,ids],plan['target_q'],plan.get('gauge_sectors',False))[target_point]
             candidates+=1
             if weight>best_weight:
                 best=(chosen,attempt);best_weight=weight
@@ -180,7 +189,7 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None,irre
         initial_q_verified=True,restricted_periodic72=periodic is not None,
         no_pairing_source=True,attempt=attempt)
     if check_point:
-        weights=determinant_point_weights(g,Q,plan['target_q'])
+        weights=determinant_point_weights(g,Q,plan['target_q'],plan.get('gauge_sectors',False))
         diagnostics.update(initial_point_weights=weights,initial_target_point_weight=weights[target_point],
                            initial_point_trials_requested=irrep_trials,initial_point_candidates=candidates,
                            initial_target_point_resolved=weights[target_point]>=.10)

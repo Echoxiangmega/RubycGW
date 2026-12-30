@@ -11,7 +11,7 @@ import numpy as np
 # lg_* labels refer to the actual ordinary little group at the selected q.
 # Legacy c3/A1/etc remain explicit fixed-sector choices.
 LG_POINTS = ('lg_A1','lg_A2','lg_B1','lg_B2','lg_E1','lg_E2') + tuple(f'lg_m{i}' for i in range(6))
-POINTS = ('none', 'c3', 'c3+', 'c3-', 'A1', 'A2', 'E') + LG_POINTS
+POINTS = ('none', 'c3', 'c3+', 'c3-', 'A1', 'A2', 'E') + LG_POINTS + tuple('sg_'+p[3:] for p in LG_POINTS)
 
 
 def momentum_vector(g, label):
@@ -205,8 +205,13 @@ class Sector:
         return self.point != 'E' and not self.point.startswith('lg_E')
 
 
-def projectors(g, momentum='gamma', point='none', tr=False, angle=0.):
+def projectors(g, momentum='gamma', point='none', tr=False, angle=0., nf=None):
     """Build P_q P_point. Reject point operations outside the little group."""
+    if point.startswith('sg_'):
+        if nf is None:nf=getattr(g,'_vmc_particle_number',None)
+        if nf is None:raise ValueError('Gauge-compensated projector requires fixed even particle number')
+        from fullpf_gauge_symmetry import gauge_projectors
+        return gauge_projectors(g,momentum,point,nf,tr,angle)
     q = momentum_vector(g, momentum)
     points, pc = _points(g, point, q)
     if not np.isfinite(angle) or (angle and not tr):

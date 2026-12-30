@@ -1,0 +1,6 @@
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 -0.5 0.5 12 max error 3.1646225226420963e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility 2x2 -0.5 0.5 18 max error 1.2246467991473532e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 0.5 0.5 12 max error 3.1646225226420963e-16
+Gauge roster 72 22 plain 27 gauge 36 TR-distinct 27
+Gauge roster 144 44 plain 36 gauge 44 TR-distinct 28
+Gauge roster 288 88 plain 81 gauge 96 TR-distinct 57

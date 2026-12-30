@@ -358,7 +358,8 @@ def save_tr_partner(row,result,threads):
     q=','.join(map(str,original['q']))
     p=projectors(t.g,q,original['point'],original['time_reversal'],original['phase'])
     partner=projectors(t.g,row['tr_partner_momentum'],row['tr_partner_point'])
-    if p.real or not np.array_equal(p.forward,partner.forward) or not np.allclose(p.coeff.conj(),partner.coeff,atol=1e-10,rtol=0):
+    if (p.real or not np.array_equal(p.forward,partner.forward) or not np.allclose(p.coeff.conj(),partner.coeff,atol=1e-10,rtol=0)
+            or not np.array_equal(getattr(p,'gauge_mask',None),getattr(partner,'gauge_mask',None))):
         raise ValueError('TR partner projector is not the exact conjugate')
     F,J,B=t.unpack(theta);transformed=t.pack(F.conj(),np.conjugate(J),B.conj())
     dest=Path(source).parent.parent/'TR_partner';dest.mkdir(exist_ok=True)
@@ -401,18 +402,23 @@ def options(a):
 def run_all(raw,root,a,steps,screen_samples,budget=2):
     raw=Path(raw).resolve();root=Path(root).resolve();a=options(a)
     verified=staged.complete_raw(raw)
-    g,_=geometry(verified[0])
-    rows=enumerate_sectors(g)
+    g,nf=geometry(verified[0])
+    if verified[0].get('gauge_sectors'):a['gauge_sectors']=True
+    gauge=bool(a.get('gauge_sectors'))
+    if gauge and (a['basis']!='off' or not a.get('order_competition_only')):raise ValueError('Gauge sectors require competition-only and basis off')
+    rows=enumerate_sectors(g,gauge,nf)
     screen=screen_raw(raw,root,a,rows,screen_samples,verified)
     meta=verified[0].get('momentum_seed') or {}
-    selected=select_shortlist(screen['sectors'],budget,meta.get('target_q'),meta.get('target_sector_id'))
+    tid=meta.get('target_sector_id')
+    if tid not in {r['id'] for r in rows}:tid=None
+    selected=select_shortlist(screen['sectors'],budget,meta.get('target_q'),tid)
     scheduled={r['id'] for r in selected}
     write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=sorted(scheduled),selection=selected,
         screening_only=bool(budget and budget<len(rows)),not_scheduled=[r['id'] for r in rows if r['id'] not in scheduled]))
     byid={r['id']:r for r in rows}
     for r in selected:run_candidate(raw,root,a,selected_row(byid[r['id']],r),steps)
 
-def build_plan(raw_root,output,V,seeds):
+def build_plan(raw_root,output,V,seeds,gauge=False):
     entries=[];cache={}
     for summary in sorted(Path(raw_root).resolve().rglob('raw/summary.json')):
         raw=summary.parent
@@ -420,10 +426,11 @@ def build_plan(raw_root,output,V,seeds):
         cfg,rep,sha=staged.complete_raw(raw)
         if V is not None and abs(float(cfg['V'])-V)>1e-9:continue
         if seeds and cfg['seed'] not in seeds:continue
-        key=tuple(cfg[k] for k in ('geometry','L1','L2','t','t1','t2'))
-        if key not in cache:
-            g,_=geometry(cfg);cache[key]=enumerate_sectors(g)
-        entries.append(dict(raw=str(raw),raw_sha=sha,V=cfg['V'],seed=cfg['seed'],model=screen_model(cfg),sectors=cache[key]))
+        g,nf=geometry(cfg);signed=bool(gauge or cfg.get('gauge_sectors'))
+        key=tuple(cfg[k] for k in ('geometry','L1','L2','t','t1','t2'))+(nf,signed)
+        if key not in cache:cache[key]=enumerate_sectors(g,signed,nf)
+        entries.append(dict(raw=str(raw),raw_sha=sha,V=cfg['V'],seed=cfg['seed'],model=screen_model(cfg),sectors=cache[key],
+                            **({'sector_search_dir':'gauge_sector_search'} if signed else {})))
     if not entries:raise ValueError('No completed raw states match the requested V/seeds')
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     if output.exists():raise ValueError('Plan already exists. Use a new path (array mapping must stay frozen)')
@@ -440,12 +447,14 @@ def build_shortlist_plan(source,output,budget):
     entries=staged.read(source)['entries'];out_entries=[]
     coverage=[]
     for e in entries:
-        raw=Path(e['raw']);root=raw.parent/'sector_search';screen=staged.read(root/'raw_sector_screen.json')
+        raw=Path(e['raw']);root=raw.parent/e.get('sector_search_dir','sector_search');screen=staged.read(root/'raw_sector_screen.json')
         cfg,_,_=checked_raw(e)
         check_screen(dict(e,model=screen_model(cfg)),screen)
         all_rows=e.get('all_sectors',e['sectors'])
         meta=cfg.get('momentum_seed') or {}
-        ranked=select_shortlist(screen['sectors'],budget,meta.get('target_q'),meta.get('target_sector_id'))
+        tid=meta.get('target_sector_id')
+        if tid not in {r['id'] for r in all_rows}:tid=None
+        ranked=select_shortlist(screen['sectors'],budget,meta.get('target_q'),tid)
         byid={r['id']:r for r in all_rows}
         selected=[byid[r['id']] for r in ranked]
         out_entries.append(dict(e,model=screen_model(cfg),all_sectors=all_rows,sectors=selected,selection=ranked))
@@ -480,6 +489,7 @@ def main(argv=None):
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
     p.add_argument('--optimal-tr-phase',action='store_true')
+    p.add_argument('--gauge-sectors',action='store_true',help='Resolve gauge-compensated point group (even Nf, competition-only)')
     p.add_argument('--projected-overlap-fraction',type=float,default=0.)
     p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
     p.add_argument('--order-competition-only',action='store_true')
@@ -488,13 +498,14 @@ def main(argv=None):
     if not 0<=z.sr_mixed_iterations<=300:p.error('Mixed SR iterations must be in 0..300')
     if z.write_plan is not None:
         if z.raw_root is None:p.error('--write-plan needs --raw-root')
-        return build_plan(z.raw_root,z.write_plan,z.V,z.seeds)
+        return build_plan(z.raw_root,z.write_plan,z.V,z.seeds,z.gauge_sectors)
     if z.write_shortlist_plan is not None:
         if z.plan is None:p.error('--write-shortlist-plan requires --plan')
         return build_shortlist_plan(z.plan,z.write_shortlist_plan,z.sector_budget)
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
     if z.sr_mixed_iterations:a['sr_mixed_iterations']=z.sr_mixed_iterations
     if z.optimal_tr_phase:a['optimal_tr_phase']=True
+    if z.gauge_sectors:a['gauge_sectors']=True
     if not 0<=z.projected_overlap_fraction<1:p.error('Projected overlap fraction must be in [0,1)')
     if z.projected_overlap_fraction:a['projected_overlap_fraction']=z.projected_overlap_fraction
     for k in ('order_micro','order_thin'):
@@ -509,12 +520,14 @@ def main(argv=None):
         p.error('Invalid steps, screen samples, budget or release jitter')
     if z.plan is not None:
         entries=staged.read(z.plan)['entries']
+        if any(r['id'].startswith('g') for e in entries for r in e['sectors']):a['gauge_sectors']=True
+        if a.get('gauge_sectors') and not z.screen_only and (a['basis']!='off' or not a.get('order_competition_only')):p.error('Gauge sectors require --basis off and --order-competition-only')
         if z.output is not None and len(entries)>1:p.error('--output applies to a single raw only; use default separate directories for multi-raw plan')
         if z.list_plan:
             print('index\tV\tseed\tq\tirrep\tweight\tweight_error\tPAV_E/N\tPAV_error\tstatus')
             j=0
             for e in entries:
-                raw=Path(e['raw']);root=z.output or raw.parent/'sector_search'
+                raw=Path(e['raw']);root=z.output or raw.parent/e.get('sector_search_dir','sector_search')
                 sr=staged.read(root/'raw_sector_screen.json') if (root/'raw_sector_screen.json').is_file() else {}
                 if sr:check_screen(e,sr)
                 checked={x['id']:x for x in sr.get('sectors',[])}
@@ -533,16 +546,18 @@ def main(argv=None):
             e,s=jobs[z.job_index]
         raw=Path(e['raw'])
         verified=checked_raw(e)
-        root=z.output or raw.parent/'sector_search'
+        root=z.output or raw.parent/e.get('sector_search_dir','sector_search')
         screen_raw(raw,root,a,e.get('all_sectors',e['sectors']),z.screen_samples,verified)
         if not z.screen_only:
             selection=next((r for r in e.get('selection',[]) if r['id']==s['id']),{})
             run_candidate(raw,root,a,selected_row(s,selection),z.sector_steps)
     elif z.raw is not None:
-        raw=z.raw.resolve();root=z.output or raw.parent/'sector_search'
+        raw=z.raw.resolve();cfg0=staged.read(raw/'config.json')
+        signed=bool(a.get('gauge_sectors') or cfg0.get('gauge_sectors'))
+        root=z.output or raw.parent/('gauge_sector_search' if signed else 'sector_search')
         if z.screen_only:
-            verified=staged.complete_raw(raw);g,_=geometry(verified[0])
-            screen_raw(raw,root,a,enumerate_sectors(g),z.screen_samples,verified)
+            verified=staged.complete_raw(raw);g,nf=geometry(verified[0])
+            screen_raw(raw,root,a,enumerate_sectors(g,bool(a.get('gauge_sectors') or verified[0].get('gauge_sectors')),nf),z.screen_samples,verified)
         else:run_all(raw,root,a,z.sector_steps,z.screen_samples,z.sector_budget)
     else:p.error('Supply --raw or --plan, or --raw-root with --write-plan')
     if a['auto_scan'] and not z.screen_only:

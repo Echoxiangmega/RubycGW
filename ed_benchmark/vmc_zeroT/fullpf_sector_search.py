@@ -14,7 +14,12 @@ from fullpf_symmetry import Sector,projectors,little_irreps,momentum_vector
 def momentum_label(g,q):
     return ','.join(str(Fraction(float(x)).limit_denominator(len(g.reps))) for x in q)
 
-def enumerate_sectors(g):
+def enumerate_sectors(g,gauge=False,nf=None):
+    if gauge:
+        from fullpf_gauge_symmetry import gauge_sectors
+        actual_nf=nf if nf is not None else getattr(g,'_vmc_particle_number',None)
+        if actual_nf is None:raise ValueError('Gauge sector roster requires fixed particle number')
+        return gauge_sectors(g,actual_nf)
     rows=[]
     for q0 in g.permitted_momenta():
         label=momentum_label(g,q0)
@@ -37,10 +42,11 @@ def conjugate_sector_pairs(rows):
     out={}
     for r in rows:
         q=key(r['q']);p=r['point']
-        if p.startswith('lg_m'):
-            n=sum(x['point'].startswith('lg_m') and key(x['q'])==q for x in rows)
+        if p.startswith(('lg_m','sg_m')):
+            prefix=p[:4]
+            n=sum(x['point'].startswith(prefix) and key(x['q'])==q for x in rows)
             if n<2:raise ValueError('Incomplete cyclic little-group irreps')
-            p=f'lg_m{(-int(p[4:]))%n}'
+            p=f'{prefix}{(-int(p[4:]))%n}'
         partner=lookup.get((key(-np.asarray(q)),p))
         if partner is None:raise ValueError(f'Missing TR-conjugate sector for {r["id"]}')
         out[r['id']]=partner
@@ -202,11 +208,13 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
                           numerator_per_site=0.,pav_E_per_site=None,pav_E_per_site_error=None))
                 coeff.append(None);continue
         entry=[]
-        for m,c in zip(sec.forward,sec.coeff):
+        mask=getattr(sec,'gauge_mask',None)
+        if mask is None:mask=np.zeros(len(sec.coeff),bool)
+        for m,c,sg in zip(sec.forward,sec.coeff,mask):
             if abs(c)<1e-15: continue
             key=tuple(m)
             if key not in maps: maps[key]=len(maps)
-            entry.append((maps[key],c))
+            entry.append((maps[key],c,sg))
         coeff.append(entry);result.append(dict(r))
     fw=np.asarray(list(maps),dtype=np.int64)
     # Evaluate each symmetry image after unsorted pullback (fermionic sign).
@@ -228,9 +236,15 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
         hratio=image_hpsi_over_raw(trial,theta,prep,combined,distinct[sl],z,raw,cfg['V'],v.batch,local)
         for j,entry in enumerate(coeff):
             if entry is None: continue
-            ix,c=zip(*entry)
-            w=ratio[:,ix]@np.asarray(c)
-            W[sl,j]=w;H[sl,j]=(hratio[:,ix]@np.asarray(c))/trial.g.Ns
+            ix,c,sg=zip(*entry)
+            if any(sg):
+                from fullpf_gauge_symmetry import parity_B
+                weights=np.asarray(c)[None,:]*np.where(np.asarray(sg)[None,:],parity_B(distinct[sl])[:,None],1)
+                W[sl,j]=np.sum(ratio[:,ix]*weights,axis=1)
+                H[sl,j]=np.sum(hratio[:,ix]*weights,axis=1)/trial.g.Ns
+            else:
+                w=ratio[:,ix]@np.asarray(c)
+                W[sl,j]=w;H[sl,j]=(hratio[:,ix]@np.asarray(c))/trial.g.Ns
     W,H=W[index],H[index]
     for j,r in enumerate(result):
         if coeff[j] is not None:

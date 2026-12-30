@@ -581,3 +581,8 @@ refine_scan.csv 和 refine_summary.json，其 remeasurement_plan
 不排除 PF 参数空间中的 pairing。这一路线不代替原来所有
 物理扇区、所有 raw seed 的独立扫描。实际72 PF两独立block
 和冻结 roster 均已通过测试。
+
+## 规范补偿点群
+
+对于 t1=-t2 的偶数 Nf，新可选 GAUGE_SECTORS=1 将普通小群进一步细分，
+见 [README_GAUGE_SECTORS_zh.md](README_GAUGE_SECTORS_zh.md)。

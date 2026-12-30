@@ -39,6 +39,7 @@ def make(a,seed,V):
     g,nf=runner.geometry(cfg);t=runner.make_trial(g,nf,cfg);t.pf_threads=a.threads
     t.slater_shells=a.jastrow_shells
     cfg.update(Ns=g.Ns,Nf=nf,nparam=t.nparam)
+    if getattr(a,'gauge_sectors',False):cfg['gauge_sectors']=True
     return t,cfg
 
 def chain(t,sec,a,seed,raw_burn=None):
@@ -140,6 +141,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
         if not opts.get(k):opts.pop(k,None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
     if not opts.get('competition_only',False):opts.pop('competition_only',None)
+    if not opts.get('gauge_sectors',False):opts.pop('gauge_sectors',None)
     if not opts.get('optimal_tr_phase',False) or level=='raw':opts.pop('optimal_tr_phase',None)
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
@@ -252,7 +254,7 @@ def scan(a,seed):
     from slater_periodic_chart import Chart,fold_seed,preset_seed,release
     for ind,V in enumerate(a.V_values):
         t,cfg=make(a,seed,V)
-        target=seed_plan(t.g,seed)
+        target=seed_plan(t.g,seed,getattr(a,'gauge_sectors',False),t.nf)
         chart=None
         folder=Path(a.output).resolve()/f'V_{V:g}'.replace('.','p')/seed
         folder.mkdir(parents=True,exist_ok=True)
@@ -263,6 +265,9 @@ def scan(a,seed):
             source=Path(a.start_raw_root).resolve()/f'V_{V:g}'.replace('.','p')/seed/'raw'
             src=read(source/'config.json');old=read(source/'summary.json')
             diag=src.get('momentum_seed')
+            # An ordinary raw roster has different random-index meanings.
+            # Do not pretend its saved state was the new gauge-targeted seed.
+            if bool(src.get('gauge_sectors'))!=bool(getattr(a,'gauge_sectors',False)):target=None
             if src.get('restricted_chart'):
                 chart=Chart(t,a.L1,a.L2,src['bloch_counts'])
             counts=chart.counts if chart is not None else None
@@ -313,11 +318,12 @@ def scan(a,seed):
                    correction_span=a.correction_span,raw_burn=a.raw_burn,rng_seed=a.rng_seed)
         for key in ('balanced_probability','local_filter','global_filter'):
             if getattr(a,key):ident[key]=getattr(a,key)
+        if getattr(a,'gauge_sectors',False):ident['gauge_sectors']=True
         if screenfile.exists():
             data=read(screenfile)
             if data.get('identity')!=ident:raise ValueError(f'Incompatible sector screen {screenfile}')
         else:
-            allrows=enumerate_sectors(t.g)
+            allrows=enumerate_sectors(t.g,getattr(a,'gauge_sectors',False),t.nf)
             c=chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
             data=screen(t,theta_full,allrows,V,a.sector_screen_samples,c,a.eval_burn,a.eval_thin,chart)
             data.update(identity=ident,seed=seed,V=V,raw=str(raw))
@@ -451,6 +457,7 @@ def parser():
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
     p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
     p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
+    p.add_argument('--gauge-sectors',action='store_true',help='Include verified gauge-compensated point irreps for fixed even Nf; LC/CO/CDW only')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP after optimizing its phase on the complex-state energy pool')
     p.add_argument('--projected-overlap-fraction',type=float,default=0.,help='Optional fraction of each projected VAP stage using overlap-only trust region before energy control')
     p.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
@@ -471,11 +478,12 @@ def main(argv=None):
     p=parser();a=p.parse_args(argv)
     if any(s.startswith('pf_') or s=='random_pair' for s in a.seeds):p.error('Slater-only: no pairing seeds')
     t,cfg=make(a,'normal',0.)
-    count=len(roster(t.g)) if a.random_seeds==-1 else a.random_seeds
+    if a.gauge_sectors and (t.nf%2 or not a.competition_only):p.error('Gauge sectors need even Nf and --competition-only')
+    count=len(roster(t.g,a.gauge_sectors,t.nf)) if a.random_seeds==-1 else a.random_seeds
     names=seed_candidates(a.seeds,count)
     if a.list_seeds:
         for i,name in enumerate(names):
-            r=seed_plan(t.g,name)
+            r=seed_plan(t.g,name,a.gauge_sectors,t.nf)
             print(f'{i}\t{name}'+('' if r is None else f'\t{r["target_momentum"]}\t{r["target_point"]}\t{r["background"]}'))
         return
     if a.output is None:p.error('Supply --output')

@@ -122,6 +122,8 @@ def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
                           accumulated=acc,pair_basis='off')
 
 def measure(trial,theta,x,logs,sec,out,chains,engine='auto',subgroup=None,competition_only=False):
+    if getattr(sec,'gauge_mask',None) is not None and np.any(sec.gauge_mask) and (not competition_only or engine=='direct'):
+        raise ValueError('Gauge-compensated correlations require native/embedding competition-only LC/CO/CDW')
     if competition_only and engine=='direct':raise ValueError('Competition-only is supported by native or embedding engines; direct is the full reference')
     if engine in ('native','auto'):
         from slater_correlations_native import measure_native

@@ -39,7 +39,7 @@ def config(a,seed,V):
                 pf_engine='fused',kernel_backend='numba',amplitude_kernel='cached',
                 pf_threads=a.opts['threads'],random_kind='mixed',periodic_random_kind=a.random_kind,
                 random_amplitude=a.random_amplitude,derivative_kernel='auto',
-                optimizer='sr',direction=a.direction,scan_mode=a.scan_mode)
+                optimizer='sr',direction=a.direction,scan_mode=a.scan_mode,**({'gauge_sectors':True} if getattr(a,'gauge_sectors',False) else {}))
 
 
 def namespace(a,level,steps,seed):
@@ -154,6 +154,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
                  'fullpf_projected.py','fullpf_projected_sampler.py','fullpf_symmetry.py','run_fullpf_vap.py',
                  'measure_fullpf_vap.py','../native_ed/geometry.py'):
         sources[name]=hashlib.sha256((here/name).read_bytes()).hexdigest()
+    if hasattr(sec,'gauge_mask'):sources['fullpf_gauge_symmetry.py']=hashlib.sha256((here/'fullpf_gauge_symmetry.py').read_bytes()).hexdigest()
     if getattr(v,'optimal_tr_phase',False):sources['fullpf_tr_phase.py']=hashlib.sha256((here/'fullpf_tr_phase.py').read_bytes()).hexdigest()
     report.update(source_hashes=sources,Ns=full.g.Ns,Nf=full.nf,geometry=cfg['geometry'],L1=cfg['L1'],L2=cfg['L2'],
                   t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],V=cfg['V'],backflow=cfg['backflow'],
@@ -309,7 +310,7 @@ def scan_seed(a,seed):
         full=runner.make_trial(g,nf,cfg);p=periodic_trial(full,cfg)
         if a.random_kind=='sector_irrep':
             from slater_sector_seeds import pf_plan
-            seed_plan=pf_plan(g,seed)
+            seed_plan=pf_plan(g,seed,getattr(a,'gauge_sectors',False),nf)
         else:seed_plan=target_plan(g,seed) if a.random_kind=='sector' else None
         if seed_plan is not None and (a.sector_mode=='fixed' or a.start_periodic_run):
             raise ValueError('Targeted random seeds require sector-mode all/raw-only, no imported start')
@@ -434,6 +435,7 @@ def main(argv=None):
     parser.add_argument('--seeds',nargs='+',default=PRESETS)
     parser.add_argument('--random-seeds',type=int,default=20)
     parser.add_argument('--seed-index',type=int);parser.add_argument('--list-seeds',action='store_true')
+    parser.add_argument('--gauge-sectors',action='store_true',help='Even-N gauge-compensated point group, competition-only in all-sector mode')
     parser.add_argument('--random-kind',choices=['mixed','normal','pair','sector','sector_irrep'],default='mixed')
     parser.add_argument('--random-amplitude',type=float,default=.5)
     parser.add_argument('--irrep-start-trials',type=int,default=0,help='Try exact point-irrep-weighted determinant shells per targeted random seed (0 retains old starts)')
@@ -473,12 +475,18 @@ def main(argv=None):
     staged.add_options(parser)
     a=parser.parse_args(argv)
     g=None;planner=None
+    if a.gauge_sectors and a.sector_mode=='fixed':parser.error('Gauge sectors require all/raw-only mode, or use run_gauge_vmc_sector.py')
+    if a.gauge_sectors and a.sector_mode=='all' and (a.basis!='off' or not a.order_competition_only):
+        parser.error('Gauge all-sector measurements require --basis off and --order-competition-only')
+    if a.gauge_sectors and a.random_kind!='sector_irrep' and a.random_seeds!=0:
+        parser.error('Use RANDOM_KIND=sector_irrep for gauge-aware random seeds')
     if a.random_kind in ('sector','sector_irrep'):
-        g,_=runner.geometry(dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,filling=a.filling,nf=a.nf))
+        g,ng=runner.geometry(dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,filling=a.filling,nf=a.nf))
+        if a.gauge_sectors and ng%2:parser.error('Gauge sectors require even Nf')
         if a.random_kind=='sector_irrep':
             from slater_sector_seeds import pf_plan,roster
-            planner=pf_plan
-            if a.random_seeds==-1:a.random_seeds=len(roster(g))
+            planner=lambda g,seed:pf_plan(g,seed,a.gauge_sectors,ng)
+            if a.random_seeds==-1:a.random_seeds=len(roster(g,a.gauge_sectors,ng))
         else:
             from momentum_stratified_seeds import target_plan
             planner=target_plan
@@ -503,6 +511,7 @@ def main(argv=None):
     if any(v is not None and not 0<=v<=300 for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):parser.error('Mixed SR iterations must be in 0..300')
     if a.sr_mixed_iterations:a.opts['sr_mixed_iterations']=a.sr_mixed_iterations
     if a.optimal_tr_phase:a.opts['optimal_tr_phase']=True
+    if a.gauge_sectors:a.opts['gauge_sectors']=True
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.sector_mode!='all'):parser.error('Projected overlap fraction needs 0<=fraction<1 in all-sector mode')
     if a.projected_overlap_fraction:a.opts['projected_overlap_fraction']=a.projected_overlap_fraction
     for k in ('order_micro','order_thin'):

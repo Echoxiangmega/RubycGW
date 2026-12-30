@@ -60,6 +60,33 @@ def _pull(inverse, x):
     return out
 
 
+
+@jit
+def _gauge_parity(x):
+    n=0
+    for i in x:n+=int(i%6>=3)
+    return 1-2*(n%2)
+
+@jit
+def _signed_image_logs(logs,x,mask):
+    if mask is not None and _gauge_parity(x)<0:
+        for h in range(len(logs)):
+            if mask[h]:logs[h]+=1j*np.pi
+    return logs
+
+def apply_gauge_logs(logs,sector,occ):
+    mask=getattr(sector,'gauge_mask',None)
+    if mask is not None and np.any(mask):
+        odd=((np.asarray(occ)%6>=3).sum(axis=1)%2).astype(bool)
+        logs[np.ix_(odd,np.asarray(mask,bool))]+=1j*np.pi
+    return logs
+
+def intrinsic_log_and_coeff(sec,x,h,log):
+    mask=getattr(sec,'gauge_mask',None)
+    if mask is not None and mask[h] and int(np.sum(np.asarray(x)%6>=3))%2:
+        return log-1j*np.pi,-sec.coeff[h]
+    return log,sec.coeff[h]
+
 @jit
 def _images(s, constant, inverse, rows):
     out = np.empty((len(rows), len(inverse)), np.complex128)
@@ -77,7 +104,7 @@ def image_logs(prepared, sector, occ):
     if rows.ndim != 2 or rows.shape[1] != trial.nf or not len(rows):
         raise ValueError('Invalid image roots')
     blocks = np.array_split(rows, min(trial.pf_threads, len(rows)))
-    return np.vstack(_map(run, blocks, trial.pf_threads))
+    return apply_gauge_logs(np.vstack(_map(run, blocks, trial.pf_threads)),sector,rows)
 
 
 @jit
@@ -114,7 +141,7 @@ def correction_schedule(burn, thin, frames, micro, span):
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          boundaries, burn, thin, frames, direct, global_filter, local_filter):
+          boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
@@ -159,7 +186,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
             accepted += 1
         else:
             cost += 1
-            ly = _root_logs(s, _pull(inverse,y), constant)
+            ly = _signed_image_logs(_root_logs(s, _pull(inverse,y), constant),y,gauge_mask)
             b, dy, sy, cy = _parts(ly, coeff, real)
             nodes += int(dy == 0)
             delta = cy-corr
@@ -313,7 +340,7 @@ class ProjectedSampler:
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,
                          self.direct,getattr(self.trial,'global_filter',False),
-                         getattr(self.trial,'local_filter',False))
+                         getattr(self.trial,'local_filter',False),getattr(sec,'gauge_mask',None))
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()

@@ -1,0 +1,8 @@
+/workspace/scratch/39147d252809/RubycGW/ed_benchmark/vmc_zeroT/slater_projected.py:454: NumbaPerformanceWarning: '@' is faster on contiguous arrays, called on (Array(complex128, 2, 'C', False, aligned=True), Array(complex128, 2, 'A', False, aligned=True))
+  log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,rawlog,True,field)
+slater sg_A1 TR False sparse False image nodes 0 PASS
+pfaffian sg_A1 TR False sparse False image nodes 0 PASS
+slater sg_A1 TR True sparse False image nodes 0 PASS
+pfaffian sg_A1 TR True sparse False image nodes 0 PASS
+slater sg_A2 TR False sparse True image nodes 528 PASS
+pfaffian sg_A2 TR False sparse True image nodes 528 PASS

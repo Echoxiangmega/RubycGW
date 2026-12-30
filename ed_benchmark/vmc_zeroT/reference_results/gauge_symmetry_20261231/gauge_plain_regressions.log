@@ -1,0 +1,28 @@
+==== test_slater_symmetry.py
+PASS signed determinant/projected local energy/finite-difference derivative
+PASS odd-particle seed target and completeness
+PASS projected nodes
+/workspace/scratch/39147d252809/RubycGW/ed_benchmark/vmc_zeroT/slater_correlations_native.py:88: NumbaPerformanceWarning: '@' is faster on contiguous arrays, called on (Array(complex128, 2, 'C', False, aligned=True), Array(complex128, 2, 'A', False, aligned=True))
+  green=s[0]@inv if safe else np.empty((0,0),np.complex128)
+PASS native/direct/embedding coherent correlation matrices
+==== test_fullpf_projected_correlations.py
+gamma c3 True True nodes 0 image nodes 0 max error 1.1102270375142258e-15
+K c3+ False True nodes 0 image nodes 0 max error 5.859634131693195e-16
+off none False False nodes 0 image nodes 0 max error 3.8859207900619657e-16
+gamma A2 False False nodes 0 image nodes 0 max error 1.8873808718876887e-15
+gamma A1 True True nodes 27 image nodes 0 max error 7.771568727568498e-16
+gamma none False False nodes 141 image nodes 24 max error 2.7879758679332684e-17
+==== test_symmetry_projection.py
+symmetry projection tests: PASS
+group_order = 18 commutator_error = 1.0219702850613028e-15
+ED E0 = -7.09746459272753 random target-sector weight = 0.057261274301727505
+==== test_fullpf_sector_search.py
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 -0.5 0.5 9
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 0.5 0.5 12
+PASS real raw MC all-sector shared screen 1.2560739669470201e-15 2.5018537765542007e-16
+PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0 9
+PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained
+==== test_real_tr_sr.py
+woodbury direction relative error 4.7099837858919194e-15
+cg direction relative error 2.1184370816640788e-08
+PASS: exact TR projection design and SR, no duplicate real Jacobian

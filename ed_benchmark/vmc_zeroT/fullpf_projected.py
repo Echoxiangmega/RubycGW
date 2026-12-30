@@ -1,7 +1,7 @@
 """Coherent local energy and analytic SR for a projected unrestricted Pfaffian."""
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
-from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
+from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs, apply_gauge_logs, intrinsic_log_and_coeff
 from fullpf_joint import add_projected_row, jastrow_features
 from fullpf_sr import PfDesign, RealTRDesign, _design_array
 
@@ -104,7 +104,7 @@ def image_energy_logs(prep, sector, occ, v, batch):
                 local[i,sl] = _energy(s,roots[sl],t.edge_i,t.edge_j,t.edge_t,float(v),
                                       False,None,None,work,None,signed)[0]
     _map(run,np.array_split(np.arange(m),min(t.pf_threads,m)),t.pf_threads)
-    return logs,local
+    return apply_gauge_logs(logs,sector,occ),local
 
 
 @jit
@@ -344,7 +344,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     for failed in _map(run,blocks,t.pf_threads):
         for i,roots,ops,scale,a,wa,wd in failed:
             for x,h in zip(roots,ops):
-                e,d = _fallback(t,theta,prep,x,logs[i,h],sector.coeff[h],scale,v,grad)
+                log0,coef0=intrinsic_log_and_coeff(sector,occ[i],h,logs[i,h])
+                e,d = _fallback(t,theta,prep,x,log0,coef0,scale,v,grad)
                 # Even if one image is a node it can have nonzero H psi.
                 # In that case both weights use the complete sum.
                 if paired:

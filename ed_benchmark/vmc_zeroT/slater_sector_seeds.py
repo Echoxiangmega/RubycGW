@@ -5,10 +5,11 @@ from fullpf_sector_search import enumerate_sectors,conjugate_sector_pairs
 from momentum_stratified_seeds import target_plan,BACKGROUNDS
 from periodic72_ansatz import RANDOM_PATTERN
 
-def _roster(g):
-    cached=getattr(g,'_vmc_tr_sector_roster',None)
+def _roster(g,gauge=False,nf=None):
+    keyname='_vmc_gauge_tr_sector_roster' if gauge else '_vmc_tr_sector_roster'
+    cached=getattr(g,keyname,None)
     if cached is not None:return cached
-    rows=enumerate_sectors(g);partners=conjugate_sector_pairs(rows)
+    rows=enumerate_sectors(g,gauge,nf);partners=conjugate_sector_pairs(rows)
     groups={}
     for r in rows:
         q=tuple(np.round(r['q'],10))
@@ -20,30 +21,31 @@ def _roster(g):
     priorities=[(0.,0.),(0.,.5),(.5,0.),(.5,.5),(round(1/3,10),)*2]
     keys=list(dict.fromkeys([k for k in priorities if k in groups]+sorted(groups)))
     value=tuple(groups[k][i] for i in range(max(map(len,groups.values()))) for k in keys if i<len(groups[k]))
-    g._vmc_tr_sector_roster=value
+    setattr(g,keyname,value)
     return value
 
-def roster(g):
+def roster(g,gauge=False,nf=None):
     # Callers are free to decorate rows; never expose the cached dictionaries.
-    return copy.deepcopy(list(_roster(g)))
+    return copy.deepcopy(list(_roster(g,gauge,nf)))
 
-def plan(g,seed):
+def plan(g,seed,gauge=False,nf=None):
     m=RANDOM_PATTERN.fullmatch(seed)
     if not m:return None
-    i=int(m[1]);rows=_roster(g);r=rows[i%len(rows)]
+    i=int(m[1]);rows=_roster(g,gauge,nf);r=rows[i%len(rows)]
     original=target_plan(g,seed)
     return dict(original,target_momentum=r['momentum'],target_q=r['q'].copy(),
                 target_point=r['point'],target_sector_id=r['id'],
-                tr_distinct_sectors=len(rows),background=BACKGROUNDS[(i+i//len(rows))%len(BACKGROUNDS)])
+                tr_distinct_sectors=len(rows),background=BACKGROUNDS[(i+i//len(rows))%len(BACKGROUNDS)],
+                **({'gauge_sectors':True} if gauge else {}))
 
-def pf_plan(g,seed):
+def pf_plan(g,seed,gauge=False,nf=None):
     """Same q/irrep roster, with the actual invariant-pair-chart test.
 
     Keep the original Slater plan metadata/restart signature unchanged.
     A full determinant can carry nonzero 72-cell character, whereas an
     invariant Pf pair matrix cannot. Recompute for the roster's actual q.
     """
-    p=plan(g,seed)
+    p=plan(g,seed,gauge,nf)
     if p is None:return None
     supercell=np.array([[2,2],[-2,4]])
     v=supercell.T@np.asarray(p['target_q'])

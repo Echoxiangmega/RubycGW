@@ -6,6 +6,7 @@ distribution, corrected by an exact outer Metropolis test.
 """
 import numpy as np
 from fullpf_kernels import jit, _map, proposals, balance_choices, parameters, _stable, _empty_on_filled, _balanced_on_filled
+from fullpf_projected_sampler import _signed_image_logs, _gauge_parity, intrinsic_log_and_coeff, apply_gauge_logs
 from fullpf_projected_sampler import _parts, _pick, _pull, coherent_logs, correction_schedule
 from fullpf_projected import ProjectedPool, sr_system
 from slater_sparse_ratios import incoming,jastrow_field,jastrow_change,work_arrays,changed_rows,small_det,green_ratio as sparse_ratio
@@ -52,7 +53,7 @@ def _root(s,x,constant):
     return _logdet(_matrix(s,x,_filled(len(s[0]),x)))+_jastrow(s,x,constant)
 
 @jit
-def _images(s,inverse,x,constant,shared_j=False):
+def _images(s,inverse,x,constant,shared_j=False,gauge_mask=None):
     logs=np.empty(len(inverse),np.complex128)
     if shared_j:
         j0=_jastrow(s,x,constant)
@@ -61,7 +62,7 @@ def _images(s,inverse,x,constant,shared_j=False):
             logs[h]=_logdet(_matrix(s,y,_filled(len(s[0]),y)))+j0
     else:
         for h in range(len(inverse)):logs[h]=_root(s,inverse[h,x],constant)
-    return logs
+    return _signed_image_logs(logs,x,gauge_mask)
 
 @jit
 def _image_batch(s,inverse,x,constant,shared_j=False):
@@ -72,8 +73,8 @@ def _image_batch(s,inverse,x,constant,shared_j=False):
 def image_logs(prep,sector,occ):
     occ=np.ascontiguousarray(occ,np.int64)
     shared=len(sector.coeff)>1 and _invariant_jastrow(prep.trial,sector)
-    return np.vstack(_map(lambda x:_image_batch(parameters(prep),sector.inverse,x,prep.jconstant,shared),
-                          np.array_split(occ,min(prep.trial.pf_threads,len(occ))),prep.trial.pf_threads))
+    return apply_gauge_logs(np.vstack(_map(lambda x:_image_batch(parameters(prep),sector.inverse,x,prep.jconstant,shared),
+                          np.array_split(occ,min(prep.trial.pf_threads,len(occ))),prep.trial.pf_threads)),sector,occ)
 
 @jit
 def _hop(s,x,n,a,inv,slot,dst):
@@ -272,7 +273,7 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
 
 @jit
 def _walk(s,constant,inverse,forward,coeff,real,start,logs,
-          slots,empties,glob,repl,logu,balance,pick,outer,bounds,warm,stride,frames,local_filter,global_filter,shared_j=False):
+          slots,empties,glob,repl,logu,balance,pick,outer,bounds,warm,stride,frames,local_filter,global_filter,shared_j=False,gauge_mask=None):
     x=start.copy();a,den,scale,corr=_parts(logs,coeff,real)
     saved=np.empty((frames,len(x)),np.int64)
     amplitudes=np.empty((frames,len(coeff)),np.complex128)
@@ -288,7 +289,7 @@ def _walk(s,constant,inverse,forward,coeff,real,start,logs,
         y=np.sort(forward[idx,z])
         if np.array_equal(x,y):accepted+=1
         else:
-            ly=_images(s,inverse,y,constant,shared_j)
+            ly=_images(s,inverse,y,constant,shared_j,gauge_mask)
             b,dy,sy,cy=_parts(ly,coeff,real)
             nodes+=int(dy==0)
             if outer[step]<cy-corr:
@@ -344,7 +345,7 @@ class SlaterSampler:
         pick=self.rng.random(shape);outer=np.log(self.rng.random(shape))
         def run(i):
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,self.occ[i],logs[i],
-                         slots[i],empty[i],glob[i],repl,logu[i],balance[i],pick[i],outer[i],bounds,warm,stride,frames,self.local_filter,self.global_filter,shared_j)
+                         slots[i],empty[i],glob[i],repl,logu[i],balance[i],pick[i],outer[i],bounds,warm,stride,frames,self.local_filter,self.global_filter,shared_j,getattr(sec,'gauge_mask',None))
         res=_map(run,list(range(self.chains)),t.pf_threads)
         occ=np.stack([v[0] for v in res],axis=1).reshape(samples,-1)
         logs=np.stack([v[1] for v in res],axis=1).reshape(samples,-1)
@@ -435,7 +436,7 @@ def _add_derivative(s,x,inv,green,bm,targets,nb,weight,z,index,factor,norb):
 
 @jit
 def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,grad,
-                bm,targets,jm,jr,jc,nb,shared_j,index,factor,norb,out,z,j):
+                bm,targets,jm,jr,jc,nb,shared_j,index,factor,norb,out,z,j,gauge_mask=None):
     bad=np.zeros((len(occ),len(coeff)),np.bool_)
     reverse=incoming(s);work=work_arrays(reverse)
     field=np.empty(len(s[0]))
@@ -443,14 +444,16 @@ def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,
         field0=jastrow_field(s,occ[i]) if shared_j else field
         aa,den,scale,_=_parts(logs[i],coeff,real)
         if den==0:raise ValueError('Projected root is a node')
+        gp=_gauge_parity(occ[i]) if gauge_mask is not None else 1
         for h in range(len(coeff)):
             if coeff[h]==0:continue
             x=inverse[h,occ[i]]
+            rawlog=logs[i,h]-(1j*np.pi if gp<0 and gauge_mask is not None and gauge_mask[h] else 0j)
             if shared_j:
                 field[inverse[h]]=field0
-                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,logs[i,h],True,field)
+                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,rawlog,True,field)
             else:
-                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,logs[i,h],True)
+                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,rawlog,True)
             if not np.isfinite(el) or (grad and not safe):
                 bad[i,h]=True;continue
             out[i]+=aa[h]*el
@@ -482,13 +485,14 @@ def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072,chart=None,image
             return lo,_cached_energy(sec.coeff,sec.real,logs[sl],image_energy[sl],out[sl])
         return lo,_eval_chunk(s,p.jconstant,sec.inverse,sec.coeff,sec.real,occ[sl],logs[sl],
             t.edge_i,t.edge_j,t.edge_t,V,grad,t.bmats,t.btargets,t.jmats,t.jrows,t.jconstants,t.nb,shared_j,index,factor,norb,
-            out[sl],z[sl],j[sl])
+            out[sl],z[sl],j[sl],getattr(sec,'gauge_mask',None))
     from fullpf_projected import _fallback
     for lo,bad in _map(run,list(zip(cuts[:-1],cuts[1:])),t.pf_threads):
         for ii,h in zip(*np.nonzero(bad)):
             i=lo+ii;x=sec.inverse[h,occ[i]]
             _,_,scale,_=_parts(logs[i],sec.coeff,sec.real)
-            e,d=_fallback(t,theta,p,x,logs[i,h],sec.coeff[h],scale,V,grad)
+            log0,coef0=intrinsic_log_and_coeff(sec,occ[i],h,logs[i,h])
+            e,d=_fallback(t,theta,p,x,log0,coef0,scale,V,grad)
             out[i]+=e
             if grad:
                 if chart is None:z[i]+=d[:t.norb+t.nb]
@@ -538,7 +542,7 @@ def image_energy_logs(prep,sec,occ,V):
     t=prep.trial;s=parameters(prep);shared_j=len(sec.coeff)>1 and _invariant_jastrow(t,sec)
     rr=_map(lambda x:_screen_chunk(s,prep.jconstant,sec.inverse,x,t.edge_i,t.edge_j,t.edge_t,V,shared_j),
             np.array_split(occ,min(len(occ),t.pf_threads)),t.pf_threads)
-    return np.vstack([r[0] for r in rr]),np.vstack([r[1] for r in rr])
+    return apply_gauge_logs(np.vstack([r[0] for r in rr]),sec,occ),np.vstack([r[1] for r in rr])
 
 
 def screen(trial,theta,rows,V,samples,chain,burn,thin,chart=None):
@@ -557,11 +561,13 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin,chart=None):
                 if 'zero by Bloch' not in str(e):raise
                 entries.append(None);continue
         entry=[]
-        for m,c in zip(sec.forward,sec.coeff):
+        mask=getattr(sec,'gauge_mask',None)
+        if mask is None:mask=np.zeros(len(sec.coeff),bool)
+        for m,c,sg in zip(sec.forward,sec.coeff,mask):
             if abs(c)<1e-15:continue
             key=tuple(m)
             if key not in maps:maps[key]=len(maps)
-            entry.append((maps[key],c))
+            entry.append((maps[key],c,sg))
         entries.append(entry)
     fw=np.asarray(list(maps),np.int64)
     sec=Sector(fw,np.argsort(fw,axis=1),np.ones(len(fw),complex),False,None,'none',0.)
@@ -581,8 +587,15 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin,chart=None):
             h[i,k]=v*np.exp(-1j*raw[start+i].imag)
         for j,entry in enumerate(entries):
             if entry is None:continue
-            ids,c=zip(*entry);W[start:stop,j]=ratio[:,ids]@np.asarray(c)
-            H[start:stop,j]=h[:,ids]@np.asarray(c)/t.g.Ns
+            ids,c,sg=zip(*entry)
+            if any(sg):
+                from fullpf_gauge_symmetry import parity_B
+                weights=np.asarray(c)[None,:]*np.where(np.asarray(sg)[None,:],parity_B(x)[:,None],1)
+                W[start:stop,j]=np.sum(ratio[:,ids]*weights,axis=1)
+                H[start:stop,j]=np.sum(h[:,ids]*weights,axis=1)/t.g.Ns
+            else:
+                W[start:stop,j]=ratio[:,ids]@np.asarray(c)
+                H[start:stop,j]=h[:,ids]@np.asarray(c)/t.g.Ns
     raw_el=evaluate(t,theta,chain.sector,pool.occ,pool.logs,V)[0]/t.g.Ns
     wr=float(np.max(abs(W.sum(axis=1)-1)))
     hr=float(np.max(abs(H.sum(axis=1)-raw_el)))
