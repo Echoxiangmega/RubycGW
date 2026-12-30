@@ -1,0 +1,289 @@
+{
+  "sg_A1": {
+    "summary": {
+      "E_per_site": -0.3500406584718192,
+      "chain_error_per_site": 0.0004349940648843042,
+      "samples": 8192,
+      "steps_completed": 12,
+      "energy_ess_estimate": 2076.087232857735,
+      "energy_split_rhat": 1.0100545576255253,
+      "variance_per_site": 0.05656160635308289,
+      "competition_LC_opposite_intertriangle_qmax": 0.35688037684227325,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.014170256079487327,
+      "competition_CO_full_intertriangle_qmax": 0.02936158558907798,
+      "competition_CO_full_intertriangle_qmax_error": 0.004225357863847375,
+      "competition_LC_opposite_qmax": 0.37499677516012475
+    },
+    "quantum_numbers": {
+      "particle_number": 44,
+      "fermion_parity": 1,
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "unitary_checks": {
+        "T1": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 2.0722457644448301e-16,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 1.472877282518059e-15,
+          "norm_residual_squared_estimate": 0.0
+        },
+        "T2": {
+          "overlap_real": -1.0000000000000004,
+          "overlap_imag": 9.567553118338671e-18,
+          "overlap_real_error": 2.537972372266749e-16,
+          "overlap_imag_error": 1.6748728313653656e-17,
+          "target_real": -1.0,
+          "target_imag": -1.2246467991473532e-16,
+          "sampled_residual_rms": 1.671332324400862e-15,
+          "norm_residual_squared_estimate": -8.881784197001252e-16
+        },
+        "gauge_C2": {
+          "overlap_real": 1.0,
+          "overlap_imag": -9.567553118338708e-18,
+          "overlap_real_error": 2.944134386401299e-16,
+          "overlap_imag_error": 1.2780890700734673e-17,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 2.7210735882534485e-15,
+          "norm_residual_squared_estimate": 0.0,
+          "power_phase": 1,
+          "closest_eigenvalue_real": 1.0,
+          "closest_eigenvalue_imag": 0.0,
+          "distance_to_closest_eigenvalue": 9.567553118338708e-18,
+          "note": "Imposed signed symmetry"
+        },
+        "little_mirror": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 1.162703129528359e-16,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 7.021666937153402e-16,
+          "norm_residual_squared_estimate": 0.0
+        }
+      },
+      "momentum_q": [
+        0.0,
+        0.5
+      ],
+      "point_irrep": "sg_A1",
+      "time_reversal": {
+        "projected": true,
+        "T_squared": 1,
+        "overlap_real": 1.0,
+        "overlap_imag": 1.1289712679639664e-16,
+        "overlap_abs": 1.0,
+        "real_gauge_residual_rms": 1.662883669798582e-16,
+        "note": "Overlap phase is gauge dependent; modulus 1 means invariant up to phase. No spin quantum number in spinless model."
+      }
+    }
+  },
+  "sg_A1_realpi2": {
+    "summary": {
+      "E_per_site": -0.35342667756357016,
+      "chain_error_per_site": 0.0002176935597010224,
+      "samples": 8192,
+      "steps_completed": 12,
+      "energy_ess_estimate": 3024.8244551354533,
+      "energy_split_rhat": 1.0068915437627424,
+      "variance_per_site": 0.02063957792757256,
+      "competition_LC_opposite_intertriangle_qmax": 0.387430363742585,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.011356434402834332,
+      "competition_CO_full_intertriangle_qmax": 0.02778914950711671,
+      "competition_CO_full_intertriangle_qmax_error": 0.005060217948826682,
+      "competition_LC_opposite_qmax": 0.4056329090644778
+    },
+    "quantum_numbers": {
+      "particle_number": 44,
+      "fermion_parity": 1,
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "unitary_checks": {
+        "T1": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 6.30564305489428e-17,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 5.438959822042073e-16,
+          "norm_residual_squared_estimate": 0.0
+        },
+        "T2": {
+          "overlap_real": -1.0,
+          "overlap_imag": -7.654042494670968e-18,
+          "overlap_real_error": 9.352780096774449e-17,
+          "overlap_imag_error": 1.4996278694005977e-17,
+          "target_real": -1.0,
+          "target_imag": -1.2246467991473532e-16,
+          "sampled_residual_rms": 7.219131261364086e-16,
+          "norm_residual_squared_estimate": 0.0
+        },
+        "gauge_C2": {
+          "overlap_real": 1.0,
+          "overlap_imag": -1.913510623667723e-18,
+          "overlap_real_error": 2.409382828239947e-16,
+          "overlap_imag_error": 1.0731300065871632e-17,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 2.2443163200915643e-15,
+          "norm_residual_squared_estimate": 0.0,
+          "power_phase": 1,
+          "closest_eigenvalue_real": 1.0,
+          "closest_eigenvalue_imag": 0.0,
+          "distance_to_closest_eigenvalue": 1.913510623667723e-18,
+          "note": "Imposed signed symmetry"
+        },
+        "little_mirror": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 8.917525927715206e-17,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 6.280369834735101e-16,
+          "norm_residual_squared_estimate": 0.0
+        }
+      },
+      "momentum_q": [
+        0.0,
+        0.5
+      ],
+      "point_irrep": "sg_A1",
+      "time_reversal": {
+        "projected": true,
+        "T_squared": 1,
+        "overlap_real": 1.0,
+        "overlap_imag": 1.301187224094063e-16,
+        "overlap_abs": 1.0,
+        "real_gauge_residual_rms": 1.7852141435011228e-16,
+        "note": "Overlap phase is gauge dependent; modulus 1 means invariant up to phase. No spin quantum number in spinless model."
+      }
+    }
+  },
+  "sg_B1": {
+    "summary": {
+      "E_per_site": -0.3537360148323218,
+      "chain_error_per_site": 0.00020988878185331414,
+      "samples": 8192,
+      "steps_completed": 12,
+      "energy_ess_estimate": 3630.4015708530956,
+      "energy_split_rhat": 1.0046044563479475,
+      "variance_per_site": 0.023027277511893717,
+      "competition_LC_opposite_intertriangle_qmax": 0.4058011112672804,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.015856368496092742,
+      "competition_CO_full_intertriangle_qmax": 0.022351502684210493,
+      "competition_CO_full_intertriangle_qmax_error": 0.0026457789486344727,
+      "competition_LC_opposite_qmax": 0.4237534244805531
+    },
+    "quantum_numbers": {
+      "particle_number": 44,
+      "fermion_parity": 1,
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_B1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "unitary_checks": {
+        "T1": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 9.352780096774449e-17,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 7.691850745534255e-16,
+          "norm_residual_squared_estimate": 0.0
+        },
+        "T2": {
+          "overlap_real": -0.9999999999999999,
+          "overlap_imag": -1.913510623667725e-18,
+          "overlap_real_error": 9.768660215493604e-17,
+          "overlap_imag_error": 1.7708521110717995e-17,
+          "target_real": -1.0,
+          "target_imag": -1.2246467991473532e-16,
+          "sampled_residual_rms": 7.881447834230169e-16,
+          "norm_residual_squared_estimate": 2.220446049250313e-16
+        },
+        "gauge_C2": {
+          "overlap_real": -1.0000000000000002,
+          "overlap_imag": -7.654042494670959e-18,
+          "overlap_real_error": 2.599883235277154e-16,
+          "overlap_imag_error": 1.0195097110807383e-17,
+          "target_real": -1.0,
+          "target_imag": -0.0,
+          "sampled_residual_rms": 2.3513945778044803e-15,
+          "norm_residual_squared_estimate": -4.440892098500626e-16,
+          "power_phase": 1,
+          "closest_eigenvalue_real": -1.0,
+          "closest_eigenvalue_imag": 1.2246467991473532e-16,
+          "distance_to_closest_eigenvalue": 2.5736100811461196e-16,
+          "note": "Imposed signed symmetry"
+        },
+        "little_mirror": {
+          "overlap_real": 1.0,
+          "overlap_imag": 0.0,
+          "overlap_real_error": 7.976077666195231e-17,
+          "overlap_imag_error": 0.0,
+          "target_real": 1.0,
+          "target_imag": 0.0,
+          "sampled_residual_rms": 7.691850745534255e-16,
+          "norm_residual_squared_estimate": 0.0
+        }
+      },
+      "momentum_q": [
+        0.0,
+        0.5
+      ],
+      "point_irrep": "sg_B1",
+      "time_reversal": {
+        "projected": true,
+        "T_squared": 1,
+        "overlap_real": 1.0,
+        "overlap_imag": 1.2437819053840308e-16,
+        "overlap_abs": 1.0,
+        "real_gauge_residual_rms": 1.745390231017665e-16,
+        "note": "Overlap phase is gauge dependent; modulus 1 means invariant up to phase. No spin quantum number in spinless model."
+      }
+    }
+  },
+  "A1_pi2_minus_0": {
+    "gap": -0.003386019091750958,
+    "combined_SE": 0.0004864260708677865
+  },
+  "B1_minus_A1_good": {
+    "gap": -0.0003093372687516527,
+    "combined_SE": 0.00030239673722309027
+  }
+}
