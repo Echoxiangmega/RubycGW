@@ -39,6 +39,11 @@ def check(momentum,point,tr,backflow,nf=2,seed=61,sparse=False):
     local,rho,gram,js=_corr_kernel(parameters(prep),x,logs,sec.inverse,sec.coeff,
                    sec.real,prep.jconstant,sites,op,anchors,edges,p[ids],0,np.zeros(len(x)))
     gram=expand_gram(gram,anchors,perms,len(sites))
+    l0,_,g0,j0=_corr_kernel(parameters(prep),x,logs,sec.inverse,sec.coeff,
+                   sec.real,prep.jconstant,sites,op,anchors,np.empty((0,2),np.int64),p[ids],0,np.zeros(len(x)),None,None,True)
+    np.testing.assert_allclose(l0[:,:,0],local[:,:,0],rtol=1e-10,atol=1e-10)
+    np.testing.assert_allclose(expand_gram(g0,anchors,perms,len(sites))[:,0,:,0],gram[:,0,:,0],rtol=1e-10,atol=1e-10)
+    np.testing.assert_allclose(j0,js,rtol=1e-10,atol=1e-10)
     vec=[]
     for k,lp in enumerate(sites):
         for a in range(4):

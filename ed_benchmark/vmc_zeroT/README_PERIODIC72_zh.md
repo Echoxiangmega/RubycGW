@@ -352,3 +352,14 @@ Q/irrep 随机起点，共29个，array 0–28。288-site L1=L2=2
 旧 hybrid 脚本及旧 seed mapping 不改，已有任务可按原命令续算。
 本脚本和 Slater 一样可用 RAW_SWEEP_SIZE/RAW_THIN 与
 VAP_SWEEP_SIZE/VAP_THIN 分开设置，未设置兼容旧 SWEEP_SIZE/THIN。
+
+PF 可另外分配原始关联样本和最终关联预算：
+`RAW_ORDER_SAMPLES=2048`（不设则等同原 ORDER_SAMPLES），
+`RAW_COMPETITION_ONLY=1`（要求 RAW_BASIS=off）只测原始
+LC/CO/CDW；`ORDER_COMPETITION_ONLY=1` 在投影测量的 basis
+为 off 时使用同一个 exact fast 路径，如最终也不看超导可设
+`BASIS=off`。若 BASIS=ab/extended，最终仍按原路径求 pairing；
+旧默认全部保留。最终 order 的长 sweep 可通过
+ORDER_SWEEP_SIZE/ORDER_THIN 选择，不传给 raw/VAP SR 训练。
+若已完成旧 checkpoint，不建议为改变测量设置重算训练，
+直接走 frozen order remeasurement 独立 tag。

@@ -305,6 +305,8 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
             is_best=(o is best)
             measured_final=is_release or is_best
             meas_a=dict(a,order_samples=a['order_samples'] if is_best else min(a['order_samples'],a['intermediate_order_samples']))
+            if not is_best:
+                meas_a.pop('order_micro',None);meas_a.pop('order_thin',None)
             basis=a['basis'] if is_best else a['intermediate_basis']
             write_json(state/'symmetry_stage_meta.json',dict(level=s['level'],is_final=measured_final,
                          workflow_kind='all_sector_vap',workflow=str(dest),
@@ -461,6 +463,8 @@ def main(argv=None):
     p.add_argument('--intermediate-order-samples',type=int,default=2048,help='Intermediate correlation samples; full order-samples for best measured candidate')
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
+    p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
+    p.add_argument('--order-competition-only',action='store_true')
     staged.add_options(p)
     z=p.parse_args(argv)
     if not 0<=z.sr_mixed_iterations<=300:p.error('Mixed SR iterations must be in 0..300')
@@ -472,6 +476,12 @@ def main(argv=None):
         return build_shortlist_plan(z.plan,z.write_shortlist_plan,z.sector_budget)
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
     if z.sr_mixed_iterations:a['sr_mixed_iterations']=z.sr_mixed_iterations
+    for k in ('order_micro','order_thin'):
+        val=getattr(z,k)
+        if val is not None:
+            if val<1:p.error('Order sampling overrides must be positive')
+            a[k]=val
+    if z.order_competition_only:a['order_competition_only']=True
     a.update(release_jitter=z.release_jitter,release_steps=z.release_steps,defer_release=z.defer_release,
              intermediate_order_samples=z.intermediate_order_samples)
     if z.release_steps<1 or z.intermediate_order_samples<a['chains'] or z.intermediate_order_samples%a['chains'] or z.sector_steps<1 or z.screen_samples<4*a['chains'] or z.screen_samples%a['chains'] or z.sector_budget<0 or not np.isfinite(z.release_jitter) or z.release_jitter<=0:

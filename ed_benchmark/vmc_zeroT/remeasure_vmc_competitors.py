@@ -246,6 +246,7 @@ def _orders_candidate(a,c,dest):
         balanced_probability=balance,correction_span=a.correction_span,correlation_engine=a.correlation_engine,
         physical_projection=physical,computed_images=len(sec.coeff),measure_energy=a.energy,
         method='independent_exact_LC_CO_CDW_only')
+    if a.competition_only:cfg['competition_only']=True
     ident=hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()
     conf=dest/'config.json';done=dest/'summary.json'
     if conf.exists() and read(conf).get('identity')!=ident:
@@ -276,10 +277,10 @@ def _orders_candidate(a,c,dest):
             subgroup=Chart(t,source_cfg['L1'],source_cfg['L2'],source_cfg['bloch_counts']).maps
     if c['ansatz']=='pfaffian':
         from fullpf_projected_correlations import measure_correlations
-        obs=measure_correlations(t,theta,x,logs,sec,dest,a.chains,probes=0,seed=seed+1,subgroup=subgroup)
+        obs=measure_correlations(t,theta,x,logs,sec,dest,a.chains,probes=0,seed=seed+1,subgroup=subgroup,competition_only=a.competition_only)
     else:
         from slater_correlations import measure
-        obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine,subgroup=subgroup)
+        obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine,subgroup=subgroup,competition_only=a.competition_only)
     extra={}
     if a.energy:
         if c['ansatz']=='pfaffian':
@@ -363,6 +364,7 @@ def main(argv=None):
     q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float)
     q.add_argument('--correction-span',type=int,default=2);q.add_argument('--rng-seed',type=int,default=813029)
     q.add_argument('--correlation-engine',choices=('auto','native','direct','embedding'),default='auto')
+    q.add_argument('--competition-only',action='store_true',help='Fast exact LC and diagonal CO/CDW; skip other orbital/bond maps')
     q.add_argument('--energy',action='store_true');q.add_argument('--batch',type=int,default=64)
     q=sub.add_parser('collect-orders');q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')
     a=p.parse_args(argv)

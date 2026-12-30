@@ -46,6 +46,9 @@ for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_S
     TRAIN_SAMPLES_EARLY TRAIN_SAMPLES_LATE TRAIN_SAMPLES_TRANSITION TRAIN_SAMPLES_REFINE; do
     if [[ -n "${!name:-}" ]]; then option="${name,,}"; args+=("--${option//_/-}" "${!name}"); fi
 done
+if [[ "${COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--competition-only); fi
+if [[ -n "${ORDER_SWEEP_SIZE:-}" ]]; then args+=(--order-micro "$ORDER_SWEEP_SIZE"); fi
+if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi
 if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
 if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
 if [[ -n "${RAW_SR_MIXED_ITERATIONS:-}" ]]; then args+=(--raw-sr-mixed-iterations "$RAW_SR_MIXED_ITERATIONS"); fi

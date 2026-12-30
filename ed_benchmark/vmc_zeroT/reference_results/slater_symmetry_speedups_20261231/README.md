@@ -131,3 +131,26 @@ increase energy wall time but improve slow order sampling. Use shorter
 raw sweeps selectively; do not shorten the physically important
 projected/final-order sampling just for the energy throughput.
 Separate raw/VAP sweep and thin controls are now available.
+
+### Exact competition-only measurement
+
+An opt-in fast path keeps the complete physical projector and exact
+two-current LC operator products; CO/CDW are computed from the exact
+diagonal occupation covariance. It skips unrelated orbital-pseudospin
+products and bond/pair maps. When every triangle is explicitly measured
+(no translation anchor reduction), two disjoint even current operators
+commute on each sampled ket, so the LC product is computed once and
+mirrored exactly. No image probes or factorization. Native Slater and
+PF embedding, projected nodes and signed-Fock tests pass.
+
+A 72 K/A2 actual fixed pool (128 samples, 72 images, 1 CPU, excluding
+JIT): Slater entire measurement 3.69→2.37 s (1.56x), PF5.07→3.79 s
+(1.34x), normalized common fields match <1.4e-17. Actual mature 144 LC
+Q=(0,1/2)/A1 quotient, 256 samples, 24 computed images, 2 anchors,
+alternating single CPU fixed-pool kernel replay: Slater full old/new/fast
+medians 4.61/4.39/3.72 s, PF7.70/7.65/6.48s. LC Gram exact bitwise,
+no resolved full default regression. With all 48 raw anchors (64
+samples, no subgroup reduction), Slater new full/fast .921/.410 s;
+PF1.131/.472 s, LC Gram error <1.2e-16. Old-vs-new full raw short
+timings have load variance. No claim that an entire VAP optimization
+step is sped up by these correlation-only measurements.

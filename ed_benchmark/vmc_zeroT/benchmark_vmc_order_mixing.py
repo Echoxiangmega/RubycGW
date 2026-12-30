@@ -22,6 +22,7 @@ def main():
     p.add_argument('--threads',type=int,default=3);p.add_argument('--screen-samples',type=int,default=1024)
     p.add_argument('--burn',type=int,default=32);p.add_argument('--settings',nargs='+',default=['124:1:1','248:1:1'])
     p.add_argument('--ansatz',nargs='+',choices=('slater','pfaffian'),default=['slater','pfaffian'])
+    p.add_argument('--competition-only',action='store_true')
     a=p.parse_args()
     if a.samples%a.chains or a.screen_samples%a.chains or min(a.samples,a.screen_samples)<4*a.chains:p.error('Invalid frame budget')
     settings=[tuple(map(int,x.split(':'))) for x in a.settings]
@@ -43,12 +44,12 @@ def main():
             dest=root/f'{ansatz}_s{micro}_t{thin}_c{span}';dest.mkdir(exist_ok=False)
             sampler=SlaterSampler(model,sec,2026,a.chains,micro,.01,span,0) if ansatz=='slater' else ProjectedSampler(model,sec,2026,a.chains,micro,False,.01,.4,0,span)
             start=time.perf_counter();x,logs,stats=sampler.draw(theta,a.samples,a.burn,thin);sampled=time.perf_counter()
-            obs=measure(model,theta,x,logs,sec,dest,a.chains,'native') if ansatz=='slater' else measure_correlations(model,theta,x,logs,sec,dest,a.chains,probes=0)
+            obs=measure(model,theta,x,logs,sec,dest,a.chains,'native',competition_only=a.competition_only) if ansatz=='slater' else measure_correlations(model,theta,x,logs,sec,dest,a.chains,probes=0,competition_only=a.competition_only)
             elapsed=time.perf_counter()-start
             row=dict(ansatz=ansatz,seed=c['seed'],Ns=model.g.Ns,Nf=model.nf,V=V,
                 physical_projection=physical.description(),computed_images=len(sec.coeff),screen_weight=choice['weight'],
                 micro=micro,thin=thin,span=span,samples=a.samples,chains=a.chains,threads=a.threads,
-                sampling_seconds=sampled-start,total_seconds=elapsed,**stats)
+                sampling_seconds=sampled-start,total_seconds=elapsed,competition_only=a.competition_only,**stats)
             for k in ('LC_opposite_intertriangle_gamma','CO_full_intertriangle_qmax','CDW_full_intertriangle_qmax'):
                 key='competition_'+k
                 if key+'_ess' not in obs:raise RuntimeError('Missing exact order mixing diagnostics: '+key)

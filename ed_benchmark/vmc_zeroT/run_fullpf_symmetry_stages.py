@@ -206,19 +206,26 @@ def train_stage(a,s,source,stage_root,seed):
 def measure_stage(a,s,state,stage_root,seed,basis):
     sha=param_sha(state)
     out=available_dir(stage_root/'order')
+    lc_only=bool(a.get('order_competition_only',False) and basis=='off')
+    order_micro=a.get('order_micro');order_thin=a.get('order_thin') or a['eval_thin']
     if out.exists():
         cfg=read(out/'config.json')
         summary=read(out/'summary.json')
         if (cfg.get('source_theta_sha256')!=sha or summary.get('source_theta_sha256')!=sha
                 or cfg.get('pair_basis')!=basis or cfg.get('eval_samples')!=a['order_samples']
-                or 'S_LC_opposite' not in summary):
+                or 'S_LC_opposite' not in summary
+                or bool(cfg.get('competition_only',False))!=lc_only
+                or (order_micro is not None and cfg.get('sampling_micro')!=order_micro)
+                or (a.get('order_thin') is not None and cfg.get('thin')!=order_thin)):
             raise ValueError(f'Measurement not compatible with saved state: {out}')
         return out
     args=[state,'--output',out,'--samples',a['order_samples'],'--chains',a['chains'],
           '--threads',a['threads'],'--seed',seed,'--origins',a['origins'],'--basis',basis,
-          '--eval-burn',a['eval_burn'],'--thin',a['eval_thin'],
+          '--eval-burn',a['eval_burn'],'--thin',order_thin,
           '--correction-span',a['correction_span'],'--probes',a['order_probes'],
           '--correlation-probes',a['correlation_probes']]
+    if order_micro is not None:args+=['--micro',order_micro]
+    if lc_only:args+=['--competition-only']
     run_cmd('measure_fullpf_vap.py',args)
     return out
 
@@ -305,11 +312,18 @@ def main(argv=None):
     p.add_argument('--release-steps',type=int,default=12)
     p.add_argument('--intermediate-order-samples',type=int,default=2048)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
+    p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
+    p.add_argument('--order-competition-only',action='store_true')
     add_options(p)
     opts=vars(p.parse_args(argv))
     a=resolved(opts)
     if not 0<=opts['sr_mixed_iterations']<=300:p.error('Mixed SR iterations must be in 0..300')
     if opts['sr_mixed_iterations']:a['sr_mixed_iterations']=opts['sr_mixed_iterations']
+    for k in ('order_micro','order_thin'):
+        if opts[k] is not None:
+            if opts[k]<1:p.error('Order sampling overrides must be positive')
+            a[k]=opts[k]
+    if opts['order_competition_only']:a['order_competition_only']=True
     if opts['sector_mode']=='fixed':
         print('[WARNING] Fixed-sector VAP: not a cross-sector ground-state search',flush=True)
         run_workflow(opts['raw'],opts['output'],a)

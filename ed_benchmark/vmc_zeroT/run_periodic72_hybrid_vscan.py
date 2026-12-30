@@ -44,6 +44,7 @@ def config(a,seed,V):
 
 def namespace(a,level,steps,seed):
     d=dict(a.opts)
+    for key in ('order_micro','order_thin','order_competition_only'):d.pop(key,None)
     d.update(steps=steps,seed=seed,cg_tol=1.e-6,cg_maxiter=100,dual_rows=2048,
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
              eval_probes=0,control=getattr(a,'projected_control','overlap'))
@@ -74,6 +75,11 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     v=namespace(a,level,steps,seed)
     identity=dict(model=cfg,full_projection=physical.description(),
         quotient_images=len(sec.coeff),parent_sha=parent_sha,training=vars(v))
+    raw_order_count=getattr(a,'raw_order_samples',None) or a.opts['order_samples']
+    raw_fast=bool(getattr(a,'raw_competition_only',False))
+    if level=='raw':
+        if raw_order_count!=a.opts['order_samples']:identity['raw_order_samples']=raw_order_count
+        if raw_fast:identity['raw_competition_only']=True
     if raw_plan is not None and raw_plan['schedule']!='constant':
         identity['raw_schedule']=raw_plan
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
@@ -87,7 +93,8 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     if level!='raw':
         header.update(trial_kind='fullpf_vap',projection=physical.description())
     elif raw_plan is not None:
-        header.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'))
+        header.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'),raw_order_samples=raw_order_count,
+                      raw_competition_only=raw_fast)
     conf=stage/'config.json'
     if conf.exists() and read(conf).get('stage_key')!=key:
         raise ValueError(f'Saved restricted stage does not match input/options: {stage}')
@@ -159,8 +166,8 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
         # Baseline shares old observable definitions and an independent pool.
         from fullpf_projected_correlations import measure_correlations
         sampler=vap.sampler(full,sec,v,3)
-        x,logs,_=sampler.draw(expanded,a.opts['order_samples'],v.eval_burn,v.eval_thin)
-        obs=measure_correlations(full,expanded,x,logs,sec,stage,v.chains,0,seed+3,subgroup=supercell_maps(p) if tied else None)
+        x,logs,_=sampler.draw(expanded,raw_order_count,v.eval_burn,v.eval_thin)
+        obs=measure_correlations(full,expanded,x,logs,sec,stage,v.chains,0,seed+3,subgroup=supercell_maps(p) if tied else None,competition_only=raw_fast)
         report.update(obs)
         if a.raw_basis!='off':
             from fullpf_order import measure
@@ -428,6 +435,8 @@ def main(argv=None):
     parser.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
     parser.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
     parser.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
+    parser.add_argument('--order-micro',type=int);parser.add_argument('--order-thin',type=int)
+    parser.add_argument('--order-competition-only',action='store_true',help='Fast exact LC/CO/CDW for projected order stages whose basis is off')
     parser.add_argument('--raw-sr-mixed-iterations',type=int,help='Raw-only mixed SR iteration override')
     raw_schedule.add_arguments(parser)
     parser.add_argument('--sector-mode',choices=['all','raw-only','fixed'],default='all',
@@ -441,6 +450,8 @@ def main(argv=None):
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
     parser.add_argument('--raw-control',choices=['energy','overlap'],default='energy')
     parser.add_argument('--raw-basis',choices=['off','ab','extended'],default='off')
+    parser.add_argument('--raw-order-samples',type=int,help='Independent raw correlation budget; inherits order-samples if unset')
+    parser.add_argument('--raw-competition-only',action='store_true',help='Raw LC/CO/CDW only, no pair/orbital/bond maps; requires raw-basis off')
     parser.add_argument('--release-steps',type=int,default=12)
     parser.add_argument('--release-jitter',type=float,default=.005)
     parser.add_argument('--start-periodic-run',type=Path)
@@ -478,7 +489,15 @@ def main(argv=None):
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
     if any(v is not None and not 0<=v<=300 for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):parser.error('Mixed SR iterations must be in 0..300')
     if a.sr_mixed_iterations:a.opts['sr_mixed_iterations']=a.sr_mixed_iterations
+    for k in ('order_micro','order_thin'):
+        val=getattr(a,k)
+        if val is not None:
+            if val<1:parser.error('Order sampling overrides must be positive')
+            a.opts[k]=val
+    if a.order_competition_only:a.opts['order_competition_only']=True
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):parser.error('Invalid raw sampling override')
+    if a.raw_order_samples is not None and (a.raw_order_samples<a.opts['chains'] or a.raw_order_samples%a.opts['chains']):parser.error('Raw order samples must be a positive multiple of chains')
+    if a.raw_competition_only and a.raw_basis!='off':parser.error('Raw competition-only requires raw-basis off')
     if a.raw_samples%a.opts['chains'] or a.raw_samples<a.opts['chains'] or min(a.raw_steps,a.continuation_steps,a.release_steps)<0:
         parser.error('Invalid raw/release iteration or sample counts')
     if a.sector_mode!='fixed' and a.final_continuation:

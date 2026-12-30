@@ -289,3 +289,21 @@ Rhat/ESS 是对所测算符的经典混合诊断，不能保证整个波函数�
 所有模式。24-site signed-Fock 与 native/direct/PF embedding
 交叉验证通过，72-site raw 及 K/A2 projected 的 Slater/PF
 冻结 order 测量和重复复用均实测通过。
+
+### 更快的 LC/CO/CDW-only 测量与最终 order sweep
+
+`COMPETITION_ONLY=1` 可用于独立 Slater 扫描，或上述
+`MEASURE_ORDERS=1` 冻结态测量。完整投影、直接 LC 二算符、
+CO/CDW 对角密度乘积和原来归一化均不变；省去未要求的 orbital
+pseudospin bilinear Gram、额外 bond map 和其他图。full raw
+所有三角形显式测量时利用不同三角形电流的对易性，同一乘积
+只算一次并镜像。这样不影响 LC/CO/CDW 的误差/ESS/Rhat。
+默认 false，原有完整输出不变。
+
+`ORDER_SWEEP_SIZE` / `ORDER_THIN` 还可专门给 Slater 最终 order
+增加采样间隔，不拖慢训练。不同设定生成独立 final_order_m..._t...
+目录，训练向量不修改。PF 用上述 frozen order 测量也可这样设置。
+实测 72 K/A2 128 samples 完整测量 Slater 3.69→2.37s、
+PF5.07→3.79s；144 mature LC 投影的固定 kernel 约1.18x，
+144 raw 全48 anchors 约2.24x Slater /2.40x PF。所有共同关联量
+与 frame mixing 诊断一致。仅加快关联测量，不是每一步 SR。

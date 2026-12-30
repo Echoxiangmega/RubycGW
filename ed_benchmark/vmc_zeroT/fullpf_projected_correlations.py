@@ -153,11 +153,16 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
 
 @jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False):
     m, nt, ne = len(roots),len(sites),len(edges)
-    jm = np.zeros((m,nt,4), np.complex128)
+    nc=1 if lc_only else 4
+    mirror=lc_only and len(anchors)==nt
+    if mirror:
+        for ar,ti in enumerate(anchors):
+            if ar!=ti:mirror=False
+    jm = np.zeros((m,nt,nc), np.complex128)
     hops = np.zeros((ne,2), np.complex128)
-    gram = np.zeros((len(anchors),4,nt,4), np.complex128)
+    gram = np.zeros((len(anchors),nc,nt,nc), np.complex128)
     jseconds = np.zeros((m,3),np.complex128)
     index = np.empty(len(s[0]),np.int64)
     reverse = incoming(s)
@@ -206,6 +211,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                     if index[i] < 0:
                         continue
                     for aa in range(3):
+                        if lc_only and op[ti,aa,bb,0]==0:continue
                         k = p[sites[ti,aa]]
                         if i == k:
                             value = contact
@@ -218,7 +224,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                         single[ti,aa,bb] = value
                         if real:
                             value = complex(value.real,0.)
-                        for c in range(4):
+                        for c in range(nc):
                             jm[b,ti,c] += op[ti,aa,bb,c]*value
             # One-body bond maps for all bonds, including intertriangle edges.
             for ee in range(ne):
@@ -230,9 +236,11 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                         hops[ee,d] += sample_weights[b]*(complex(value.real,0.) if real else value)
             for ar,ti in enumerate(anchors):
                 for tj in range(nt):
+                    if mirror and tj<ti:continue
                     for bb in range(3):
                         i = p[sites[ti,bb]]
                         for aa in range(3):
+                            if lc_only and op[ti,aa,bb,0]==0:continue
                             k = p[sites[ti,aa]]
                             if ti != tj and not active[ti,aa,bb]:
                                 continue
@@ -263,11 +271,18 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                                                 field,safe,ii,kk,jj,ll,weight,node,constant-scale)
                                     if real:
                                         value = complex(value.real,0.)
-                                    for c in range(4):
+                                    for c in range(nc):
                                         v = op[ti,aa,bb,c]*value
-                                        for d in range(4):
+                                        for d in range(nc):
                                             gram[ar,c,tj,d] += sample_weights[b]*v*op[tj,cc,dd,d]
                                     v = op[ti,aa,bb,0]*op[tj,cc,dd,0]*value
+                                    # Disjoint triangle currents are even fermion
+                                    # operators and commute for every ket. With
+                                    # all triangles explicit, mirror the exact
+                                    # product instead of evaluating it twice.
+                                    if mirror and ti!=tj:
+                                        gram[tj,0,ti,0]+=sample_weights[b]*v
+                                        v*=2.
                                     jseconds[b,0] += v
                                     sign = 1 if sites[ti,0]%6//3 == sites[tj,0]%6//3 else -1
                                     jseconds[b,1] += sign*v
@@ -279,14 +294,15 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
 def expand_gram(gram, anchors, perms, nt):
     if perms is None:
         return gram
-    out = np.zeros((nt,4,nt,4),complex)
+    nc=gram.shape[1]
+    out = np.zeros((nt,nc,nt,nc),complex)
     for p in perms:
         for a,ref in enumerate(anchors):
             out[p[ref]][:,p,:] = gram[a]
     return out
 
 
-def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order):
+def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order,lc_only=False):
     """Reuse deterministic contractions within a chain, preserving all visits.
 
     LC/CO moments and bond estimates are linear in the number of visits.
@@ -310,15 +326,18 @@ def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offs
             if order is not None:
                 order = (order[0][np.argsort(restore,kind='stable')],)+order[1:]
                 visits = np.r_[0,counts.cumsum()]
-    means,hop,gram,seconds = _corr_kernel(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,
-                                         sites,op,anchors,edges,weights,probes,offsets,order,visits)
+    args=(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,sites,op,anchors,edges,weights,probes,offsets,order,visits)
+    if lc_only:means,hop,gram,seconds=_corr_kernel(*args,True)
+    else:means,hop,gram,seconds=_corr_kernel(*args)
     if restore is not None:
         means,seconds = means[restore],seconds[restore]
     return means,hop,gram,seconds
 
 
 def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,subgroup=None,
-                         joint=None):
+                         joint=None,competition_only=False):
+    if competition_only and (joint is not None or probes):
+        raise ValueError('Competition-only measurement uses exact LC products, no joint pair calculation or probes')
     if joint is not None and probes:
         raise ValueError('Shared measurements require full image sums')
     start = perf_counter()
@@ -329,18 +348,19 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
     sites,op,anchors,perms = plans(trial,acc,sec.q is not None,subgroup)
     prep = trial.prepare(theta)
     s = parameters(prep)
-    edges = np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64)
+    edges = (np.empty((0,2),np.int64) if competition_only else np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64))
     offsets = np.random.default_rng(seed).random(len(x))
     def run(i):
         order = None if joint is None else joint.buffers(i)
         return _chain_correlations(s,x[i::chains].copy(),logs[i::chains].copy(),sec,
                                    prep.jconstant,sites,op,anchors,edges,probes,
-                                   offsets[i::chains].copy(),order)
+                                   offsets[i::chains].copy(),order,competition_only)
     results = _map(run,list(range(chains)),trial.pf_threads)
     if joint is not None:
         joint.finish()
     nt = len(sites)
-    local = np.empty((len(x),nt,4),complex)
+    nc=1 if competition_only else 4
+    local = np.empty((len(x),nt,nc),complex)
     rawsecond = np.empty((len(x),3),complex)
     for i,(means,hop,gram,js) in enumerate(results):
         local[i::chains] = means
@@ -350,27 +370,31 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
     gram = (gram+gram.transpose(2,3,0,1).conj())*.5
     acc.density = weights@n
     acc.nn = n.T@(weights[:,None]*n)
-    acc.rho = np.mean([r[1] for r in results],axis=0)
     acc.jm = local[:,:,0].mean(axis=0)
     acc.jj = gram[:,0,:,0]
-    # Original pseudospin format is ordered by cell then sublattice, not by cycles().
-    order = np.argsort(sites[:,0])
-    acc.pm = local[:,order,1:].mean(axis=0).ravel()
-    acc.pp = gram[order][:,1:,order,1:].reshape(trial.g.Ns,trial.g.Ns)
     acc.jsamples = [local[:,:,0]]
     acc.jsecondsamples = rawsecond.real
     acc.correlation_image_probes=probes
     acc.chain_jj = np.array([expand_gram(r[2],anchors,perms,nt)[:,0,:,0] for r in results])
     acc.chain_jm = np.array([means[:,:,0].mean(axis=0) for means,_,_,_ in results])
     acc.consumed = len(x)
-    acc.bm = np.sum((acc.rho[:,0]+acc.rho[:,1])*trial.star)/len(edges)
-    acc.b2 = None # BOW fluctuations are not part of the LC/CO/CDW direct kernel.
-    acc.measurement_name = 'coherent_projected_direct_operator_products'
     num = n.reshape(len(n),-1,3).sum(axis=2)
     acc.triangle_probs = np.array([(num==k).mean() for k in range(4)])
     ev = Evaluation(x,np.zeros(len(x)),weights,0.,np.zeros(len(x)),0.)
-    summary = measure_orders(trial,theta,ev,Path(out),chains=chains,pair_samples=0,
-                             accumulated=acc)
+    if competition_only:
+        from order_competition import competition_only_summary
+        summary=competition_only_summary(trial,ev,acc,Path(out),chains)
+    else:
+        acc.rho = np.mean([r[1] for r in results],axis=0)
+        # Original pseudospin format is ordered by cell then sublattice, not by cycles().
+        order = np.argsort(sites[:,0])
+        acc.pm = local[:,order,1:].mean(axis=0).ravel()
+        acc.pp = gram[order][:,1:,order,1:].reshape(trial.g.Ns,trial.g.Ns)
+        acc.bm = np.sum((acc.rho[:,0]+acc.rho[:,1])*trial.star)/len(edges)
+        acc.b2 = None # BOW fluctuations are not part of the LC/CO/CDW direct kernel.
+        acc.measurement_name = 'coherent_projected_direct_operator_products'
+        summary = measure_orders(trial,theta,ev,Path(out),chains=chains,pair_samples=0,
+                                 accumulated=acc)
     summary.update(correlation_measurement_seconds=perf_counter()-start,
                    correlation_reference_triangles=len(anchors),
                    correlation_image_probes=probes)

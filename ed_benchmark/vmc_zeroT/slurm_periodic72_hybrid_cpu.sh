@@ -56,6 +56,11 @@ done
 if [[ -n "${SECTOR_STEPS:-}" ]]; then args+=(--sector-steps "$SECTOR_STEPS"); fi
 if [[ "${FINAL_CONTINUATION:-0}" == 1 ]]; then args+=(--final-continuation); fi
 if [[ -n "${FINAL_CONTINUATION_STEPS:-}" ]]; then args+=(--final-continuation-steps "$FINAL_CONTINUATION_STEPS"); fi
+if [[ -n "${ORDER_SWEEP_SIZE:-}" ]]; then args+=(--order-micro "$ORDER_SWEEP_SIZE"); fi
+if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi
+if [[ "${ORDER_COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--order-competition-only); fi
+if [[ "${RAW_COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--raw-competition-only); fi
+if [[ -n "${RAW_ORDER_SAMPLES:-}" ]]; then args+=(--raw-order-samples "$RAW_ORDER_SAMPLES"); fi
 if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
 if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
 if [[ -n "${RAW_SR_MIXED_ITERATIONS:-}" ]]; then args+=(--raw-sr-mixed-iterations "$RAW_SR_MIXED_ITERATIONS"); fi

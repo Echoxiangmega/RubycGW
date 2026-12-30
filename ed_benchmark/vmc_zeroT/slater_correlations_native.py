@@ -65,10 +65,15 @@ def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,wo
     return np.conj(coeff*np.exp(_root(s,y,constant)-scale)/den)
 
 @jit
-def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights):
+def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False):
     m,nt,ne=len(roots),len(sites),len(edges)
-    means=np.zeros((m,nt,4),np.complex128);hops=np.zeros((ne,2),np.complex128)
-    gram=np.zeros((len(anchors),4,nt,4),np.complex128);js=np.zeros((m,3),np.complex128)
+    nc=1 if lc_only else 4
+    mirror=lc_only and len(anchors)==nt
+    if mirror:
+        for ar,ti in enumerate(anchors):
+            if ar!=ti:mirror=False
+    means=np.zeros((m,nt,nc),np.complex128);hops=np.zeros((ne,2),np.complex128)
+    gram=np.zeros((len(anchors),nc,nt,nc),np.complex128);js=np.zeros((m,3),np.complex128)
     reverse=incoming(s);work=work_arrays(reverse)
     for b,physical in enumerate(roots):
         amp,den,scale,_=_parts(logs[b],coeff,real)
@@ -88,13 +93,14 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                     i=p[sites[ti,bb]]
                     if index[i]<0:continue
                     for aa in range(3):
+                        if lc_only and op[ti,aa,bb,0]==0:continue
                         k=p[sites[ti,aa]]
                         if i==k:value=contact
                         elif index[k]<0:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
                         else:continue
                         active[ti,aa,bb]=True;single[ti,aa,bb]=value
                         if real:value=complex(value.real,0.)
-                        for c in range(4):means[b,ti,c]+=op[ti,aa,bb,c]*value
+                        for c in range(nc):means[b,ti,c]+=op[ti,aa,bb,c]*value
             for ee in range(ne):
                 for d in range(2):
                     k,i=p[edges[ee,d]],p[edges[ee,1-d]]
@@ -103,9 +109,11 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                         hops[ee,d]+=weights[b]*(complex(value.real,0.) if real else value)
             for ar,ti in enumerate(anchors):
                 for tj in range(nt):
+                    if mirror and tj<ti:continue
                     for bb in range(3):
                         i=p[sites[ti,bb]]
                         for aa in range(3):
+                            if lc_only and op[ti,aa,bb,0]==0:continue
                             k=p[sites[ti,aa]]
                             if ti!=tj and not active[ti,aa,bb]:continue
                             for dd in range(3):
@@ -123,10 +131,13 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                         if ii==-1:value=contact
                                         else:value=_weighted(s,constant,scale,den,coeff[im],amp[im],x,n,green,index,safe,reverse,field,work,ii,kk,jj,ll)
                                     if real:value=complex(value.real,0.)
-                                    for c in range(4):
+                                    for c in range(nc):
                                         v=op[ti,aa,bb,c]*value
-                                        for d in range(4):gram[ar,c,tj,d]+=weights[b]*v*op[tj,cc,dd,d]
+                                        for d in range(nc):gram[ar,c,tj,d]+=weights[b]*v*op[tj,cc,dd,d]
                                     v=op[ti,aa,bb,0]*op[tj,cc,dd,0]*value
+                                    if mirror and ti!=tj:
+                                        gram[tj,0,ti,0]+=weights[b]*v
+                                        v*=2.
                                     js[b,0]+=v
                                     sign=1 if sites[ti,0]%6//3==sites[tj,0]%6//3 else -1
                                     js[b,1]+=sign*v
@@ -134,36 +145,45 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     js/=len(anchors)*nt
     return means,hops,gram,js
 
-def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None):
+def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_only=False):
     st=perf_counter();t=trial;p=t.prepare(theta);s=parameters(p)
     w=np.ones(len(x))/len(x);acc=OrderAccumulator(t,w)
     sites,op,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
-    edges=np.asarray([(e.i,e.j) for e in t.g.edges],np.int64)
+    edges=np.empty((0,2),np.int64) if competition_only else np.asarray([(e.i,e.j) for e in t.g.edges],np.int64)
     def run(i):
         occ=x[i::chains].copy();ll=logs[i::chains].copy()
         uniq,first,idx,count=np.unique(occ,axis=0,return_index=True,return_inverse=True,return_counts=True)
         idx=idx.reshape(-1)
+        def kernel(xx,logs,weights):
+            args=(s,xx,logs,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,weights)
+            return _corr(*args,True) if competition_only else _corr(*args)
         if np.array_equal(ll,ll[first][idx]):
-            a,b,c,d=_corr(s,uniq,ll[first],sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,count/len(occ))
+            a,b,c,d=kernel(uniq,ll[first],count/len(occ))
             return a[idx],b,c,d[idx]
-        return _corr(s,occ,ll,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,np.ones(len(occ))/len(occ))
+        return kernel(occ,ll,np.ones(len(occ))/len(occ))
     r=_map(run,list(range(chains)),t.pf_threads);nt=len(sites);ns=t.g.Ns
-    local=np.empty((len(x),nt,4),complex);seconds=np.empty((len(x),3),complex)
+    local=np.empty((len(x),nt,1 if competition_only else 4),complex);seconds=np.empty((len(x),3),complex)
     for i,(a,_,_,d) in enumerate(r):local[i::chains]=a;seconds[i::chains]=d
     gram=expand_gram(np.mean([a[2] for a in r],axis=0),anchors,perms,nt)
     gram=.5*(gram+gram.transpose(2,3,0,1).conj())
     n=np.zeros((len(x),ns));np.put_along_axis(n,x,1.,axis=1)
-    acc.density=w@n;acc.nn=n.T@(w[:,None]*n);acc.rho=np.mean([a[1] for a in r],axis=0)
+    acc.density=w@n;acc.nn=n.T@(w[:,None]*n)
     acc.jm=local[:,:,0].mean(0);acc.jj=gram[:,0,:,0]
-    order=np.argsort(sites[:,0]);acc.pm=local[:,order,1:].mean(0).ravel()
-    acc.pp=gram[order][:,1:,order,1:].reshape(ns,ns)
     acc.jsamples=[local[:,:,0]];acc.jsecondsamples=seconds.real
     acc.chain_jj=np.asarray([expand_gram(a[2],anchors,perms,nt)[:,0,:,0] for a in r])
     acc.chain_jm=np.asarray([a[0][:,:,0].mean(0) for a in r])
-    acc.consumed=len(x);acc.bm=np.sum((acc.rho[:,0]+acc.rho[:,1])*t.star)/len(edges);acc.b2=None
-    acc.measurement_name='slater_native_coherent_direct_operator_products'
+    acc.consumed=len(x)
     num=n.reshape(len(n),-1,3).sum(axis=2);acc.triangle_probs=np.array([(num==k).mean() for k in range(4)])
     ev=Evaluation(x,np.zeros(len(x)),w,0.,np.zeros(len(x)),0.)
-    result=measure_orders(t,theta,ev,Path(out),chains=chains,pair_samples=0,accumulated=acc,pair_basis='off')
+    if competition_only:
+        from order_competition import competition_only_summary
+        result=competition_only_summary(t,ev,acc,Path(out),chains)
+    else:
+        acc.rho=np.mean([a[1] for a in r],axis=0)
+        order=np.argsort(sites[:,0]);acc.pm=local[:,order,1:].mean(0).ravel()
+        acc.pp=gram[order][:,1:,order,1:].reshape(ns,ns)
+        acc.bm=np.sum((acc.rho[:,0]+acc.rho[:,1])*t.star)/len(edges);acc.b2=None
+        acc.measurement_name='slater_native_coherent_direct_operator_products'
+        result=measure_orders(t,theta,ev,Path(out),chains=chains,pair_samples=0,accumulated=acc,pair_basis='off')
     result.update(correlation_measurement_seconds=perf_counter()-st,correlation_reference_triangles=len(anchors),correlation_image_probes=0)
     return result

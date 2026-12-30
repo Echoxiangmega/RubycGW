@@ -25,6 +25,7 @@ if [[ "${MEASURE_ORDERS:-0}" == 1 ]]; then
           --rng-seed "${ORDER_RNG_SEED:-813029}" --correlation-engine "${CORRELATION_ENGINE:-auto}")
     if [[ -n "${BALANCED_PROBABILITY:-}" ]]; then args+=(--balanced-probability "$BALANCED_PROBABILITY"); fi
     if [[ "${ORDER_ENERGY:-0}" == 1 ]]; then args+=(--energy);fi
+    if [[ "${COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--competition-only);fi
     exec python -u ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py orders "${args[@]}"
 fi
 args=(--plan "$PLAN_PATH" --index "${SLURM_ARRAY_TASK_ID:-0}" --output "$OUT_ROOT"

@@ -121,10 +121,11 @@ def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
     return measure_orders(t,theta,ev,Path(out),chains=chains,pair_samples=0,
                           accumulated=acc,pair_basis='off')
 
-def measure(trial,theta,x,logs,sec,out,chains,engine='auto',subgroup=None):
+def measure(trial,theta,x,logs,sec,out,chains,engine='auto',subgroup=None,competition_only=False):
+    if competition_only and engine=='direct':raise ValueError('Competition-only is supported by native or embedding engines; direct is the full reference')
     if engine in ('native','auto'):
         from slater_correlations_native import measure_native
-        return measure_native(trial,theta,x,logs,sec,out,chains,subgroup)
+        return measure_native(trial,theta,x,logs,sec,out,chains,subgroup,competition_only)
     if engine=='direct':
         return direct(trial,theta,x,logs,sec,out,chains,subgroup)
     from fullpf_projected_sampler import image_logs as pf_logs
@@ -136,6 +137,6 @@ def measure(trial,theta,x,logs,sec,out,chains,engine='auto',subgroup=None):
     a=coherent_logs(logs,sec);b=coherent_logs(al,sec)
     if not np.allclose(np.exp(b-a),1.,atol=1e-6,rtol=1e-6):
         raise FloatingPointError('Exact determinant embedding failed on measured roots')
-    result=measure_correlations(t,f,x,al,sec,out,chains,probes=0,subgroup=subgroup)
+    result=measure_correlations(t,f,x,al,sec,out,chains,probes=0,subgroup=subgroup,competition_only=competition_only)
     result['hopping_measurement']='slater_exact_determinant_embedding_direct_operator_products'
     return result

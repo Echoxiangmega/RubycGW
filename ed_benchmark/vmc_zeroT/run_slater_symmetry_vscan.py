@@ -130,11 +130,12 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','order_micro','order_thin')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
+    if not opts.get('competition_only',False):opts.pop('competition_only',None)
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
@@ -180,7 +181,8 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     order=chain(t,sec,a,seed+2)
     x,logs,_=order.draw(full,order_budget,a.eval_burn,a.eval_thin)
     obs=measure(t,full,x,logs,sec,folder,a.chains,a.correlation_engine,
-                subgroup=chart.maps if chart is not None and physical.q is None else None)
+                subgroup=chart.maps if chart is not None and physical.q is None else None,
+                competition_only=getattr(a,'competition_only',False))
     report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(full),
                   initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
                   restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
@@ -195,7 +197,10 @@ def final_order(a,t,cfg,selected):
     """Only the best observed checkpoint of a completed candidate receives
     the larger final order budget. Preserve original stage measurements."""
     state=Path(selected['state']);conf=read(state/'config.json');report=read(state/'summary.json')
-    if report.get('observable_samples',0)>=a.order_samples:return state,read(state/'observables.json')
+    order_micro=getattr(a,'order_micro',None) or a.micro
+    order_thin=getattr(a,'order_thin',None) or a.eval_thin
+    override=order_micro!=a.micro or order_thin!=a.eval_thin
+    if not override and report.get('observable_samples',0)>=a.order_samples:return state,read(state/'observables.json')
     theta=np.load(state/'final_params.npz')['theta'];sha=io.digest(theta)
     if sha!=report['final_parameter_sha256']:raise ValueError('Final order source hash changed')
     p=conf['projection']
@@ -204,19 +209,21 @@ def final_order(a,t,cfg,selected):
     if conf.get('restricted_chart'):
         from slater_periodic_chart import Chart
         chart=Chart(t,cfg['L1'],cfg['L2'],conf['bloch_counts']);chart.restrict(theta);sec=chart.quotient(sec)
-    dest=state/'final_order';dest.mkdir(exist_ok=True)
+    dest=state/(f'final_order_m{order_micro}_t{order_thin}' if override else 'final_order');dest.mkdir(exist_ok=True)
     ident=dict(source_theta_sha256=sha,physical_projection=p,samples=a.order_samples,
-        chains=a.chains,micro=a.micro,eval_burn=a.eval_burn,eval_thin=a.eval_thin,
+        chains=a.chains,micro=order_micro,eval_burn=a.eval_burn,eval_thin=order_thin,
         raw_burn=a.raw_burn,correction_span=a.correction_span,balanced_probability=a.balanced_probability,
         global_probability=a.global_probability,local_filter=a.local_filter,global_filter=a.global_filter,
         correlation_engine=a.correlation_engine,rng_seed=a.rng_seed)
+    if getattr(a,'competition_only',False):ident['competition_only']=True
     meta=dest/'config.json'
     if meta.exists() and read(meta)!=ident:raise ValueError('Final order measurement settings changed; use a new output')
     runner.write_json(meta,ident)
     if (dest/'observables.json').exists():return dest,read(dest/'observables.json')
-    sampler=chain(t,sec,a,stable(a.rng_seed,cfg['seed'],cfg['V'],str(state),'final_order'))
-    x,logs,_=sampler.draw(theta,a.order_samples,a.eval_burn,a.eval_thin)
-    obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine)
+    order_args=SimpleNamespace(**dict(vars(a),micro=order_micro,eval_thin=order_thin))
+    sampler=chain(t,sec,order_args,stable(a.rng_seed,cfg['seed'],cfg['V'],str(state),'final_order'))
+    x,logs,_=sampler.draw(theta,a.order_samples,a.eval_burn,order_thin)
+    obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine,competition_only=getattr(a,'competition_only',False))
     runner.write_json(dest/'observables.json',obs)
     runner.write_json(dest/'summary.json',dict(ident,**obs,E_per_site=report['E_per_site'],ansatz='slater'))
     return dest,obs
@@ -424,6 +431,9 @@ def parser():
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
     p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
     p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')
+    p.add_argument('--competition-only',action='store_true',help='Measure exact LC/CO/CDW only; omit other orbital/bond maps')
+    p.add_argument('--order-micro',type=int,help='Independent final-order sweep size')
+    p.add_argument('--order-thin',type=int,help='Independent final-order thinning')
     p.add_argument('--output',type=Path);p.add_argument('--scan-root',type=Path);p.add_argument('--start-raw-root',type=Path)
     p.add_argument('--start-legacy-root',type=Path,help='Import completed run_slater72_vscan.py raw points and remeasure in common normalization')
     p.add_argument('--auto-scan',action=argparse.BooleanOptionalAction,default=True)
@@ -442,6 +452,8 @@ def main(argv=None):
             print(f'{i}\t{name}'+('' if r is None else f'\t{r["target_momentum"]}\t{r["target_point"]}\t{r["background"]}'))
         return
     if a.output is None:p.error('Supply --output')
+    if any(v is not None and v<1 for v in (a.order_micro,a.order_thin)):p.error('Invalid order sampling override')
+    if a.competition_only and a.correlation_engine=='direct':p.error('Competition-only needs native or embedding engine')
     if a.start_legacy_root and a.start_raw_root:p.error('Choose only one raw source')
     if a.seed_index is not None:
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')

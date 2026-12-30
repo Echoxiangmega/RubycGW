@@ -1,0 +1,14 @@
+raw24 native exact LC/CO/CDW + frame diagnostics matched
+raw24 embedding exact LC/CO/CDW + frame diagnostics matched
+tr24 native exact LC/CO/CDW + frame diagnostics matched
+tr24 embedding exact LC/CO/CDW + frame diagnostics matched
+q24 native exact LC/CO/CDW + frame diagnostics matched
+q24 embedding exact LC/CO/CDW + frame diagnostics matched
+q144 native exact LC/CO/CDW + frame diagnostics matched
+q144 embedding exact LC/CO/CDW + frame diagnostics matched
+gamma c3 True True nodes 0 image nodes 0 max error 1.1102270375142258e-15
+K c3+ False True nodes 0 image nodes 0 max error 5.859634131693195e-16
+off none False False nodes 0 image nodes 0 max error 3.8859207900619657e-16
+gamma A2 False False nodes 0 image nodes 0 max error 1.8873808718876887e-15
+gamma A1 True True nodes 27 image nodes 0 max error 7.771568727568498e-16
+gamma none False False nodes 141 image nodes 24 max error 2.7879758679332684e-17

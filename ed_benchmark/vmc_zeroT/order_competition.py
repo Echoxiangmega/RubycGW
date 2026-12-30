@@ -156,3 +156,50 @@ def competition(trial, density, nn, triangles, jm, jj, out, ev=None,
                 if field+'_'+label in best:
                     summary['competition_'+field+'_qmax_'+label]=best[field+'_'+label]
     return summary
+
+
+def competition_only_summary(trial,ev,acc,out,chains):
+    """Same LC/CO/CDW operators and normalization, without unrequested
+    orbital-pseudospin Gram, bond map, pair order or full plotting.
+    The exact LC Gram and exact density products are retained.
+    """
+    from run_unrestricted_vmc import write_csv,write_json
+    from benchmark_observables import charge_momenta
+    from pseudospin_co_observables import measure_charge_pseudospin
+    g=trial.g
+    density,nn,jm,jj=acc.density,acc.nn,acc.jm,acc.jj
+    nt=len(acc.triangles);nbar=trial.nf/g.Ns
+    conn=nn-np.outer(density,density)
+    raw=nn-nbar*(density[:,None]+density[None,:])+nbar**2
+    prob=acc.triangle_probs
+    qraw=charge_momenta(raw,g.reps,g.permitted_momenta())
+    qconn=charge_momenta(conn,g.reps,g.permitted_momenta())
+    qrows=[dict(q1=r['k'][0],q2=r['k'][1],CO=r['value'],CO_connected=c['value']) for r,c in zip(qraw,qconn)]
+    peak=max(qrows,key=lambda r:r['CO'])
+    summary=dict(competition_only=True,observable_samples=len(ev.occ),observable_source='independent_MC',
+        hopping_measurement='exact_LC_products_and_diagonal_charge_only',
+        CO_qmax=peak['CO'],CO_q1=peak['q1'],CO_q2=peak['q2'],CO_qmax_connected=max(x['CO_connected'] for x in qrows),
+        triangle_number_mean=float(np.arange(4)@prob),
+        triangle_number_deviation_from_one=float((np.arange(4)-1)**2@prob),
+        triangle_single_occupancy_probability=float(prob[1]))
+    local=float(np.trace(jj).real)/nt**2;summary['S_LC_local']=local
+    signs=np.array([1. if lp[0]%6 < 3 else -1. for lp in acc.triangles])
+    jloc=np.concatenate(acc.jsamples)
+    for col,(label,sign) in enumerate((('same',np.ones(nt)),('opposite',signs))):
+        v=sign/nt;mean=complex(v@jm);second=float(np.vdot(v,jj@v).real)
+        summary.update({f'J_{label}_mean':mean.real,f'S_LC_{label}':second,
+            f'S_LC_{label}_connected':second-abs(mean)**2,f'S_LC_{label}_intertriangle':second-local,
+            f'J_{label}_mean_error':block_error(jloc@v,chains),
+            f'S_LC_{label}_error':block_error(acc.jsecondsamples[:,col],chains)})
+    summary.update(measure_charge_pseudospin(g,density,nn,out))
+    summary.update(competition(trial,density,nn,acc.triangles,jm,jj,out,ev,acc,chains))
+    write_csv(out/'site_density.csv',[dict(site=i,x=g.positions[i,0],y=g.positions[i,1],density=d) for i,d in enumerate(density)])
+    write_csv(out/'triangle_observables.csv',[dict(triangle=k,site0=lp[0],site1=lp[1],site2=lp[2],
+        current=jm[k].real,number=float(density[np.asarray(lp)].sum())) for k,lp in enumerate(acc.triangles)])
+    write_csv(out/'charge_structure.csv',qrows)
+    np.savez_compressed(out/'correlations.npz',density=density,nn=nn,charge_connected=conn,charge_delta=raw,
+        triangle_current_mean=jm,triangle_current_second=jj,
+        triangle_current_connected=jj-np.outer(jm.conj(),jm),positions=g.positions,torus_matrix=g.M,
+        reps=g.reps,triangle_number_probabilities=prob)
+    write_json(out/'observables.json',summary)
+    return summary
