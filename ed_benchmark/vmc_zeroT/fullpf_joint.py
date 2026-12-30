@@ -16,6 +16,20 @@ def _add_tail(dst, src, z):
 
 
 @njit(cache=True, nogil=True, fastmath=False)
+def jastrow_features(x,jmat,jrows,jc,nu,out):
+    # Shared by the raw derivative and symmetry-invariant feature path.
+    # Occupation slots need not be sorted; every unordered pair is counted once.
+    for k in range(len(jmat)):
+        value = jc[k]
+        for i, site in enumerate(x):
+            value -= nu*jrows[k,site]
+            value += .5*jmat[k,site,site]
+            for j in range(i):
+                value += jmat[k,site,x[j]]
+        out[k] = value
+
+
+@njit(cache=True, nogil=True, fastmath=False)
 def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=None):
     """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic.
 
@@ -91,14 +105,8 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
                         code=orbit[u,j]
                         if code:
                             z[b,abs(code)-1] += (1 if code>0 else -1)*v*row[j]
-    for k in range(len(jmat)):
-        value = jc[k]
-        for i, site in enumerate(x):
-            value -= nu*jrows[k,site]
-            value += .5*jmat[k,site,site]
-            for j in range(i):
-                value += jmat[k,site,x[j]]
-        features[b,k] = value
+    if len(jmat):
+        jastrow_features(x,jmat,jrows,jc,nu,features[b])
     valid[b] = True
 
 

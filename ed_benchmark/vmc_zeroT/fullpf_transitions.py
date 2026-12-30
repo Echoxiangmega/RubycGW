@@ -95,6 +95,42 @@ def _pf_inplace(a,n):
 
 
 @jit
+def _pf4(a,i,j,k,l):
+    return a[i,j]*a[k,l]-a[i,k]*a[j,l]+a[i,l]*a[j,k]
+
+
+@jit
+def small_pf_value(a,n):
+    """Direct Pfaffian for a 4x4 or 6x6 leading block; do not mutate A.
+
+    A rank-three move needs only the 15 triple products of a six-by-six
+    Pfaffian. Avoid complex pivots/divisions on well-scaled minors. For
+    cancellation, extreme scales, or nonfinite values use the old pivoted
+    evaluation in the caller. The conservative max-entry guard bounds the
+    scale of every polynomial term, not merely the final cancellation.
+    """
+    if n == 4:
+        value = _pf4(a,0,1,2,3)
+    elif n == 6:
+        value = (_pf4(a,2,3,4,5)*a[0,1]-_pf4(a,1,3,4,5)*a[0,2]
+                 +_pf4(a,1,2,4,5)*a[0,3]-_pf4(a,1,2,3,5)*a[0,4]
+                 +_pf4(a,1,2,3,4)*a[0,5])
+    else:
+        return 0j,False
+    largest = 0.
+    for i in range(n-1):
+        for j in range(i+1,n):
+            z = a[i,j]
+            largest = max(largest,abs(z.real)+abs(z.imag))
+    if not np.isfinite(value) or not 1.e-90 < largest < 1.e90:
+        return value,False
+    scale = largest*largest
+    if n == 6:
+        scale *= largest
+    return value,abs(value.real)+abs(value.imag) >= 1.e-4*scale
+
+
+@jit
 def transition_minor(s, reverse, work, index, r, inv, gt, h, i, k, j, l):
     """Ratio in particle-slot order for i->k and optionally j->l.
 
@@ -175,4 +211,8 @@ def transition_minor(s, reverse, work, index, r, inv, gt, h, i, k, j, l):
     if rank == 2:
         return small[0,2]*small[1,3]-small[0,3]*small[1,2]-small[0,1]*small[2,3]
     sign = -1. if rank*(rank+1)//2 % 2 else 1.
+    if rank == 3:
+        value,safe = small_pf_value(small,6)
+        if safe:
+            return sign*value
     return sign*_pf_inplace(small,2*rank)

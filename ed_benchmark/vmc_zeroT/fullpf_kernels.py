@@ -11,7 +11,7 @@ from numba import njit
 from unrestricted_compiled import _logpf_one
 from fullpf_joint import write_root, add_projected_row
 from fullpf_transitions import (incoming, workspace, transition_minor,
-                                jastrow_field, jastrow_change)
+                                jastrow_field, jastrow_change, small_pf_value)
 
 jit = njit(cache=True, nogil=True, fastmath=False, error_model="numpy")
 logpf = jit(_logpf_one)
@@ -461,7 +461,8 @@ def _move(s, x, r, a, inv, y, ry, slot, work=None):
                     z += wt[rank+k,j]*d[l,j] - wt[rank+l,j]*d[k,j]
                 small[rank+l,rank+k], small[rank+k,rank+l] = .5*z,-.5*z
     sign = -1. if rank*(rank+1)//2 % 2 else 1.
-    ratio = sign*np.exp(logpf(small))
+    value,safe = small_pf_value(small,2*rank)
+    ratio = sign*(value if safe else np.exp(logpf(small)))
     return ratio,ids,vals,counts,d,small,wt
 
 
@@ -506,8 +507,9 @@ def _skew_update(inv, small, wt):
     for i in range(n):
         for k in range(0,m,2):
             u,v = wt[k+1,i],wt[k,i]
-            for j in range(i):
-                inv[i,j] += u*wt[k,j]-v*wt[k+1,j]
+            # Both row tails are contiguous; do the rank-two update
+            # before the strided copy of the conjugate-free skew triangle.
+            _pair_update(inv[i,:i],wt[k,:i],wt[k+1,:i],u,v)
         for j in range(i):
             inv[j,i] = -inv[i,j]
     return True
@@ -522,8 +524,8 @@ def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
         s = 1./small[1,0]
         for i in range(n):
             u, v = wt[0,i]*s, wt[1,i]*s
+            _pair_update(inv[i,:i],wt[1,:i],wt[0,:i],u,v)
             for j in range(i):
-                inv[i,j] += u*wt[1,j]-v*wt[0,j]
                 inv[j,i] = -inv[i,j]
     elif not _skew_update(inv,small,wt):
         return False
@@ -1069,9 +1071,12 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
             continue
         if need_energy:
             field = jastrow_field(s,x)
-            for i, u in enumerate(x):
-                for j in range(i):
-                    if x[j] // 3 == u // 3:
+            # Count each occupied intratriangle pair by its larger site
+            # label rather than comparing all Nf*(Nf-1)/2 slot pairs.
+            # The diagonal term adds the very same number of copies of v.
+            for u in x:
+                for j in range(3*(u//3),u):
+                    if filled[j] >= 0:
                         out[b] += v
             for k, (i, j) in enumerate(zip(edge_i, edge_j)):
                 if (filled[i] < 0) == (filled[j] < 0):

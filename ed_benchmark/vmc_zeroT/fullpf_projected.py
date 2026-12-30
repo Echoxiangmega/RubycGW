@@ -2,15 +2,16 @@
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs
-from fullpf_joint import add_projected_row
+from fullpf_joint import add_projected_row, jastrow_features
 from fullpf_sr import PfDesign, RealTRDesign, _design_array
 
 
-def _workspace(t, batch, norb=None):
+def _workspace(t, batch, norb=None, jastrow=True):
     # Thread-local, recycled across samples and symmetry blocks.
-    return (np.empty((batch,t.norb if norb is None else norb),complex), np.empty((batch,t.nj)),
+    k = t.nj if jastrow else 0
+    return (np.empty((batch,t.norb if norb is None else norb),complex), np.empty((batch,k)),
             np.empty((batch,t.nb),complex), np.zeros(batch,bool),
-            t.btargets,t.bvalid,t.bmats,t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns,
+            t.btargets,t.bvalid,t.bmats,t.jmats[:k],t.jrows[:k],t.jconstants[:k],t.nf/t.g.Ns,
             np.empty((0,0),complex),np.empty((0,0,0),complex))
 
 
@@ -151,8 +152,30 @@ def _fold_pairing(source,orbit,dest):
             pos += 1
 
 
+def _invariant_jastrow(trial, sector):
+    """Check the actual channels, never infer invariance from the irrep label.
+
+    For a symmetry-invariant diagonal feature J_k(x), the projected derivative
+    numerator is J_k(x) * sum_g a_g. This remains true at individual-image
+    nodes and for the real TR projection. Cache only the last projector
+    and retain copies of the checked data, so custom channel/map edits
+    cannot accidentally reuse a previous positive result.
+    """
+    cached = getattr(trial,'_jastrow_projection_cache',None)
+    mat,rows = trial.jmats,trial.jrows
+    if (cached is not None and cached[0] is sector
+            and np.array_equal(cached[2],mat) and np.array_equal(cached[3],rows)
+            and np.array_equal(cached[4],sector.inverse)):
+        return cached[1]
+    answer = all(np.array_equal(mat,mat[:,p[:,None],p]) and np.array_equal(rows,rows[:,p])
+                 for p in sector.inverse)
+    trial._jastrow_projection_cache = (sector,answer,mat.copy(),rows.copy(),sector.inverse.copy())
+    return answer
+
+
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
-             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None, image_energy=None):
+             max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None, image_energy=None,
+             share_jastrow=True):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -199,8 +222,12 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     if grad:
         z.fill(0.)
     j = np.zeros((m,k),complex) if grad else None
+    # Only exact sums enter this path. The old image quadrature/feature
+    # accumulation remains available for probes and arbitrary channel layouts.
+    same_j = grad and share_jastrow and ng>=4 and not probes and _invariant_jastrow(t,sector)
     def run(rows):
-        data = _workspace(t,1,t.norb if fold else norb) if grad else None
+        data = _workspace(t,1,t.norb if fold else norb,not same_j) if grad else None
+        features = np.empty(k) if same_j else None
         expanded = np.empty(full_n,complex) if fold else None
         work = _energy_scratch(s,t.edge_i,t.edge_j) if image_energy is None else None
         failed = []
@@ -211,6 +238,9 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 raise ValueError('Zero projected amplitude in energy evaluation')
             roots = _pull(sector.inverse,occ[i]) if image_energy is None else None
             wa = wd = a
+            if same_j:
+                jastrow_features(occ[i],t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns,features)
+                j[i] = a.sum()*features
             if probes:
                 wa = probe_weights(a,probes,offsets[i,0])
                 wd = probe_weights(a,probes,offsets[i,1]) if grad or paired else wa
@@ -270,7 +300,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                     else:
                         z[i,:norb] += restriction.expand.T@d[:t.norb]
                         z[i,norb:] += d[t.norb:full_n]
-                    j[i] += d[full_n:]
+                    if not same_j:
+                        j[i] += d[full_n:]
     for i,den in enumerate(denominators):
         out[i] = (out[i].real if sector.real else out[i])/den
         if grad:
