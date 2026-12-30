@@ -1,0 +1,266 @@
+[
+  {
+    "family": "lc_opposite",
+    "ansatz": "slater",
+    "steps": 40,
+    "overlap_steps": 0,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.34842755863536773,
+      "E_per_site_error": 0.0003189527323051992,
+      "ESS": 3655.530459018534,
+      "Rhat": 1.0008757233535963
+    },
+    "PAV": {
+      "E_per_site": -0.34925875274124835,
+      "E_per_site_error": 0.00029273863045914297,
+      "ESS": 3893.472920426632,
+      "Rhat": 1.0008506344924022
+    },
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "total_training_seconds": 23.547782996999786,
+    "accepted_steps": 40
+  },
+  {
+    "family": "lc_opposite",
+    "ansatz": "slater",
+    "steps": 40,
+    "overlap_steps": 30,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.34842755863536773,
+      "E_per_site_error": 0.0003189527323051992,
+      "ESS": 3655.530459018534,
+      "Rhat": 1.0008757233535963
+    },
+    "PAV": {
+      "E_per_site": -0.34925875274124835,
+      "E_per_site_error": 0.00029273863045914297,
+      "ESS": 3893.472920426632,
+      "Rhat": 1.0008506344924022
+    },
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "total_training_seconds": 21.280047178000814,
+    "accepted_steps": 40
+  },
+  {
+    "family": "lc_opposite",
+    "ansatz": "pfaffian",
+    "steps": 40,
+    "overlap_steps": 0,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.34070190427889446,
+      "E_per_site_error": 0.0005106216443515356,
+      "ESS": 2617.9471123015683,
+      "Rhat": 1.0069133298585833
+    },
+    "PAV": {
+      "E_per_site": -0.3443000265713412,
+      "E_per_site_error": 0.00040382275712591727,
+      "ESS": 2574.8075942041946,
+      "Rhat": 1.0037735473106477
+    },
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "total_training_seconds": 39.794661640999266,
+    "accepted_steps": 40
+  },
+  {
+    "family": "lc_opposite",
+    "ansatz": "pfaffian",
+    "steps": 40,
+    "overlap_steps": 30,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.34070190427889446,
+      "E_per_site_error": 0.0005106216443515356,
+      "ESS": 2617.9471123015683,
+      "Rhat": 1.0069133298585833
+    },
+    "PAV": {
+      "E_per_site": -0.3443000265713412,
+      "E_per_site_error": 0.00040382275712591727,
+      "ESS": 2574.8075942041946,
+      "Rhat": 1.0037735473106477
+    },
+    "physical_projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "total_training_seconds": 32.013642162,
+    "accepted_steps": 40
+  },
+  {
+    "family": "ps_co_even",
+    "ansatz": "slater",
+    "steps": 40,
+    "overlap_steps": 0,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.3461647447214685,
+      "E_per_site_error": 0.0004258926221335933,
+      "ESS": 3542.0013855558464,
+      "Rhat": 1.0013689812363975
+    },
+    "PAV": {
+      "E_per_site": -0.34639870666993733,
+      "E_per_site_error": 0.0011472802694002574,
+      "ESS": 556.5747278018247,
+      "Rhat": 1.0625715672138456
+    },
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 72
+    },
+    "total_training_seconds": 22.266480913999885,
+    "accepted_steps": 40
+  },
+  {
+    "family": "ps_co_even",
+    "ansatz": "slater",
+    "steps": 40,
+    "overlap_steps": 30,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.3461647447214685,
+      "E_per_site_error": 0.0004258926221335933,
+      "ESS": 3542.0013855558464,
+      "Rhat": 1.0013689812363975
+    },
+    "PAV": {
+      "E_per_site": -0.34639870666993733,
+      "E_per_site_error": 0.0011472802694002574,
+      "ESS": 556.5747278018247,
+      "Rhat": 1.0625715672138456
+    },
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 72
+    },
+    "total_training_seconds": 19.855199949000962,
+    "accepted_steps": 40
+  },
+  {
+    "family": "ps_co_even",
+    "ansatz": "pfaffian",
+    "steps": 40,
+    "overlap_steps": 0,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.33277324814877574,
+      "E_per_site_error": 0.000524582347244047,
+      "ESS": 3876.2992342828957,
+      "Rhat": 1.0057246865692728
+    },
+    "PAV": {
+      "E_per_site": -0.3393334577481022,
+      "E_per_site_error": 0.0017063023199445529,
+      "ESS": 348.7061461796776,
+      "Rhat": 1.0666569197512952
+    },
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 72
+    },
+    "total_training_seconds": 40.27893645599943,
+    "accepted_steps": 40
+  },
+  {
+    "family": "ps_co_even",
+    "ansatz": "pfaffian",
+    "steps": 40,
+    "overlap_steps": 30,
+    "train_samples": 1024,
+    "eval_samples": 4096,
+    "threads": 1,
+    "raw_final": {
+      "E_per_site": -0.33277324814877574,
+      "E_per_site_error": 0.000524582347244047,
+      "ESS": 3876.2992342828957,
+      "Rhat": 1.0057246865692728
+    },
+    "PAV": {
+      "E_per_site": -0.3393334577481022,
+      "E_per_site_error": 0.0017063023199445529,
+      "ESS": 348.7061461796776,
+      "Rhat": 1.0666569197512952
+    },
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 72
+    },
+    "total_training_seconds": 34.33562530700101,
+    "accepted_steps": 40
+  }
+]

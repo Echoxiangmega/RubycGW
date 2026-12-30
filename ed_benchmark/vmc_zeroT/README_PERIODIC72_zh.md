@@ -363,3 +363,17 @@ LC/CO/CDW；`ORDER_COMPETITION_ONLY=1` 在投影测量的 basis
 ORDER_SWEEP_SIZE/ORDER_THIN 选择，不传给 raw/VAP SR 训练。
 若已完成旧 checkpoint，不建议为改变测量设置重算训练，
 直接走 frozen order remeasurement 独立 tag。
+
+新算例使用 RANDOM_KIND=sector_irrep 和 IRREP_START_TRIALS=16
+可在给定 Q 后进一步检查目标点群 irrep 的精确 Slater 初值权重，
+只在权重低于0.10时重试近费米面占据（无 pairing source）。
+后续完整 Pfaffian 参数仍可自由变分。72/144/288-site 默认
+RNG_SEED=2026 分别检验18/21/45个 TR 不等价扇区，所有目标
+初始权重≥0.10。默认0保留旧run和seed roster；新用法见
+README_SLATER_SYMMETRY_zh.md。
+
+RAW_OVERLAP_FRACTION=0.5 是可选的早期 raw overlap trust region，
+跳过候选参数的重加权能量计算，后半段恢复 energy control。
+默认0；72-site 小规模严格配对试验中早期更新恰好全部被两种
+方法接受，终态逐位一致，PF raw 训练用时约减少15%–20%。
+这不是一般等价优化器，实际使用仍需独立检验能量。

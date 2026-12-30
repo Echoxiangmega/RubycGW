@@ -1,0 +1,116 @@
+[
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "seed": "lc_opposite",
+    "ansatz": "slater",
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "images": 24,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 3,
+    "repeat": 0,
+    "fast": false,
+    "wall_seconds": 10.030992511000022,
+    "cpu_seconds": 24.986424446
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "seed": "lc_opposite",
+    "ansatz": "slater",
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "images": 24,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 3,
+    "repeat": 0,
+    "fast": true,
+    "wall_seconds": 7.967171163999865,
+    "cpu_seconds": 20.782894955000003
+  },
+  {
+    "ansatz": "slater",
+    "repeat": 0,
+    "max_common_field_abs_difference": 2.7755575615628914e-17,
+    "wall_speedup": 1.259040668829315,
+    "cpu_speedup": 1.2022590933602684
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "seed": "lc_opposite",
+    "ansatz": "pfaffian",
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "images": 24,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 3,
+    "repeat": 0,
+    "fast": false,
+    "wall_seconds": 12.625773906000177,
+    "cpu_seconds": 32.856903311999986
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "seed": "lc_opposite",
+    "ansatz": "pfaffian",
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "images": 24,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 3,
+    "repeat": 0,
+    "fast": true,
+    "wall_seconds": 9.08377405200008,
+    "cpu_seconds": 25.053802351
+  },
+  {
+    "ansatz": "pfaffian",
+    "repeat": 0,
+    "max_common_field_abs_difference": 6.938893903907228e-18,
+    "wall_speedup": 1.3899260190449378,
+    "cpu_speedup": 1.3114537606579517
+  }
+]

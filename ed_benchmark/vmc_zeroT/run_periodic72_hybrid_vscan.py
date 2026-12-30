@@ -80,6 +80,8 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     if level=='raw':
         if raw_order_count!=a.opts['order_samples']:identity['raw_order_samples']=raw_order_count
         if raw_fast:identity['raw_competition_only']=True
+    overlap_steps=int(steps*getattr(a,'raw_overlap_fraction',0.)) if level=='raw' else 0
+    if overlap_steps:identity['raw_overlap_steps']=overlap_steps
     if raw_plan is not None and raw_plan['schedule']!='constant':
         identity['raw_schedule']=raw_plan
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
@@ -95,6 +97,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     elif raw_plan is not None:
         header.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'),raw_order_samples=raw_order_count,
                       raw_competition_only=raw_fast)
+    if overlap_steps:header['raw_overlap_steps']=overlap_steps
     conf=stage/'config.json'
     if conf.exists() and read(conf).get('stage_key')!=key:
         raise ValueError(f'Saved restricted stage does not match input/options: {stage}')
@@ -132,8 +135,9 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
             if (not history or history[-1].get('stage')!=phase['stage']
                  or history[-1].get('learning_rate')!=phase['learning_rate']):
                 print('[raw schedule]',phase['stage'],'samples',use.samples,'lr',use.lr,'shift',use.shift,flush=True)
+        if i<overlap_steps:use=SimpleNamespace(**dict(vars(use),control='overlap'))
         tp,row=vap.step(full,tp,chain,cfg['V'],use,v.burn if i else v.eval_burn,i+1,restriction=p)
-        history.append(dict(step=i+1,**phase,**row))
+        history.append(dict(step=i+1,control=use.control,**phase,**row))
         vap.save(cpd,tp,chain,history,key)
         print(f'[periodic72] {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} '
               f'ESS={row["ess_fraction"]:.4f} dt={row["total_seconds"]:.1f}s',flush=True)
@@ -327,12 +331,12 @@ def scan_seed(a,seed):
         elif seed_plan is not None:
             try:
                 tp,diagnostics=momentum_initialize(full,seed_plan,a.seed_amplitude,a.random_amplitude,
-                    branch_rng_seed(a.rng_seed,seed),p)
+                    branch_rng_seed(a.rng_seed,seed),p,irrep_trials=getattr(a,"irrep_start_trials",0))
             except ValueError as ex:
                 if p is None or 'unreachable in invariant pair chart' not in str(ex):raise
                 p=None
                 tp,diagnostics=momentum_initialize(full,seed_plan,a.seed_amplitude,a.random_amplitude,
-                    branch_rng_seed(a.rng_seed,seed))
+                    branch_rng_seed(a.rng_seed,seed),irrep_trials=getattr(a,"irrep_start_trials",0))
             cfg['momentum_seed']=diagnostics
             print('[targeted random]',diagnostics,flush=True)
         else:
@@ -427,6 +431,7 @@ def main(argv=None):
     parser.add_argument('--seed-index',type=int);parser.add_argument('--list-seeds',action='store_true')
     parser.add_argument('--random-kind',choices=['mixed','normal','pair','sector','sector_irrep'],default='mixed')
     parser.add_argument('--random-amplitude',type=float,default=.5)
+    parser.add_argument('--irrep-start-trials',type=int,default=0,help='Try exact point-irrep-weighted determinant shells per targeted random seed (0 retains old starts)')
     parser.add_argument('--rng-seed',type=int,default=2026)
     parser.add_argument('--seed-amplitude',type=float,default=.09);parser.add_argument('--jitter',type=float,default=.01)
     parser.add_argument('--raw-steps',type=int,default=120);parser.add_argument('--continuation-steps',type=int,default=80)
@@ -449,6 +454,7 @@ def main(argv=None):
                         help='Also continue the previous unrestricted fully projected state, independently of raw')
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
     parser.add_argument('--raw-control',choices=['energy','overlap'],default='energy')
+    parser.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
     parser.add_argument('--raw-basis',choices=['off','ab','extended'],default='off')
     parser.add_argument('--raw-order-samples',type=int,help='Independent raw correlation budget; inherits order-samples if unset')
     parser.add_argument('--raw-competition-only',action='store_true',help='Raw LC/CO/CDW only, no pair/orbital/bond maps; requires raw-basis off')
@@ -495,6 +501,8 @@ def main(argv=None):
             if val<1:parser.error('Order sampling overrides must be positive')
             a.opts[k]=val
     if a.order_competition_only:a.opts['order_competition_only']=True
+    if not 0<=a.irrep_start_trials<=128:parser.error('Invalid irrep start trials (0..128)')
+    if not 0<=a.raw_overlap_fraction<1 or (a.raw_overlap_fraction and a.raw_control!='energy'):parser.error('RAW_OVERLAP_FRACTION needs 0<=fraction<1 and raw energy control')
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):parser.error('Invalid raw sampling override')
     if a.raw_order_samples is not None and (a.raw_order_samples<a.opts['chains'] or a.raw_order_samples%a.opts['chains']):parser.error('Raw order samples must be a positive multiple of chains')
     if a.raw_competition_only and a.raw_basis!='off':parser.error('Raw competition-only requires raw-basis off')

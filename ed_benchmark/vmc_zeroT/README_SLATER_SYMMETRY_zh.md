@@ -307,3 +307,43 @@ pseudospin bilinear Gram、额外 bond map 和其他图。full raw
 PF5.07→3.79s；144 mature LC 投影的固定 kernel 约1.18x，
 144 raw 全48 anchors 约2.24x Slater /2.40x PF。所有共同关联量
 与 frame mixing 诊断一致。仅加快关联测量，不是每一步 SR。
+
+### 更充分的 random seed 初始点群支持（可选）
+
+之前的 sector-aware seed 严格给定整体 Q，但 raw determinant 未必
+已经具有足够的目标 little-group irrep 权重。现在可设
+IRREP_START_TRIALS=16，先精确计算行列式的初始投影权重
+w_r=Σ_g c_g det(Q_occ^† U_g Q_occ)，只在不足 0.10 时重试
+固定 Q 的近费米面占据；逐步放宽 shell 随机扰动，最多重试
+指定次数。不添加 pairing，也不限制随后的优化变分空间。
+保留每个 seed 的背景、总 Q 以及实际目标 irrep。
+用 72/144/288-site、填充 11/36、RNG_SEED=2026 的完整 roster
+测试，Slater 的目标权重≥0.10 从 14/18、20/21、45/45
+改善至 18/18、21/21、45/45；PF 从 13/18、20/21、45/45
+改善至相同的完整覆盖。不是说每个 raw seed 是点群本征态；
+后续仍然需要精确 PAV/VAP，且不能由初始权重推断基态。
+新参数默认 0 保持历史 seed 及恢复计算不变。
+config.json 的 momentum_seed 包含精确 initial_point_weights
+及 initial_target_point_weight；若重试仍低于阈值，也如实记录。
+切换该选项应使用新 OUT_ROOT；START_RAW_ROOT 导入时使用
+原 checkpoint 的实际 chart 和初始化信息，而不是重新抽 seed。
+
+### 可选的早期 raw overlap trust region
+
+RAW_OVERLAP_FRACTION=0.5 对每个 V 的 raw 阶段前一半采用原
+SR 梯度及 overlap/ESS trust region，但暂不计算候选参数的
+重加权局域能量，节省一次 energy evaluation；后一半恢复 energy
+control。默认 0，raw 参数原有学习率/shift/sample 四段调度不变；
+VAP、最终独立能量和 order 测量不受此选项影响。不能把它视为
+数学上等价的优化路径，因为早期候选能量可能上升。72-site 两个
+LC/CO 种子、40 steps/1024 samples、前30步 overlap 的同初值
+试验中四条轨迹都恰好和全程 energy 相同（最终参数逐位一致），
+训练时间节省约10%–20%；更难的体系未必重复该结果，建议默认
+保持0，想做新算例对比时设0.5并检查独立最终能量。
+
+成熟 144-site LC 原始状态做 24 个实际图像的投影，同一 1024
+样本池/3CPU 完整 order vs LC/CO/CDW-only：Slater 10.03→7.97s
+（1.26×），PF12.63→9.08s（1.39×）。288-site 的 LC raw 选出
+K/A1 投影（72个实际图像）、同一512样本池/3CPU，Slater
+36.42→29.58s（1.23×），PF43.47→36.33s（1.20×）。
+同一检查点的共同关联量误差均不超过3e-17。

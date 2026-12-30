@@ -60,7 +60,32 @@ def _choose_units(units, scores, labels, keys, wanted, count, n):
     if num or q!=lookup[(0,0)]:raise RuntimeError('Momentum-constrained shell backtracking failed')
     return chosen[::-1]
 
-def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
+def determinant_point_weights(g,Q,q):
+    """Exact little-group central projector weights for a normalized
+    determinant already in total momentum q.  The Fock overlap under a
+    site permutation is det(Q^dagger U_g Q), retaining its fermion sign.
+    This is an initialization diagnostic, not a correlated VMC estimator.
+    """
+    from fullpf_symmetry import little_irreps,_points
+    q=np.asarray(q,dtype=float);Q=np.asarray(Q)
+    if np.linalg.norm(Q.conj().T@Q-np.eye(Q.shape[1]))>1e-8:
+        raise ValueError('Expected orthonormal occupied orbitals')
+    overlaps={};out={}
+    for label in little_irreps(g,q):
+        maps,coef=_points(g,label,q)
+        amp=0j
+        for m,c in zip(maps,coef):
+            key=m.tobytes()
+            if key not in overlaps:overlaps[key]=np.linalg.det(Q.conj().T@Q[np.argsort(m)])
+            amp+=c*overlaps[key]
+        if abs(amp.imag)>1e-8 or not -1e-8<=amp.real<=1+1e-8:
+            raise ValueError('Invalid determinant projector weight')
+        out[label]=float(np.clip(amp.real,0,1))
+    if abs(sum(out.values())-1)>1e-8:raise ValueError('Incomplete initial point weights')
+    return out
+
+def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None,irrep_trials=0):
+    if not 0<=irrep_trials<=128:raise ValueError('irrep_trials must be in 0..128')
     g,nf=trial.g,trial.nf;n=len(g.reps);rng=np.random.default_rng(rng_seed)
     if trial.ansatz=='pfaffian' and nf%2:raise ValueError('Momentum-stratified Pfaffian starts require even Nf')
     if trial.ansatz=='slater' and periodic is not None:raise ValueError('Slater starts use the full orbital chart')
@@ -86,9 +111,14 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
     if np.linalg.norm(h@U-U*eps)>1e-9*max(1.,np.linalg.norm(h)):
         raise ValueError('Random auxiliary Hamiltonian is not primitive-translation invariant')
     wanted=residue(plan['target_q'],n)
-    chosen=None
-    for attempt in range(24):
-        scores=eps+rng.normal(size=len(eps))*max(.01,.10*random_amplitude)*scale
+    chosen=None;best=None;best_weight=-1.;candidates=0
+    target_point=plan.get('target_point')
+    check_point=bool(irrep_trials and target_point is not None)
+    for attempt in range(max(24,irrep_trials)):
+        # If the target is almost absent, widen the near-Fermi shell
+        # exploration gradually rather than keep retrying the same filling.
+        spread=min(4.,1.+candidates//4) if check_point else 1.
+        scores=eps+rng.normal(size=len(eps))*max(.01,.10*random_amplitude)*scale*spread
         if periodic is None:
             units=[(i,) for i in range(len(eps))]
             chosen=_choose_units(units,scores,labels,keys,wanted,nf,n)
@@ -112,7 +142,17 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
                 else:
                     other=sorted(groups[km],key=lambda i:scores[i]);units.extend(zip(ids,other))
             chosen=_choose_units(units,scores,labels,keys,wanted,nf//2,n)
-        if chosen is not None:break
+        if chosen is not None:
+            if not check_point:break
+            ids=np.asarray(chosen).ravel();weight=determinant_point_weights(g,U[:,ids],plan['target_q'])[target_point]
+            candidates+=1
+            if weight>best_weight:
+                best=(chosen,attempt);best_weight=weight
+            # Keep the first low-cost shell with non-negligible targeted
+            # support; do not optimize the determinant just for irrep weight.
+            if weight>=.10 or candidates>=irrep_trials:break
+    if check_point and best is not None:
+        if chosen is None or weight<.10:chosen,attempt=best
     if chosen is None:
         # Target momentum is physical but not represented by this invariant
         # pair-product chart. Caller can use unrestricted initialization.
@@ -139,4 +179,9 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
         bare_min_energy_sum=float(np.sort(eps)[:nf].sum()),initial_occupations_per_k=np.bincount(ids//6,minlength=n).tolist(),
         initial_q_verified=True,restricted_periodic72=periodic is not None,
         no_pairing_source=True,attempt=attempt)
+    if check_point:
+        weights=determinant_point_weights(g,Q,plan['target_q'])
+        diagnostics.update(initial_point_weights=weights,initial_target_point_weight=weights[target_point],
+                           initial_point_trials_requested=irrep_trials,initial_point_candidates=candidates,
+                           initial_target_point_resolved=weights[target_point]>=.10)
     return tp,diagnostics
