@@ -83,3 +83,36 @@ python ed_benchmark/vmc_zeroT/benchmark_fullpf_exact_speedups.py \
 回归测试：test_fullpf_exact_speedups.py、test_fullpf_sr_preconditioner.py、
 test_periodic72_restricted.py、test_real_tr_sr.py、test_fullpf_projected_correlations.py。
 这些覆盖 Pfaffian ratio/节点回退、实及复形式 SR、物理投影与关联测量。
+
+## 新一轮实际 144-site 匹配对照
+
+在云环境重启后再次运行 Γ/lg_A1+TR 的 CO even release（48 个完整图像），
+8192 samples、32 chains、sweep124、burn6、energy control、3 CPU。相同参数与
+随机流，2322 unique rows，恰好落在原 auto 的遗漏区间。
+
+| 指标 | d1aa45d | 798805a gap 修正 |
+|---|---:|---:|
+| 总壁钟 (s) | 54.03 | 44.90 |
+| SR (s) | 11.71 | 0.758 |
+| CG iterations | 624 | 40 |
+| 请求 shift | .05 | .05 |
+| 实际 shift | .5（重试） | .05（无重试） |
+| 实际方程残差 | 9.24e-7 | 1.75e-7 |
+| 原 shift 残差 | 2.36e-5（未达标） | 1.75e-7 |
+| 候选 ESS | .96535 | .96482 |
+
+相同采样终点 SHA=5b2a479769398778e5f71037dfb265a2afa49b1c845d418264b2d372ae4c3045，
+相同 E/N=-0.1916777202052258。两者均接受更新且没有 backtrack。旧解增加了正则化，
+新解直接保留请求 shift，因此不能说更新方向逐位相同；同池候选能量
+-0.20403514 与 -0.20417345 t/site 不作基态结论。SR 约15.45倍加速，整个训练步骤
+约1.20倍（不同运行时 CPU 负载可能影响非 SR 计时）。
+
+同时 LC opposite release Q=(0,1/2)/lg_A1+TR，4096 samples、1131 unique，48 images，
+总25.12s，SR0.444s（Woodbury，残差1.34e-15，无需改变 shift=.05）。两次均为真实
+完整投影计算，但使用固定的 benchmark 初始化参数，而不是收敛的生产 checkpoint。
+
+匹配结果 JSON（含端点 SHA、源文件 SHA、采样与 SR 统计）：
+`reference_results/fullpf_exact_speedups_20261231/`。
+复现用上面的 144 命令，再将 `--samples 8192 --seed ps_co_even --momentum gamma`。
+benchmark 的 release-jitter 是固定随机流的全参数加性扰动，专用于构造非平凡测试状态，
+不是生产 driver 保持 Jastrow/backflow 不变的垂直于周期约束的 release 扰动。
