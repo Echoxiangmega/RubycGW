@@ -190,7 +190,10 @@ def run_direct_candidate(raw,root,a,row,steps):
         # At K/K' or complex characters, TR maps to an independently listed
         # conjugate sector. Never take Re there.
         if complex_state is not None and a['tr'] and row['real_sector']:
-            for i,phase in enumerate((0.,float(np.pi/2))):
+            probe=report.get('tr_phase_screen') if a.get('optimal_tr_phase') else None
+            best_phase=probe['phase'] if probe and probe['resolved'] else None
+            alternatives=[0.,float(np.pi/2)] if best_phase is None else [best_phase,0.,float(np.pi/2)]
+            for i,phase in enumerate(alternatives):
                 rs=dict(s,tr=True,phase=phase,steps=a['tr_steps'],level='real_vap',
                         projection=projectors(g,row['momentum'],row['point'],True,phase).description())
                 attempt=dest/f'real_{i}';attempt.mkdir(exist_ok=True)
@@ -200,6 +203,7 @@ def run_direct_candidate(raw,root,a,row,steps):
                     outcomes.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(order),
                       E_per_site=report['E_per_site'],E_per_site_error=report.get('chain_error_per_site'),
                       initial_pav=report.get('before')))
+                    if best_phase is not None:break
                 except staged.SectorUnavailable as e:
                     failed.append(dict(kind=f'real_phase_{i}',reason=str(e)))
         # Failed complex starts are UNRESOLVED, never evidence of higher E.
@@ -271,9 +275,21 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
             return None
         remember(source,report,s,'restricted_complex')
         if a['tr'] and row['real_sector']:
-            # Only one real-component VAP is needed after comparing two
-            # exact independent PAV energies of the same intrinsic state.
-            for i,phase in enumerate((0.,float(np.pi/2))):
+            trained=False
+            probe=report.get('tr_phase_screen') if a.get('optimal_tr_phase') else None
+            if probe and probe['resolved']:
+                choice=probe['selected'];rs=projectors(g,row['momentum'],row['point'],True,choice['phase'])
+                try:
+                    unew,ps,pr,ss=restricted(source,tp,rs,'time_reversal',a['tr_steps'],20,'restricted_real_optimal')
+                    tp,source,report,s,phys=unew,ps,pr,ss,rs;trained=True
+                    phases.append(dict(phase=choice['phase'],E_per_site=choice['pav_E_per_site'],
+                        E_per_site_error=choice['pav_E_per_site_error'],method='complex_pool_real_subspace'))
+                    remember(source,report,s,'restricted_real')
+                except staged.SectorUnavailable as e:
+                    fail.append(dict(kind='optimal_real',reason=str(e)))
+            # Fallback to two independent PAVs if the shared-pool optimal
+            # phase is unavailable; the default still uses this route.
+            for i,phase in enumerate(() if trained else (0.,float(np.pi/2))):
                 rs=projectors(g,row['momentum'],row['point'],True,phase)
                 try:
                     _,ps,pr,_=restricted(source,tp,rs,'tr_phase_pav',0,10+i,f'phase_pav_{i}')
@@ -281,12 +297,12 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
                                        E_per_site_error=pr.get('chain_error_per_site'),state=str(ps)))
                 except staged.SectorUnavailable as e:
                     fail.append(dict(kind=f'phase_pav_{i}',reason=str(e)))
-            if phases:
+            if phases and not trained:
                 choice=min(phases,key=lambda x:(x['E_per_site'],x['phase']))
                 phys=projectors(g,row['momentum'],row['point'],True,choice['phase'])
                 tp,source,report,s=restricted(source,tp,phys,'time_reversal',a['tr_steps'],20,'restricted_real')
                 remember(source,report,s,'restricted_real')
-            else:
+            elif not trained:
                 fail.append(dict(kind='TR',reason='both real starts numerically unresolved; retain complex reference'))
         # Exact full-space release (not stochastic image subsampling). A
         # fixed number of steps may be worse, so never discard its parent.
@@ -463,6 +479,7 @@ def main(argv=None):
     p.add_argument('--intermediate-order-samples',type=int,default=2048,help='Intermediate correlation samples; full order-samples for best measured candidate')
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
+    p.add_argument('--optimal-tr-phase',action='store_true')
     p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
     p.add_argument('--order-competition-only',action='store_true')
     staged.add_options(p)
@@ -476,6 +493,7 @@ def main(argv=None):
         return build_shortlist_plan(z.plan,z.write_shortlist_plan,z.sector_budget)
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
     if z.sr_mixed_iterations:a['sr_mixed_iterations']=z.sr_mixed_iterations
+    if z.optimal_tr_phase:a['optimal_tr_phase']=True
     for k in ('order_micro','order_thin'):
         val=getattr(z,k)
         if val is not None:

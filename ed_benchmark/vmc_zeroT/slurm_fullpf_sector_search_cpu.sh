@@ -31,4 +31,9 @@ if [[ "${DEFER_RELEASE:-1}" == 0 ]]; then args+=(--no-defer-release); fi
 if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then args+=(--screen-only); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then args+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
+if [[ -n "${SR_MIXED_ITERATIONS:-}" ]]; then args+=(--sr-mixed-iterations "$SR_MIXED_ITERATIONS"); fi
+if [[ -n "${ORDER_SWEEP_SIZE:-}" ]]; then args+=(--order-micro "$ORDER_SWEEP_SIZE"); fi
+if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi
+if [[ "${ORDER_COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--order-competition-only);fi
+if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi
 python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"

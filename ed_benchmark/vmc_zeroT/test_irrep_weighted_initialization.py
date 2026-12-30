@@ -10,8 +10,8 @@ from slater_sector_seeds import plan,pf_plan,roster
 from fullpf_periodic_projection import periodic_trial,lift
 from fullpf_symmetry import projectors
 
-def model(l1,l2,kind,nf=None):
-    cfg=dict(geometry='fullpf72',L1=l1,L2=l2,t=1.,t1=-.5,t2=.5,nf=nf,
+def model(l1,l2,kind,nf=None,t1=-.5,t2=.5):
+    cfg=dict(geometry='fullpf72',L1=l1,L2=l2,t=1.,t1=t1,t2=t2,nf=nf,
          filling='11/36',ansatz=kind,backflow='bond',jastrow_shells=4,
          trial_kind='slater_fullspace' if kind=='slater' else 'fullpf_only',
          kernel_backend='numpy')
@@ -35,9 +35,9 @@ def test_weight_fock():
             np.testing.assert_allclose(np.vdot(projected,projected),expected,atol=1e-11)
     print('PASS signed Fock exact determinant point central weights',flush=True)
 
-def coverage(sites,kind,trials):
+def coverage(sites,kind,trials,t1=-.5,t2=.5):
     l1,l2={72:(1,1),144:(2,1),288:(2,2)}[sites]
-    t,p=model(l1,l2,kind);rr=roster(t.g);records=[]
+    t,p=model(l1,l2,kind,t1=t1,t2=t2);rr=roster(t.g);records=[]
     for i in range(len(rr)):
         seed=f'random_{i:04d}';q=plan(t.g,seed) if kind=='slater' else pf_plan(t.g,seed)
         chart=p if q['compatible_periodic72'] else None
@@ -52,7 +52,7 @@ def coverage(sites,kind,trials):
         improved,new=init(trials)
         assert new['initial_q_verified']
         assert new['initial_target_point_weight']+1e-10>=old['initial_target_point_weight']
-        rec=dict(sites=sites,ansatz=kind,seed=seed,momentum=q['target_momentum'],point=q['target_point'],
+        rec=dict(sites=sites,ansatz=kind,t1=t1,t2=t2,seed=seed,momentum=q['target_momentum'],point=q['target_point'],
           background=q['background'],weight_first=old['initial_target_point_weight'],
           weight_trial=new['initial_target_point_weight'],candidates=new['initial_point_candidates'],
           initial_energy_first=old['initial_energy_sum'],initial_energy_trial=new['initial_energy_sum'],
@@ -66,9 +66,10 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--sites',nargs='+',type=int,default=[72,144,288]);p.add_argument('--ansatz',nargs='+',default=['slater','pfaffian'])
     p.add_argument('--trials',type=int,default=16);p.add_argument('--output',type=Path)
+    p.add_argument('--t1',type=float,default=-.5);p.add_argument('--t2',type=float,default=.5)
     a=p.parse_args();test_weight_fock();res=[]
     for n in a.sites:
         for k in a.ansatz:
-            res+=coverage(n,k,a.trials)
+            res+=coverage(n,k,a.trials,a.t1,a.t2)
             if a.output:a.output.write_text(json.dumps(res,indent=2)+'\n')
 if __name__=='__main__':main()

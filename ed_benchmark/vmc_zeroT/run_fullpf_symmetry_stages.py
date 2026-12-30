@@ -154,6 +154,7 @@ def train_args(a,s,source,out,seed):
         if a[key] is not None:
             args+=['--'+key.replace('_','-'),a[key]]
     if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
+    if a.get('optimal_tr_phase',False) and not s['tr']:args+=['--optimal-tr-phase']
     for key in ('global_filter','local_filter'):
         if a[key]:
             args+=['--'+key.replace('_','-')]

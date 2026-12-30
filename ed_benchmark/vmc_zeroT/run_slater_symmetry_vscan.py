@@ -57,6 +57,10 @@ def sampled_energy(t,theta,sec,V,a,seed):
         block_error_per_site=block_error(el,a.chains)/t.g.Ns,samples=len(el),sampler=stats,
         sampling_seconds=sampled-start,evaluation_seconds=perf_counter()-sampled)
     result['chain_error_per_site']=result.get('energy_chain_error',block_error(el,a.chains))/t.g.Ns
+    if getattr(a,'optimal_tr_phase',False) and sec.q is not None and not sec.real and np.max(abs(sec.coeff.imag))<1e-12:
+        from fullpf_tr_phase import optimal_real_phase
+        try:result['tr_phase_screen']=optimal_real_phase(pool.logpsi[pool.index],el,a.chains,t.g.Ns)
+        except (ValueError,np.linalg.LinAlgError) as exc:result['tr_phase_screen']=dict(resolved=False,reason=str(exc))
     return result
 
 def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
@@ -136,6 +140,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
         if not opts.get(k):opts.pop(k,None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
     if not opts.get('competition_only',False):opts.pop('competition_only',None)
+    if not opts.get('optimal_tr_phase',False) or level=='raw':opts.pop('optimal_tr_phase',None)
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
@@ -356,12 +361,16 @@ def scan(a,seed):
                 runner.write_json(candidate/'sector_result.json',dict(complete=False,failed_starts=failed,sector=r))
                 continue
             if a.tr and r['real_sector']:
-                for i,phase in enumerate((0.,np.pi/2)):
+                phase_screen=rep.get('tr_phase_screen') if getattr(a,'optimal_tr_phase',False) else None
+                chosen_phase=phase_screen['phase'] if phase_screen and phase_screen['resolved'] else None
+                phases=[0.,np.pi/2] if chosen_phase is None else [chosen_phase,0.,np.pi/2]
+                for i,phase in enumerate(phases):
                     trsec=projectors(t.g,r['momentum'],r['point'],True,float(phase));state=candidate/f'real_{i}'
                     try:
                         _,rep=stage(a,t,cfg,best,trsec,state,a.tr_steps,'time_reversal',complex_state,chart=active)
                         paths.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
                         rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
+                        if chosen_phase is not None:break
                     except ValueError as e:
                         if 'No nonzero projected starts' not in str(e):raise
                         failed.append(str(e))
@@ -439,6 +448,7 @@ def parser():
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
     p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
     p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
+    p.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP after optimizing its phase on the complex-state energy pool')
     p.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)

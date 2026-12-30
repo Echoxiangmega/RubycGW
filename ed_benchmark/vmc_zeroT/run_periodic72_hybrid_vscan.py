@@ -49,6 +49,7 @@ def namespace(a,level,steps,seed):
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
              eval_probes=0,control=getattr(a,'projected_control','overlap'))
     if level=='raw':
+        d.pop('optimal_tr_phase',None)
         d.update(samples=a.raw_samples,lr=.02 if a.raw_lr is None else a.raw_lr,
                  shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
@@ -453,6 +454,7 @@ def main(argv=None):
     parser.add_argument('--final-continuation',action='store_true',
                         help='Also continue the previous unrestricted fully projected state, independently of raw')
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
+    parser.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP using optimal phase from the complex energy pool')
     parser.add_argument('--raw-control',choices=['energy','overlap'],default='energy')
     parser.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
     parser.add_argument('--raw-basis',choices=['off','ab','extended'],default='off')
@@ -495,6 +497,7 @@ def main(argv=None):
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
     if any(v is not None and not 0<=v<=300 for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):parser.error('Mixed SR iterations must be in 0..300')
     if a.sr_mixed_iterations:a.opts['sr_mixed_iterations']=a.sr_mixed_iterations
+    if a.optimal_tr_phase:a.opts['optimal_tr_phase']=True
     for k in ('order_micro','order_thin'):
         val=getattr(a,k)
         if val is not None:

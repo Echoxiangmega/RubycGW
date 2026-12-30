@@ -396,3 +396,29 @@ python ed_benchmark/vmc_zeroT/collect_vmc_continuations.py results/lc_V3p75_cont
 72/144 raw/投影 Slater/PF 直接换 V 重算局域能量与冻结公式
 逐样本相符（误差<4e-14）；72 split/resume 及 144 exact quotient
 的实质 cross-V step 均通过验证。
+
+t1=t2=.5 的点群更大；72-site 27 个 TR 不等价目标，16 trials
+覆盖 25/27（Slater）和24/27（PF）达到0.10，增加到64 trials
+两者均27/27；144-site 28个目标在16 trials 两者均28/28。
+此结果仅针对所测模型、粒子数和 RNG，不保证任意参数所有初值
+都会达到0.10，未达到的权重仍记录并保留对应 VAP 扇区。
+
+### 可选的真实 TR 实部相位选择加速
+
+对已有真实自共轭空间群扇区的复波函数 ψ=a+ib，H 为实矩阵。
+最优 real component 是在 {a,b} 空间求 2×2 广义本征问题
+Hc=ESc，对应 Re(e^{iφ}ψ)。用已有的独立复态能量样本构造这
+两个矩阵，不必每个 φ 再消耗一轮投影能量。设置 OPTIMAL_TR_PHASE=1
+可只优化一个估计最佳的 real component；若权重/数值不可靠则
+还原原有双相位路线。对 K/K' 或其他非自共轭扇区不使用这个方法，
+真实 Q 和 irrep 均不改变。默认0保留旧的两相位 Slater VAP、
+PF 兼容 chart 下两相位 PAV 筛选。对于 Slater 至多节省一条
+real-component VAP；对于 PF 兼容 chart 节省额外相位 PAV。
+默认不改是因为相位初始 PAV 优势不保证有限 SR 迭代后也优势。
+实际成熟144 LC Q=(0,1/2)/A1 复态，2048 samples 得到估计
+φ=1.5465、最优 PAV E/N=-.354255；独立复测
+φ=0:-.352512(412)，π/2:-.353704(386)，φ=1.5465:-.354082(375)。
+两者统计误差很接近；实际独立训练8步的固定相位0才是当时最低
+观测值。不要将这一加速理解为严格保证相同最优能量。
+精确 signed-Fock 2×2 含节点/秩亏测试、144 Slater、PF quotient
+和 full-space CLI 均通过。

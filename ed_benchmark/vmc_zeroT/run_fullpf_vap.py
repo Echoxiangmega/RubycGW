@@ -95,6 +95,12 @@ def energy_report(t,theta,sec,v,a,stream):
                   seed_stream=stream)
     if 'energy_chain_error' in result:
         result['chain_error_per_site'] = result['energy_chain_error']/t.g.Ns
+    if (getattr(a,'optimal_tr_phase',False) and method['energy_method']=='complete' and sec.q is not None
+            and not sec.real and np.max(abs(sec.coeff.imag))<1e-12):
+        from fullpf_projected_sampler import coherent_logs
+        from fullpf_tr_phase import optimal_real_phase
+        try:result['tr_phase_screen']=optimal_real_phase(coherent_logs(logs,sec),values,a.chains,t.g.Ns)
+        except (ValueError,np.linalg.LinAlgError) as exc:result['tr_phase_screen']=dict(resolved=False,reason=str(exc))
     return result
 
 
@@ -330,6 +336,7 @@ def run(a):
         signature.pop('sr_blas_threads',None)
     if signature.get('sr_precondition_rank',64)==64:
         signature.pop('sr_precondition_rank',None)
+    if not signature.get('optimal_tr_phase',False):signature.pop('optimal_tr_phase',None)
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -447,6 +454,7 @@ def main(argv=None):
     p.add_argument('--full-from',type=int,default=0,
                    help='Use complete image sums for training starting at this 1-based step (0 disables)')
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
+    p.add_argument('--optimal-tr-phase',action='store_true',help='Estimate optimal real component from exact complex energy pool')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),

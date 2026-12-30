@@ -386,3 +386,10 @@ OUT_ROOT，直接读取真实 Q/irrep/TR 和保存的 restricted/full chart。
 冻结样本池得到任意 V 的能量估计与统计误差，用于挑选要续算的
 分支。两种方法都不替代所有 seed 的 raw 探索；使用方式与测试
 见 README_SLATER_SYMMETRY_zh.md。
+
+OPTIMAL_TR_PHASE=1 可选对自共轭真实空间群扇区，从已完成复态
+energy pool 的 2×2 real-subspace 广义本征问题选择实部的相位，
+兼容周期 chart 避免两次独立相位 PAV，full 路径只训练一个
+最佳估计初值。不改变实际 Q/irrep，不用于 K/K' 等复扇区；
+默认0不改变历史行为，独立能量验证及复态参考仍保留。
+这是可选的优化路径加速，不保证有限迭代下达到两相位中最低能。

@@ -1,0 +1,300 @@
+[
+  {
+    "root": "/tmp/slater_optimal_tr_smoke",
+    "results": [
+      {
+        "kind": "complex",
+        "state": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/complex_0",
+        "measurement": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/complex_0",
+        "E_per_site": -0.3519507235774814,
+        "E_per_site_error": 0.0012962024534314866
+      },
+      {
+        "kind": "real_phase_0",
+        "state": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/real_0",
+        "measurement": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/real_0",
+        "E_per_site": -0.3503986258183289,
+        "E_per_site_error": 0.0018383899604088967
+      },
+      {
+        "kind": "release",
+        "state": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/release",
+        "measurement": "/tmp/slater_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/release",
+        "E_per_site": -0.35069067712468427,
+        "E_per_site_error": 0.0017310891254811262
+      }
+    ],
+    "tr_phase_screen": null
+  },
+  {
+    "root": "/tmp/pf_optimal_tr_smoke",
+    "results": [
+      {
+        "kind": "restricted_complex",
+        "state": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/restricted_complex/state",
+        "E_per_site": -0.2179644954132535,
+        "E_per_site_error": 0.006643606510845641,
+        "initial_pav": null,
+        "spec": {
+          "level": "sector_vap",
+          "momentum": "0,1/2",
+          "point": "lg_A1",
+          "steps": 1,
+          "tr": false,
+          "phase": 0.0,
+          "projection": {
+            "q": [
+              0.0,
+              0.5
+            ],
+            "point": "lg_A1",
+            "time_reversal": false,
+            "phase": 0.0,
+            "images": 48
+          }
+        },
+        "computed_projection_images": 24,
+        "measurement": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/restricted_complex/order"
+      },
+      {
+        "kind": "restricted_real",
+        "state": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/restricted_real_optimal/state",
+        "E_per_site": -0.2136666697840805,
+        "E_per_site_error": 0.007032107089089307,
+        "initial_pav": null,
+        "spec": {
+          "level": "time_reversal",
+          "momentum": "0,1/2",
+          "point": "lg_A1",
+          "steps": 1,
+          "tr": true,
+          "phase": 2.1324999015490844,
+          "projection": {
+            "q": [
+              0.0,
+              0.5
+            ],
+            "point": "lg_A1",
+            "time_reversal": true,
+            "phase": 2.1324999015490844,
+            "images": 48
+          }
+        },
+        "computed_projection_images": 24,
+        "measurement": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/restricted_real_optimal/order"
+      },
+      {
+        "kind": "released",
+        "state": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/release/state",
+        "E_per_site": -0.2269727136412916,
+        "E_per_site_error": 0.008122104605545766,
+        "initial_pav": {
+          "energy_chain_frames": 32,
+          "energy_independent_chains": 8,
+          "energy_chain_error": 1.0762658845002502,
+          "energy_ess_estimate": 39.05696050427023,
+          "energy_split_rhat": 1.1621041335073574,
+          "variance_per_site": 0.31295025805896987,
+          "E": -31.69890730355763,
+          "E_imag": 0.0,
+          "E_per_site": -0.2201313007191502,
+          "unique": 147,
+          "eval_probes": 0,
+          "energy_method": "complete",
+          "probe_error_per_site": 0.0,
+          "block_error_per_site": 0.006507430270151346,
+          "samples": 256,
+          "sampler": {
+            "raw_hops": 15840,
+            "correction_span": 1,
+            "outer_steps": 288,
+            "local_screened": 0,
+            "acceptance": 0.5694444444444444,
+            "moved": 0.5694444444444444,
+            "raw_identity_fast": false,
+            "proposed_nodes": 0,
+            "projected_endpoints": 288,
+            "inner_acceptance": 0.31527777777777777
+          },
+          "sampling_seconds": 1.3404152460002479,
+          "evaluation_seconds": 2.3045008619997134,
+          "seed_stream": 1,
+          "chain_error_per_site": 0.007474068642362848
+        },
+        "spec": {
+          "level": "release",
+          "momentum": "0,1/2",
+          "point": "lg_A1",
+          "steps": 1,
+          "tr": true,
+          "phase": 2.1324999015490844,
+          "projection": {
+            "q": [
+              0.0,
+              0.5
+            ],
+            "point": "lg_A1",
+            "time_reversal": true,
+            "phase": 2.1324999015490844,
+            "images": 48
+          }
+        },
+        "computed_projection_images": 48,
+        "measurement": "/tmp/pf_optimal_tr_smoke/V_4/lc_opposite/sector_search/s003/release/order"
+      }
+    ],
+    "tr_phase_screen": [
+      {
+        "phase": 2.1324999015490844,
+        "E_per_site": -0.2220096215084072,
+        "E_per_site_error": 0.0082096767267931,
+        "method": "complex_pool_real_subspace"
+      }
+    ]
+  },
+  {
+    "root": "/tmp/pf_optimal_tr_full_smoke",
+    "results": [
+      {
+        "kind": "complex",
+        "state": "/tmp/pf_optimal_tr_full_smoke/V_4/lc_opposite/sector_search/s003/complex_0/state",
+        "measurement": "/tmp/pf_optimal_tr_full_smoke/V_4/lc_opposite/sector_search/s003/complex_0/order",
+        "E_per_site": -0.2235168590673306,
+        "E_per_site_error": 0.006897769889115112,
+        "initial_pav": {
+          "energy_chain_frames": 32,
+          "energy_independent_chains": 8,
+          "energy_chain_error": 0.8533412203907491,
+          "energy_ess_estimate": 90.94157632043864,
+          "energy_split_rhat": 1.0991967522068522,
+          "variance_per_site": 0.4612311605114734,
+          "E": -30.04271941525947,
+          "E_imag": 0.0028133199602991023,
+          "E_per_site": -0.20862999593930187,
+          "unique": 236,
+          "eval_probes": 0,
+          "energy_method": "complete",
+          "probe_error_per_site": 0.0,
+          "block_error_per_site": 0.006721863803929093,
+          "samples": 256,
+          "sampler": {
+            "raw_hops": 15840,
+            "correction_span": 1,
+            "outer_steps": 288,
+            "local_screened": 0,
+            "acceptance": 0.9166666666666666,
+            "moved": 0.9166666666666666,
+            "raw_identity_fast": false,
+            "proposed_nodes": 0,
+            "projected_endpoints": 288,
+            "inner_acceptance": 0.31988636363636364
+          },
+          "sampling_seconds": 0.7761099640001703,
+          "evaluation_seconds": 1.4276568770001177,
+          "seed_stream": 1,
+          "chain_error_per_site": 0.00592598069715798,
+          "tr_phase_screen": {
+            "phase": 0.8167546655408988,
+            "metric_eigenvalues": [
+              0.4498281415954648,
+              0.5501718584045354
+            ],
+            "metric": [
+              [
+                0.5373816626444965,
+                0.033463811404229
+              ],
+              [
+                0.033463811404229,
+                0.46261833735550373
+              ]
+            ],
+            "hamiltonian_per_site": [
+              [
+                -0.11214917015053188,
+                -0.0042681828035391785
+              ],
+              [
+                -0.0042681828035391785,
+                -0.09648082578877007
+              ]
+            ],
+            "estimated_min_E_per_site": -0.21445826983846278,
+            "min_weight": 0.02,
+            "selected": {
+              "phase": 0.8167546655408988,
+              "weight": 0.4642591922897517,
+              "weight_error": 0.024674261736371925,
+              "numerator_per_site": -0.09956422313506239,
+              "pav_E_per_site": -0.21445826983846286,
+              "pav_E_per_site_error": 0.004796934213936729,
+              "status": "resolved"
+            },
+            "phase0": {
+              "phase": 0.0,
+              "weight": 0.5373816626444966,
+              "weight_error": 0.016135980449340167,
+              "numerator_per_site": -0.11214917015053187,
+              "pav_E_per_site": -0.2086955658267853,
+              "pav_E_per_site_error": 0.00850919930973995,
+              "status": "resolved"
+            },
+            "phase_pi2": {
+              "phase": 1.5707963267948966,
+              "weight": 0.46261833735550345,
+              "weight_error": 0.016135980449340153,
+              "numerator_per_site": -0.09648082578877001,
+              "pav_E_per_site": -0.20855382936242842,
+              "pav_E_per_site_error": 0.004669070529013074,
+              "status": "resolved"
+            },
+            "resolved": true,
+            "method": "complex_pool_real_subspace_gen_eigen"
+          }
+        },
+        "jitter": 0.0
+      },
+      {
+        "kind": "real_phase_0",
+        "state": "/tmp/pf_optimal_tr_full_smoke/V_4/lc_opposite/sector_search/s003/real_0/state",
+        "measurement": "/tmp/pf_optimal_tr_full_smoke/V_4/lc_opposite/sector_search/s003/real_0/order",
+        "E_per_site": -0.22497775500491837,
+        "E_per_site_error": 0.004756007303008995,
+        "initial_pav": {
+          "energy_chain_frames": 32,
+          "energy_independent_chains": 8,
+          "energy_chain_error": 1.3775226735735147,
+          "energy_ess_estimate": 37.17308172393362,
+          "energy_split_rhat": 1.1266436425545994,
+          "variance_per_site": 0.48793705582485614,
+          "E": -31.706273483489362,
+          "E_imag": 0.0,
+          "E_per_site": -0.2201824547464539,
+          "unique": 152,
+          "eval_probes": 0,
+          "energy_method": "complete",
+          "probe_error_per_site": 0.0,
+          "block_error_per_site": 0.007502161967651472,
+          "samples": 256,
+          "sampler": {
+            "raw_hops": 15840,
+            "correction_span": 1,
+            "outer_steps": 288,
+            "local_screened": 0,
+            "acceptance": 0.5972222222222222,
+            "moved": 0.5972222222222222,
+            "raw_identity_fast": false,
+            "proposed_nodes": 0,
+            "projected_endpoints": 288,
+            "inner_acceptance": 0.32171717171717173
+          },
+          "sampling_seconds": 1.3353480480000144,
+          "evaluation_seconds": 2.381520507999994,
+          "seed_stream": 1,
+          "chain_error_per_site": 0.009566129677593852
+        }
+      }
+    ],
+    "tr_phase_screen": null
+  }
+]
