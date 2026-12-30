@@ -98,3 +98,14 @@ PF 完整 SC 测量沿用 measure_fullpf_vap.py --basis ab/extended。quantum_nu
 独立 pair / rho 估计与 joint 路径匹配；Slater native bond 全关联与 PF
 determinant embedding 匹配。不能简单沿用普通投影下的 Hopping 比值，
 必须同时乘以目标与根配置的规范符号比。
+
+普通/规范分支的严格关系也可由 `audit_vmc_gauge_sectors.py` 自动求出：
+对 72/144/288 的每个普通 (Q,irrep)，比较实际置换及规范掩码的群代数
+系数，识别哪些 signed 投影的和等于该普通投影。当前几何下所有普通投影
+均可表示为这些 signed 投影的和，群代数残差 <3.5e-17。
+同一 raw 样本池逐配置验证权重及能量分子恒等式，输出
+ordinary_signed_decomposition 和 signed 子分支之间的同池独立链
+delete-one jackknife 能差（保留两者的统计协方差）。
+144-site V=4 Slater raw LC 的新 1024 样本复核中，sg_A1、sg_B1 权重
+0.4667 和 0.4762，母扇区恒等式权重残差 <4.6e-16、能量分子残差
+<1.8e-16；PAV 能差 −0.000488±0.000837 t/site，不能区分。

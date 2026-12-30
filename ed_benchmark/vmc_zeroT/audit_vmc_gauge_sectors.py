@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from remeasure_vmc_competitors import source,prepare,read
 from fullpf_symmetry import Sector,projectors
-from fullpf_gauge_symmetry import gauge_sectors,gauge_projectors,signed_quotient,parity_B
+from fullpf_gauge_symmetry import gauge_sectors,gauge_projectors,signed_quotient,parity_B,ordinary_decomposition
 from fullpf_sector_search import enumerate_sectors,chain_estimate
 from fullpf_projected import ProjectedPool,_fallback
 from slater_periodic_chart import Chart
@@ -85,7 +85,40 @@ def compare_screen(t,theta,raw,chart,cfg,V,a):
         info=chain_estimate(W[:,i],H[:,i],a.chains)
         if entries[i] is None:info.update(status='zero_by_supercell',weight=0.,weight_error=0.,pav_E_per_site=None,pav_E_per_site_error=None)
         out.append(dict(row,**info,weight_imag=float(W[:,i].mean().imag),numerator_imag=float(H[:,i].mean().imag)))
+    # The precise parent/child identity holds pointwise on the same raw
+    # configurations. Jackknife child-gap uses their shared numerator and
+    # weight covariance (not independent marginal errors).
+    lookup={r['id']:i for i,r in enumerate(rows)}
+    wc=W.real.reshape(-1,a.chains,len(rows)).mean(axis=0)
+    hc=H.real.reshape(-1,a.chains,len(rows)).mean(axis=0)
+    decomposition=[]
+    from itertools import combinations
+    for parent in ordinary_decomposition(g,nf):
+        cids=parent['children']
+        if cids is None:
+            decomposition.append(parent);continue
+        pi=lookup[parent['parent_id']];ci=[lookup[c] for c in cids]
+        dw=float(np.max(abs(W[:,pi]-W[:,ci].sum(axis=1))))
+        dh=float(np.max(abs(H[:,pi]-H[:,ci].sum(axis=1))))
+        if dw>1e-7 or dh>1e-7:raise ValueError('Ordinary/signed branching failed pointwise')
+        gaps=[]
+        for ii,jj in combinations(ci,2):
+            if out[ii]['pav_E_per_site'] is None or out[jj]['pav_E_per_site'] is None:continue
+            z=[]
+            for i in (ii,jj):
+                w=wc[:,i];h=hc[:,i];den=w.sum()-w
+                if np.any(den<=0):break
+                z.append((h.sum()-h)/den)
+            if len(z)!=2:continue
+            gap=out[ii]['pav_E_per_site']-out[jj]['pav_E_per_site'];jk=z[0]-z[1]
+            err=float(np.sqrt((a.chains-1)/a.chains*np.sum((jk-jk.mean())**2)))
+            gaps.append(dict(first=rows[ii]['id'],second=rows[jj]['id'],delta_E_per_site=gap,
+                             paired_chain_jackknife_error=err))
+        decomposition.append(dict(parent,weight_identity_max=dw,numerator_identity_max=dh,
+           child_rows=[dict(id=rows[i]['id'],point=rows[i]['point'],weight=out[i]['weight'],
+                            E_per_site=out[i]['pav_E_per_site']) for i in ci],paired_gaps=gaps))
     return dict(samples=a.samples,chains=a.chains,threads=a.threads,Ns=g.Ns,Nf=nf,V=V,ansatz=t.ansatz,
+        ordinary_signed_decomposition=decomposition,
         model_raw_energy_per_site=float(pool.weights@raw_el.real),union_spatial_images=len(fw),
         plain_sectors=nplain,gauge_sectors=len(signed_rows),sampler=stats,checks=checks,sectors=out)
 

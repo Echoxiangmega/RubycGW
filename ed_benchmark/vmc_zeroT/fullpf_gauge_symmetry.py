@@ -183,3 +183,40 @@ def signed_quotient(sec,chart,kind):
             if key in lookup and lookup[key]!=m:raise ValueError('Signed translation quotient has inconsistent gauge cosets')
         masks.append(m)
     return GaugeSector(q.forward,q.inverse,q.coeff,np.asarray(masks,bool),q.real,q.q,q.point,q.angle)
+
+
+def ordinary_decomposition(g,nf):
+    """Which ordinary central projectors split into signed central sectors.
+
+    Check equality of the actual finite-group operator coefficients,
+    including the gauge mask; do not infer branching just from irrep names.
+    If a restricted ordinary projector requires matrix-element projectors
+    inside an extended irrep, leave it unresolved rather than force a sum.
+    """
+    from fullpf_symmetry import projectors
+    from fullpf_sector_search import enumerate_sectors
+    plain=enumerate_sectors(g);signed=gauge_sectors(g,nf)
+    out=[]
+    def coefficients(sec):
+        mask=getattr(sec,'gauge_mask',np.zeros(len(sec.coeff),bool))
+        return {(m.tobytes(),bool(s)):c for m,c,s in zip(sec.forward,sec.coeff,mask) if abs(c)>1e-15}
+    grouped={}
+    for r in signed:grouped.setdefault(r['momentum'],[]).append(r)
+    for row in plain:
+        rr=grouped[row['momentum']]
+        cc=[coefficients(gauge_projectors(g,r['momentum'],r['point'],nf)) for r in rr]
+        b=coefficients(projectors(g,row['momentum'],row['point']))
+        keys=set(b)
+        for c in cc:keys.update(c)
+        keys=sorted(keys)
+        A=np.array([[c.get(k,0.) for c in cc] for k in keys])
+        y=np.array([b.get(k,0.) for k in keys])
+        x=np.linalg.lstsq(A,y,rcond=None)[0]
+        binary=(x.real>.5).astype(float)
+        residual=float(np.max(abs(A@binary-y)))
+        if residual<1e-11 and np.max(abs(x-binary))<1e-10:
+            children=[r['id'] for r,z in zip(rr,binary) if z]
+        else:children=None
+        out.append(dict(parent_id=row['id'],parent_momentum=row['momentum'],parent_point=row['point'],
+                        children=children,coefficient_residual=residual))
+    return out
