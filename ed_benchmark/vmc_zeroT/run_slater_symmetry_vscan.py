@@ -43,7 +43,7 @@ def make(a,seed,V):
 
 def chain(t,sec,a,seed,raw_burn=None):
     return SlaterSampler(t,sec,seed,a.chains,a.micro,a.global_probability,a.correction_span,
-                         a.raw_burn if raw_burn is None else raw_burn)
+                         a.raw_burn if raw_burn is None else raw_burn,a.balanced_probability,a.local_filter,a.global_filter)
 
 def sampled_energy(t,theta,sec,V,a,seed):
     start=perf_counter()
@@ -119,12 +119,16 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
+    for k in ('balanced_probability','local_filter','global_filter'):
+        if not opts.get(k):opts.pop(k,None)
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
+    order_budget=(a.raw_order_samples or a.order_samples) if level=='raw' else (min(a.intermediate_order_samples,a.order_samples) if a.intermediate_order_samples else a.order_samples)
     spec=dict(model=cfg,projector=physical.description(),parent=parent,steps=steps,level=level,schedule=schedule,options=opts)
+    if order_budget!=a.order_samples:spec['order_stage_samples']=order_budget
     if chart is not None:spec['chart']=chart.counts
     key=hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()
     conf=folder/'config.json';summary=folder/'summary.json'
@@ -161,17 +165,48 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     full=lift(theta)
     report=sampled_energy(t,full,sec,cfg['V'],a,seed+1)
     order=chain(t,sec,a,seed+2)
-    x,logs,_=order.draw(full,a.order_samples,a.eval_burn,a.eval_thin)
+    x,logs,_=order.draw(full,order_budget,a.eval_burn,a.eval_thin)
     obs=measure(t,full,x,logs,sec,folder,a.chains,a.correlation_engine,
                 subgroup=chart.maps if chart is not None and physical.q is None else None)
     report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(full),
                   initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
                   restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
-                  level=level)
+                  order_stage_samples=order_budget,level=level)
     io.save_npz(folder/'final_params.npz',theta=full)
     if chart is not None:io.save_npz(folder/'reduced_params.npz',theta=theta)
     runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
     return theta,report
+
+def final_order(a,t,cfg,selected):
+    """Only the best observed checkpoint of a completed candidate receives
+    the larger final order budget. Preserve original stage measurements."""
+    state=Path(selected['state']);conf=read(state/'config.json');report=read(state/'summary.json')
+    if report.get('observable_samples',0)>=a.order_samples:return state,read(state/'observables.json')
+    theta=np.load(state/'final_params.npz')['theta'];sha=io.digest(theta)
+    if sha!=report['final_parameter_sha256']:raise ValueError('Final order source hash changed')
+    p=conf['projection']
+    from fullpf_sector_search import momentum_label
+    sec=projectors(t.g,momentum_label(t.g,p['q']) if p['q'] is not None else 'off',p['point'],p['time_reversal'],p['phase'])
+    if conf.get('restricted_chart'):
+        from slater_periodic_chart import Chart
+        chart=Chart(t,cfg['L1'],cfg['L2'],conf['bloch_counts']);chart.restrict(theta);sec=chart.quotient(sec)
+    dest=state/'final_order';dest.mkdir(exist_ok=True)
+    ident=dict(source_theta_sha256=sha,physical_projection=p,samples=a.order_samples,
+        chains=a.chains,micro=a.micro,eval_burn=a.eval_burn,eval_thin=a.eval_thin,
+        raw_burn=a.raw_burn,correction_span=a.correction_span,balanced_probability=a.balanced_probability,
+        global_probability=a.global_probability,local_filter=a.local_filter,global_filter=a.global_filter,
+        correlation_engine=a.correlation_engine,rng_seed=a.rng_seed)
+    meta=dest/'config.json'
+    if meta.exists() and read(meta)!=ident:raise ValueError('Final order measurement settings changed; use a new output')
+    runner.write_json(meta,ident)
+    if (dest/'observables.json').exists():return dest,read(dest/'observables.json')
+    sampler=chain(t,sec,a,stable(a.rng_seed,cfg['seed'],cfg['V'],str(state),'final_order'))
+    x,logs,_=sampler.draw(theta,a.order_samples,a.eval_burn,a.eval_thin)
+    obs=measure(t,theta,x,logs,sec,dest,a.chains,a.correlation_engine)
+    runner.write_json(dest/'observables.json',obs)
+    runner.write_json(dest/'summary.json',dict(ident,**obs,E_per_site=report['E_per_site'],ansatz='slater'))
+    return dest,obs
+
 
 def row(report,folder,stageid,rank=None):
     p=report.get('projection') or {};q=p.get('q') or [None,None]
@@ -236,6 +271,8 @@ def scan(a,seed):
         ident=dict(raw_sha=io.digest(theta_full),samples=a.sector_screen_samples,chains=a.chains,
                    sweep=a.micro,burn=a.eval_burn,thin=a.eval_thin,global_probability=a.global_probability,
                    correction_span=a.correction_span,raw_burn=a.raw_burn,rng_seed=a.rng_seed)
+        for key in ('balanced_probability','local_filter','global_filter'):
+            if getattr(a,key):ident[key]=getattr(a,key)
         if screenfile.exists():
             data=read(screenfile)
             if data.get('identity')!=ident:raise ValueError(f'Incompatible sector screen {screenfile}')
@@ -314,6 +351,11 @@ def scan(a,seed):
                     if 'No nonzero projected starts' not in str(e):raise
                     failed.append('release: '+str(e))
             selected=min(paths,key=lambda x:x['E_per_site'])
+            measurement,obs=final_order(a,t,cfg,selected)
+            selected['measurement']=str(measurement)
+            for rr in rows:
+                if rr['run_dir']==selected['state']:
+                    rr.update(obs,measurement_dir=str(measurement),order_is_final=True)
             runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,
                               best=selected,failed_starts=failed,raw=str(raw),
                               chart_path='full' if chart is None else ('early_release' if active is None else 'bloch_then_release')))
@@ -349,11 +391,15 @@ def parser():
     p.add_argument('--sector-budget',type=int,default=2);p.add_argument('--tr-steps',type=int,default=40)
     p.add_argument('--tr',action=argparse.BooleanOptionalAction,default=True)
     p.add_argument('--samples',type=int,default=8192);p.add_argument('--eval-samples',type=int,default=16384)
-    p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--chains',type=int,default=32)
+    p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--intermediate-order-samples',type=int,default=2048)
+    p.add_argument('--raw-order-samples',type=int);p.add_argument('--chains',type=int,default=32)
     p.add_argument('--threads',type=int,default=3);p.add_argument('--micro',type=int,default=55)
     p.add_argument('--thin',type=int,default=1);p.add_argument('--eval-thin',type=int,default=2)
     p.add_argument('--burn',type=int,default=6);p.add_argument('--eval-burn',type=int,default=96)
     p.add_argument('--raw-burn',type=int,default=64);p.add_argument('--global-probability',type=float,default=.01)
+    p.add_argument('--balanced-probability',type=float,default=0.)
+    p.add_argument('--local-filter',action=argparse.BooleanOptionalAction,default=False)
+    p.add_argument('--global-filter',action=argparse.BooleanOptionalAction,default=False)
     p.add_argument('--correction-span',type=int,default=1);p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
@@ -384,8 +430,11 @@ def main(argv=None):
         names=[names[a.seed_index]]
     if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')
     if any(n%a.chains or n<a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.raw_samples,a.sector_screen_samples)) or min(a.eval_samples,a.sector_screen_samples)<4*a.chains:p.error('Sample counts must be divisible by chains; eval/screen need >=4 frames')
+    if a.intermediate_order_samples<0 or (a.intermediate_order_samples and min(a.intermediate_order_samples,a.order_samples)%a.chains) or (a.raw_order_samples is not None and (a.raw_order_samples<a.chains or a.raw_order_samples%a.chains)):
+        p.error('Intermediate/raw order samples must contain complete chain frames')
     if min(a.raw_steps,a.continuation_steps,a.sector_steps,a.release_steps,a.tr_steps,a.sector_budget,a.burn,a.eval_burn,a.raw_burn)<0:p.error('Negative budget')
     if a.release_jitter<0:p.error('Negative release jitter')
+    if not 0<=a.balanced_probability<1-a.global_probability:p.error('Invalid balanced proposal fraction')
     if not 0<=a.global_probability<1 or not 0<a.min_ess<=1 or min(a.lr,a.shift,a.radius,a.max_norm)<=0:p.error('Invalid optimization parameter')
     for b in (True,False):raw_schedule.plan(a,b,a.chains)
     opts=vars(a).copy();opts['default_v_range']=[1.5,4.,.2];a.V_values=runner.build_v_values(opts)

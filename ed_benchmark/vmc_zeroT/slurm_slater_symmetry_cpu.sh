@@ -32,11 +32,11 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --sector-mode "${SECTOR_MODE:-all}" --sector-budget "${SECTOR_BUDGET:-2}"
       --sector-steps "${SECTOR_STEPS:-90}" --sector-screen-samples "${SECTOR_SCREEN_SAMPLES:-4096}"
       --tr-steps "${TR_STEPS:-40}" --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-16384}"
-      --order-samples "${ORDER_SAMPLES:-16384}" --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-55}"
+      --order-samples "${ORDER_SAMPLES:-16384}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}" --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-55}"
       --thin "${THIN:-1}" --eval-thin "${EVAL_THIN:-2}" --burn "${BURN:-6}"
       --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}"
       --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --correction-span "${CORRECTION_SPAN:-1}"
-      --global-probability "${GLOBAL_PROBABILITY:-0.01}" --backflow "${BACKFLOW:-bond}"
+      --global-probability "${GLOBAL_PROBABILITY:-0.01}" --balanced-probability "${BALANCED_PROBABILITY:-0}" --backflow "${BACKFLOW:-bond}"
       --jastrow-shells "${JASTROW_SHELLS:-4}" --control "${CONTROL:-energy}"
       --correlation-engine "${CORRELATION_ENGINE:-auto}"
       --scan-root "$OUT_ROOT" --output "$OUT_ROOT/task_$idx")
@@ -47,6 +47,9 @@ for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_S
     if [[ -n "${!name:-}" ]]; then option="${name,,}"; args+=("--${option//_/-}" "${!name}"); fi
 done
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
+if [[ -n "${RAW_ORDER_SAMPLES:-}" ]]; then args+=(--raw-order-samples "$RAW_ORDER_SAMPLES"); fi
+if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then args+=(--local-filter); fi
+if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then args+=(--global-filter); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ "${AUTO_SCAN:-1}" == 0 ]]; then args+=(--no-auto-scan); fi
 if [[ -n "${START_LEGACY_ROOT:-}" ]]; then args+=(--start-legacy-root "$START_LEGACY_ROOT"); fi

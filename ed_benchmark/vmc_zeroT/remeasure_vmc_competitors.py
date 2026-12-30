@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Freeze and independently remeasure competitive PF/Slater energies.
+
+No optimization, no changes to source checkpoints, no pairing measurement.
+The actual saved physical projector (and exact valid quotient, if tied) is
+used, never a default Gamma or automatically released state. Stream complete
+frames of independent chains with atomic resume for large sample counts.
+"""
+import argparse,csv,hashlib,json
+from collections import defaultdict
+from pathlib import Path
+from time import perf_counter
+import numpy as np
+import run_unrestricted_vmc as runner
+import run_fullpf_vap as vap
+from fullpf_symmetry import projectors
+from fullpf_sector_search import momentum_label
+from fullpf_stats import energy_diagnostics
+from unrestricted_ansatz import block_error
+from fullpf_projected import ProjectedPool
+
+MODEL=('Ns','Nf','t','t1','t2','V','backflow','jastrow_shells')
+
+def read(p):return json.loads(Path(p).read_text())
+def digest(x):return hashlib.sha256(x.tobytes()).hexdigest()
+def number(x):
+    try:y=float(x);return y if np.isfinite(y) else None
+    except (TypeError,ValueError):return None
+
+def source(row):
+    run=Path(row['run_dir']).resolve()
+    cfg=read(run/'config.json');report=read(run/'summary.json')
+    theta=np.load(run/'final_params.npz',allow_pickle=False)['theta']
+    sha=digest(theta);expected=row.get('final_parameter_sha256') or row.get('parameter_sha256')
+    if sha!=report.get('final_parameter_sha256') or (expected and sha!=expected):
+        raise ValueError(f'Parameters changed: {run}')
+    if report.get('steps_completed')!=cfg.get('steps'):raise ValueError(f'Incomplete source: {run}')
+    from fullpf_stats import check_final_checkpoint
+    # Slater/Bloch and periodic PF may have reduced checkpoint theta while
+    # summary hashes name the expanded full wavefunction. Compare the
+    # recorded step budget; the full parameter file is checked above.
+    checkpoint=run/'checkpoint.npz'
+    if checkpoint.exists():
+        with np.load(checkpoint,allow_pickle=False) as z:
+            if 'step' in z and int(z['step'])!=report['steps_completed']:raise ValueError(f'Stale source summary: {run}')
+            if 'theta' in z and not cfg.get('restricted_chart') and not cfg.get('restricted_periodic72') and digest(z['theta'])!=sha:
+                raise ValueError(f'Checkpoint/source hash mismatch: {run}')
+    model={k:report.get(k,cfg.get(k)) for k in MODEL}
+    if any(x is None for x in model.values()):raise ValueError(f'Missing physical model metadata: {run}')
+    if abs(float(row['V'])-model['V'])>1e-10 or abs(float(row['E_per_site'])-report['E_per_site'])>1e-10:
+        raise ValueError(f'Stale scan row: {run}')
+    proj=cfg.get('projection')
+    return dict(run_dir=str(run),ansatz=cfg['ansatz'],seed=cfg['seed'],model=model,projection=proj,
+        parameter_sha256=sha,prior_E_per_site=report['E_per_site'],
+        prior_error_per_site=report.get('chain_error_per_site'),
+        LC=number(row.get('competition_LC_opposite_intertriangle_qmax')),
+        CO=number(row.get('competition_CO_full_intertriangle_qmax')),
+        restricted_chart=bool(cfg.get('restricted_chart')),
+        restricted_periodic72=bool(cfg.get('restricted_periodic72')))
+
+def make_plan(a):
+    rows=[]
+    for s in a.csv:
+        path=Path(s).resolve()
+        if path.is_dir():path=path/'scan'/'correlation_scan.csv'
+        with path.open() as f:
+            for row in csv.DictReader(f):
+                if number(row.get('E_per_site')) is None:continue
+                level=(row.get('level') or row.get('stage') or '').lower()
+                if level=='raw' and not a.include_raw:continue
+                if level not in ('raw','vap','pav','sector_vap','time_reversal','release'):continue
+                if a.V and not any(abs(float(row['V'])-v)<1e-9 for v in a.V):continue
+                rows.append(row)
+    # Source metadata was checked when the scan collector generated the CSV.
+    # Recheck candidate files when freezing; do not silently select stale data.
+    groups=defaultdict(list)
+    for row in rows:
+        ans=row.get('ansatz')
+        if not ans:ans=read(Path(row['run_dir'])/'config.json').get('ansatz')
+        g=(ans,)+tuple(row.get(k) for k in MODEL)
+        groups[g].append(row)
+    chosen=[]
+    for _,rr in sorted(groups.items(),key=lambda x:repr(x[0])):
+        byseed={};bysector={}
+        for r in rr:
+            s=r.get('seed') or r.get('branch')
+            if s not in byseed or float(r['E_per_site'])<float(byseed[s]['E_per_site']):byseed[s]=r
+            sec=r.get('sector_id') or r.get('sector') or 'raw'
+            key=(s,sec)
+            if key not in bysector or float(r['E_per_site'])<float(bysector[key]['E_per_site']):bysector[key]=r
+        rr=sorted(bysector.values(),key=lambda r:float(r['E_per_site']))
+        wanted={}
+        def use(r,why):
+            key=r['run_dir'];wanted.setdefault(key,(r,[]))[1].append(why)
+        for r in rr[:a.top]:use(r,'lowest_seed_sector')
+        if a.include_raw:
+            raws=[r for r in rr if (r.get('level') or r.get('stage') or '').lower()=='raw']
+            if raws:use(min(raws,key=lambda r:float(r['E_per_site'])),'lowest_raw')
+        for name in a.include_seeds:
+            if name in byseed:use(byseed[name],'preset_'+name)
+        for name,k in [('LC','competition_LC_opposite_intertriangle_qmax'),('CO','competition_CO_full_intertriangle_qmax')]:
+            usable=[r for r in rr if number(r.get(k)) is not None]
+            if usable:use(max(usable,key=lambda r:number(r[k])),'strongest_'+name)
+        for r,why in wanted.values():chosen.append(dict(source(r),reason=why))
+    if not chosen:raise ValueError('No completed candidates matching the requested V')
+    for i,r in enumerate(chosen):r['index']=i
+    p=Path(a.plan).resolve();p.parent.mkdir(parents=True,exist_ok=True)
+    obj=dict(format='frozen_vmc_remeasurement_v1',candidates=chosen)
+    if p.exists() and read(p)!=obj:raise ValueError('Frozen plan already exists with different states; choose another file')
+    runner.write_json(p,obj)
+    list_plan(p)
+
+def list_plan(path):
+    for r in read(path)['candidates']:
+        m=r['model'];p=r['projection'] or {}
+        print(f"{r['index']}\t{r['ansatz']}\tNs={m['Ns']} V={m['V']}\t{r['seed']}\t{p.get('q')} {p.get('point')} TR={p.get('time_reversal')}\t{r['prior_E_per_site']:.9f}\t{','.join(r['reason'])}")
+
+def prepare(candidate,threads):
+    run=Path(candidate['run_dir']);cfg=read(run/'config.json');summary=read(run/'summary.json')
+    actual=source(dict(run_dir=str(run),V=candidate['model']['V'],E_per_site=candidate['prior_E_per_site'],
+                       parameter_sha256=candidate['parameter_sha256']))
+    for key in ('ansatz','seed','model','projection','parameter_sha256','restricted_chart','restricted_periodic72'):
+        if actual[key]!=candidate[key]:raise ValueError('Frozen candidate identity changed: '+key)
+    theta=np.load(run/'final_params.npz',allow_pickle=False)['theta']
+    if candidate['ansatz']=='pfaffian':
+        t,theta,cfg,_=vap.read_start(run,threads)
+    elif candidate['ansatz']=='slater':
+        g,nf=runner.geometry(cfg);t=runner.make_trial(g,nf,dict(cfg,trial_kind='slater_fullspace',kernel_backend='numba'))
+        t.pf_threads=threads;t.slater_shells=cfg['jastrow_shells']
+        if theta.shape!=(t.nparam,):raise ValueError('Expected expanded Slater orbitals')
+    else:raise ValueError('Unknown ansatz')
+    p=candidate['projection']
+    sec=projectors(t.g,'off' if not p or p['q'] is None else momentum_label(t.g,p['q']),
+                   'none' if not p else p['point'],False if not p else p['time_reversal'],0. if not p else p['phase'])
+    if p and sec.description()!=p:
+        # JSON q floats are from the original projector; numerical rounding
+        # may differ at 1 ulp when converting back to rational labels.
+        if p.keys()!=sec.description().keys() or not np.allclose(p['q'],sec.q,atol=1e-12) or any(p[k]!=sec.description()[k] for k in p if k!='q'):
+            raise ValueError('Saved physical projector cannot be reproduced')
+    physical=sec.description()
+    if candidate['restricted_periodic72']:
+        from fullpf_periodic_projection import periodic_trial,restrict,quotient
+        chart=periodic_trial(t,cfg);restrict(t,chart,theta);sec=quotient(chart,sec)
+    if candidate['restricted_chart']:
+        from slater_periodic_chart import Chart
+        chart=Chart(t,cfg['L1'],cfg['L2'],cfg['bloch_counts']);chart.restrict(theta);sec=chart.quotient(sec)
+    return t,theta,sec,physical
+
+def run(a):
+    plan=read(a.plan)
+    if not 0<=a.index<len(plan['candidates']):raise ValueError('Candidate index outside frozen roster')
+    c=plan['candidates'][a.index]
+    t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
+    dest=Path(a.output).resolve()/f'candidate_{a.index:04d}';dest.mkdir(parents=True,exist_ok=True)
+    seed=int.from_bytes(hashlib.sha256(f'{a.rng_seed}:{c["parameter_sha256"]}:{c["projection"]}:{a.index}'.encode()).digest()[:4],'little')
+    balance=a.balanced_probability if a.balanced_probability is not None else (.4 if c['ansatz']=='pfaffian' else 0.)
+    if not 0<=balance<1-a.global_probability:raise ValueError('Invalid proposal probabilities')
+    if min(a.chains,a.micro,a.threads,a.thin,a.correction_span,a.samples,a.chunk_samples)<1 or min(a.burn,a.raw_burn)<0:
+        raise ValueError('Invalid sampling settings')
+    if a.samples%a.chains or a.chunk_samples%a.chains or a.samples<4*a.chains or a.chunk_samples<a.chains:
+        raise ValueError('Samples/chunks must contain complete chain frames')
+    if c['ansatz']=='pfaffian':
+        from fullpf_projected_sampler import ProjectedSampler
+        t.global_probability=a.global_probability;t.balanced_probability=balance
+        chain=ProjectedSampler(t,sec,seed,a.chains,a.micro,False,a.global_probability,balance,a.raw_burn,a.correction_span)
+    else:
+        from slater_projected import SlaterSampler
+        chain=SlaterSampler(t,sec,seed,a.chains,a.micro,a.global_probability,a.correction_span,a.raw_burn,balance)
+    cfg=dict(candidate=c,samples=a.samples,chunk_samples=a.chunk_samples,chains=a.chains,micro=a.micro,
+      seed=seed,thin=a.thin,burn=a.burn,raw_burn=a.raw_burn,global_probability=a.global_probability,
+      balanced_probability=balance,correction_span=a.correction_span,threads=a.threads,
+      physical_projection=physical,computed_images=len(sec.coeff),method='independent_exact_energy')
+    ident=hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()
+    if (dest/'config.json').exists() and read(dest/'config.json').get('identity')!=ident:
+        raise ValueError('Remeasurement settings/source changed; use a new output')
+    runner.write_json(dest/'config.json',dict(cfg,identity=ident))
+    cp=dest/'checkpoint.npz';values=np.empty(0,complex);elapsed=0.
+    if cp.exists():
+        with np.load(cp,allow_pickle=False) as z:
+            if z['identity'].item()!=ident:raise ValueError('Invalid resume identity')
+            values=z['values'];chain.occ=z['occ'];elapsed=float(z['elapsed'])
+            if len(values)%a.chains or len(values)>a.samples:raise ValueError('Invalid saved chain frames')
+            chain.rng.bit_generator.state=json.loads(z['rng'].item())
+    while len(values)<a.samples:
+        count=min(a.chunk_samples,a.samples-len(values));st=perf_counter()
+        x,logs,_=chain.draw(theta,count,a.burn if not len(values) else 0,a.thin)
+        if c['ansatz']=='pfaffian':
+            el,_=vap.validation_values(t,theta,sec,V,x,logs,a.batch,0,seed)
+        else:
+            from slater_projected import evaluate
+            pool=ProjectedPool(sec,x,logs);el=evaluate(t,theta,sec,pool.occ,pool.logs,V)[0][pool.index]
+        values=np.concatenate([values,el]);elapsed+=perf_counter()-st
+        vap.save_npz(cp,identity=ident,values=values,occ=chain.occ,
+                     rng=json.dumps(chain.rng.bit_generator.state),elapsed=elapsed)
+        print(f"[remeasure] {a.index} {c['seed']} V={V} {len(values)}/{a.samples} E/N={values.mean().real/t.g.Ns:.9f}",flush=True)
+    d=energy_diagnostics(values,a.chains);mean=values.mean()
+    result=dict(cfg,E_per_site=float(mean.real/t.g.Ns),E_imag_per_site=float(mean.imag/t.g.Ns),
+        E_per_site_error=d['energy_chain_error']/t.g.Ns,block_error_per_site=block_error(values,a.chains)/t.g.Ns,
+        variance_per_site=float(np.mean(abs(values-mean.real)**2)/t.g.Ns),elapsed_seconds=elapsed,**d)
+    runner.write_json(dest/'summary.json',result)
+
+def collect(a):
+    root=Path(a.output).resolve();rows=[]
+    for f in sorted(root.glob('candidate_*/summary.json')):
+        d=read(f);c=d.pop('candidate')
+        rows.append(dict(**c['model'],ansatz=c['ansatz'],seed=c['seed'],index=c['index'],
+            projection=str(c['projection']),source=c['run_dir'],prior_E_per_site=c['prior_E_per_site'],
+            E_per_site=d['E_per_site'],E_per_site_error=d['E_per_site_error'],
+            samples=d['samples'],energy_ess_estimate=d.get('energy_ess_estimate'),energy_split_rhat=d.get('energy_split_rhat')))
+    write=[]
+    groups=defaultdict(list)
+    for r in rows:groups[tuple(r[k] for k in MODEL)].append(r)
+    for _,rr in sorted(groups.items(),key=lambda x:repr(x[0])):
+        rr.sort(key=lambda r:r['E_per_site']);winner=rr[0]
+        for r in rr:
+            diff=r['E_per_site']-winner['E_per_site'];err=np.hypot(r['E_per_site_error'],winner['E_per_site_error']) if r is not winner else 0.
+            write.append(dict(r,delta_E_per_site=diff,combined_error_per_site=err,
+                             gap_in_combined_SE=diff/err if err else None))
+    if write:runner.write_csv(root/'remeasured_energies.csv',write)
+    print(f'{len(write)} measured candidates')
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
+    q=sub.add_parser('plan');q.add_argument('--csv',nargs='+',required=True);q.add_argument('--plan',type=Path,required=True)
+    q.add_argument('--top',type=int,default=3);q.add_argument('--include-seeds',nargs='*',default=['lc_opposite','ps_co_even'])
+    q.add_argument('--V',nargs='+',type=float);q.add_argument('--include-raw',action='store_true')
+    q=sub.add_parser('list');q.add_argument('--plan',type=Path,required=True)
+    q=sub.add_parser('run');q.add_argument('--plan',type=Path,required=True);q.add_argument('--index',type=int,required=True)
+    q.add_argument('--output',type=Path,required=True);q.add_argument('--samples',type=int,default=262144)
+    q.add_argument('--chunk-samples',type=int,default=8192);q.add_argument('--chains',type=int,default=32)
+    q.add_argument('--threads',type=int,default=3);q.add_argument('--micro',type=int,default=124)
+    q.add_argument('--thin',type=int,default=2);q.add_argument('--burn',type=int,default=96);q.add_argument('--raw-burn',type=int,default=64)
+    q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float)
+    q.add_argument('--correction-span',type=int,default=1);q.add_argument('--rng-seed',type=int,default=921033)
+    q.add_argument('--batch',type=int,default=64)
+    q=sub.add_parser('collect');q.add_argument('--output',type=Path,required=True)
+    a=p.parse_args(argv)
+    if a.command=='plan':make_plan(a)
+    elif a.command=='list':list_plan(a.plan)
+    elif a.command=='run':run(a)
+    else:collect(a)
+if __name__=='__main__':main()

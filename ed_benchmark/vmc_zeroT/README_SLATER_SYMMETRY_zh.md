@@ -85,3 +85,40 @@ run_slater72_vscan.py 的已完成 raw 点，验证几何、物理参数、占�
 这是固定波函数/相同根上核函数的对比，不能等同于含 release 与独立测量的
 完整生产任务倍数；约束图与全空间图的 SR 路径不同。复现：运行
 benchmark_slater_bloch_chart.py --samples 128 --chains 8 --threads 3 --micro 55。
+
+采样选项 BALANCED_PROBABILITY=0.4 是保留三角形相互作用的对称提议；
+LOCAL_FILTER=1 / GLOBAL_FILTER=1 是严格 detailed-balance 的 factorized
+acceptance，非近似。默认保持 0 / off：144-site 一个 V=4 代表性关联
+波函数（2048 samples、16 chains、3 CPU、sweep124）的 ESS/s 对比中，
+balanced 虽提高 inner acceptance（.192→.258 raw），却未提高能量
+ESS/时间；filter 进一步降低 ESS。不要只按接受率判断效率。每项可
+独立实测，test_slater_sampler_balance.py 用 24-site 2 粒子全枚举检查
+原始和 Γ/TR 投影采样均值（六种组合的最大偏差约 1.35 个链标准误）。
+
+INTERMEDIATE_ORDER_SAMPLES 默认 2048（若 ORDER_SAMPLES 更小则使用后者）。
+各 sector/TR/release 中间态独立测量这个样本数；对每个已完成候选的
+实际最低能 checkpoint 再用完整 ORDER_SAMPLES 独立测量 order，不重复
+高样本计算所有中间态。设置 INTERMEDIATE_ORDER_SAMPLES=0 可恢复每阶段
+都用 ORDER_SAMPLES；RAW_ORDER_SAMPLES 单独控制 raw（默认 ORDER_SAMPLES）。
+比较图标明中间/完成候选，保留每个原阶段文件。
+
+## 冻结竞争态后只测能量（Slater 和 PF 通用）
+
+```bash
+# 分析完成/中途态后冻结名单；每个 ansatz、物理模型、V 独立取前3个
+# seed/sector，加 LC/CO preset 和实际关联最强的候选。
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+  --csv results/slater_symmetry_2x1 results/your_pf_scan \
+  --plan results/final_energy_plan.json --top 3
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py list --plan results/final_energy_plan.json
+# 按 list 显示的候选数量修改 --array；示例 12 项。
+PLAN_PATH=results/final_energy_plan.json OUT_ROOT=results/final_energy_eval \
+  EVAL_SAMPLES=262144 sbatch --array=0-11 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_competitors_cpu.sh
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py collect --output results/final_energy_eval
+```
+
+原参数、真实 Q/irrep/TR 和所用 quotient 严格复核；只抽新链测量能量，
+不优化、不改变原状态、不估算配对序。每 8192 样本保存 RNG/链/能量 trace，
+续算无需重复热化（除第一次），可调 CHUNK_SAMPLES。最终 CSV 含 chain SE、
+ESS、split R-hat、同物理模型的 ΔE 和 combined SE。不是重新选择扇区或
+将所有结果强制进 Γ。若实际测得的误差仍覆盖能量差，则不能宣布唯一最低态。

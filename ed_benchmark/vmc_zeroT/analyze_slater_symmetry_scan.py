@@ -22,6 +22,8 @@ def collect(root):
                     by[(r['run_dir'],r['final_parameter_sha256'])]=r
         rows=list(by.values())
         if not rows:return []
+        models={tuple(r.get(k) for k in ('geometry','L1','L2','Ns','Nf','t','t1','t2','backflow','jastrow_shells')) for r in rows}
+        if len(models)!=1:raise ValueError('Mixed physical Slater models under this root; analyze separate OUT_ROOT directories')
         tmp=dest/'correlation_scan.tmp';write_csv(tmp,rows);tmp.replace(dest/'correlation_scan.csv')
         groups=defaultdict(list)
         for r in rows:groups[(r['V'],r['seed'])].append(r)
@@ -32,7 +34,7 @@ def collect(root):
             for name,cc in [('raw',raw),('best_vap',vap)]:
                 if cc:best.append(dict(min(cc,key=lambda r:r['E_per_site']),selection=name))
         write_csv(dest/'best_per_seed.csv',best)
-        coverage=[]
+        coverage=[];final_paths=set()
         for p in sorted(root.rglob('raw_sector_screen.json')):
             try:
                 d=json.loads(p.read_text());c=json.loads((p.parent/'sector_coverage.json').read_text())
@@ -42,9 +44,20 @@ def collect(root):
                 result=p.parent/r['id']/'sector_result.json'
                 try:finished=json.loads(result.read_text())
                 except (OSError,ValueError):finished={}
+                if finished.get('complete') and (finished.get('best') or {}).get('state'):
+                    final_paths.add(str(Path(finished['best']['state']).resolve()))
                 coverage.append(dict(V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,
                     complete=finished.get('complete',False),best_E_per_site=(finished.get('best') or {}).get('E_per_site'),**r))
         if coverage:write_csv(dest/'sector_search_coverage.csv',coverage)
+        final=[r for r in rows if str(Path(r['run_dir']).resolve()) in final_paths]
+        final_byseed=[]
+        for v,s in groups:
+            cc=[r for r in final if r['V']==v and r['seed']==s]
+            if cc:final_byseed.append(min(cc,key=lambda r:r['E_per_site']))
+        if final_byseed:
+            write_csv(dest/'best_completed_per_seed.csv',final_byseed)
+            wins=[min([r for r in final_byseed if r['V']==v],key=lambda r:r['E_per_site']) for v in sorted({r['V'] for r in final_byseed})]
+            write_csv(dest/'final_winners.csv',wins)
         import matplotlib
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
@@ -96,9 +109,9 @@ def collect(root):
             # The original user's stage-wise and fixed-final-seed LC–CO paths.
             levs=['raw','sector_vap','time_reversal','release'];vrows=[r for r in rows if r['V']==V]
             win=min(vrows,key=lambda r:r['E_per_site'])
-            vaps=[r for r in vrows if r['level']!='raw']
-            final=min(vaps,key=lambda r:r['E_per_site']) if vaps else win
-            fixed=[r for r in vrows if r['seed']==final['seed'] and (r['level']=='raw' or r['sector_id']==final['sector_id'])]
+            finished=[r for r in final_byseed if r['V']==V]
+            chosen=min(finished,key=lambda r:r['E_per_site']) if finished else None
+            fixed=[] if chosen is None else [r for r in vrows if r['seed']==chosen['seed'] and (r['level']=='raw' or r['sector_id']==chosen['sector_id'])]
             for label,data in [('stage_winners',vrows),('fixed_final',fixed)]:
                 fig,ax=plt.subplots(figsize=(6,5));pts=[]
                 for lev in levs:
@@ -109,7 +122,9 @@ def collect(root):
                     except (ValueError,KeyError):continue
                     pts.append((x,y));ax.scatter(x,y,label=lev+' '+r['seed'])
                 if len(pts)>1:ax.plot(*zip(*pts),color='.6')
-                ax.set(xlabel='LC opposite (intertriangle)',ylabel='CO full (intertriangle)',title=f'V/t={V:g} {label}');ax.legend()
+                if label=='fixed_final' and not pts:ax.text(.5,.5,'No completed sector candidate yet',transform=ax.transAxes,ha='center')
+                ax.set(xlabel='LC opposite (intertriangle)',ylabel='CO full (intertriangle)',title=f'V/t={V:g} {label}');
+                if pts:ax.legend()
                 fig.tight_layout();fig.savefig(dest/f'{label}_V{V:g}.png',dpi=170);plt.close(fig)
         return rows
 

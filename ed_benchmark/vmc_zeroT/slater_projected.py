@@ -5,7 +5,7 @@ All image sums are coherent (not mixtures); the mixture is only a proposal
 distribution, corrected by an exact outer Metropolis test.
 """
 import numpy as np
-from fullpf_kernels import jit, _map, proposals, _empty_site, parameters
+from fullpf_kernels import jit, _map, proposals, _empty_site, _balanced_site, balance_choices, parameters
 from fullpf_projected_sampler import _parts, _pick, _pull, coherent_logs, correction_schedule
 from fullpf_projected import ProjectedPool, sr_system
 
@@ -154,31 +154,56 @@ def _checked(a):
     return inv,norm<1.e10 and np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
 
 @jit
-def _raw_walk(s,constant,x,slots,empties,glob,repl,logu):
-    """Exact raw kernel with determinant Woodbury updates and rebuild guard."""
+def _jhop(s,x,src,dst):
+    j,jr,nu=s[4],s[5],s[3]
+    dj=-nu*(jr[dst]-jr[src])+.5*(j[src,src]+j[dst,dst]-2*j[src,dst])
+    for u in x:dj+=j[dst,u]-j[src,u]
+    return dj
+
+@jit
+def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,global_filter):
+    """Exact raw kernel with determinant Woodbury updates and rebuild guard.
+
+    Balanced proposals preserve the intra-triangle interaction, and the
+    reverse has equal proposal weight. Factorized acceptance is optional
+    (each factor satisfies detailed balance, and the product does too).
+    """
     x=x.copy()
     n=_filled(len(s[0]),x);a=_matrix(s,x,n)
     lp=_logdet(a)+_jastrow(s,x,constant)
     inv,safe=_checked(a)
-    accepted=0;since=0;scratch=np.empty(len(n),np.bool_)
+    accepted=0;since=0;nbal=abal=filtered=0;scratch=np.empty(len(n),np.bool_)
     for k in range(len(slots)):
-        slot=slots[k]
+        slot=slots[k];balanced=False;threshold=logu[k]
         if glob[k]>=0:
             y=repl[glob[k]].copy()
+            if global_filter:
+                dj=_jastrow(s,y,constant)-_jastrow(s,x,constant)
+                if threshold>=2*dj:filtered+=1;continue
+                threshold+=max(0.,2*dj)
         else:
-            y=x.copy();y[slot]=_empty_site(x,scratch,empties[k])
+            y=x.copy()
+            if len(balance) and balance[k]>=0:
+                balanced=True;nbal+=1
+                y[slot]=_balanced_site(x,x[slot],scratch,balance[k])
+                if y[slot]==x[slot]:continue
+            else:y[slot]=_empty_site(x,scratch,empties[k])
+            if local_filter:
+                dj=_jhop(s,x,x[slot],y[slot])
+                if threshold>=2*dj:filtered+=1;continue
+                threshold+=max(0.,2*dj)
         use=glob[k]<0 and safe
         if use:
             ratio,ids,d,col,small,dj=_hop(s,x,n,a,inv,slot,y[slot])
-            if not np.isfinite(ratio):
+            if not np.isfinite(ratio) or abs(ratio)<1.e-10:
                 ln=_root(s,y,constant)
-                if logu[k]<2*(ln.real-lp.real):
+                if threshold<2*(ln.real-lp.real):
                     x=y;n=_filled(len(n),x);a=_matrix(s,x,n);lp=ln
-                    inv,safe=_checked(a);since=0;accepted+=1
+                    inv,safe=_checked(a);since=0;accepted+=1;abal+=int(balanced)
                 continue
-            take=logu[k]<2*np.log(abs(ratio))
+            take=threshold<2*np.log(abs(ratio))
             if not take:continue
-            x=y;n=_filled(len(n),x);accepted+=1;since+=1
+            x=y;n=_filled(len(n),x);accepted+=1;abal+=int(balanced);since+=1
             lp+=np.log(ratio)
             for ii,i in enumerate(ids):a[i]+=d[ii]
             if since<32:
@@ -187,29 +212,30 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu):
                     safe=np.isfinite(inv).all()
                 except Exception:safe=False
                 if safe and since%8==0:
-                    safe=np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
+                    norm=np.max(np.sum(np.abs(a),axis=1))*np.max(np.sum(np.abs(inv),axis=1))
+                    safe=norm<1.e10 and np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
                 if safe:continue
             a=_matrix(s,x,n);lp=_logdet(a)+_jastrow(s,x,constant)
             inv,safe=_checked(a);since=0
         else:
             ln=_root(s,y,constant)
-            if logu[k]<2*(ln.real-lp.real):
+            if threshold<2*(ln.real-lp.real):
                 x=y;n=_filled(len(n),x);a=_matrix(s,x,n);lp=ln
-                inv,safe=_checked(a);since=0;accepted+=1
-    return x,accepted
+                inv,safe=_checked(a);since=0;accepted+=1;abal+=int(balanced)
+    return x,accepted,nbal,abal,filtered
 
 @jit
 def _walk(s,constant,inverse,forward,coeff,real,start,logs,
-          slots,empties,glob,repl,logu,pick,outer,bounds,warm,stride,frames):
+          slots,empties,glob,repl,logu,balance,pick,outer,bounds,warm,stride,frames,local_filter,global_filter):
     x=start.copy();a,den,scale,corr=_parts(logs,coeff,real)
     saved=np.empty((frames,len(x)),np.int64)
     amplitudes=np.empty((frames,len(coeff)),np.complex128)
-    accepted=moved=inner=nodes=0
+    accepted=moved=inner=nodes=nbal=abal=filtered=0
     for step in range(len(outer)):
         idx=_pick(a,pick[step]);lo,hi=bounds[step],bounds[step+1]
-        z,acc=_raw_walk(s,constant,inverse[idx,x],slots[lo:hi],empties[lo:hi],
-                        glob[lo:hi],repl,logu[lo:hi])
-        inner+=acc
+        z,acc,nb,ab,ff=_raw_walk(s,constant,inverse[idx,x],slots[lo:hi],empties[lo:hi],
+                        glob[lo:hi],repl,logu[lo:hi],balance[lo:hi],local_filter,global_filter)
+        inner+=acc;nbal+=nb;abal+=ab;filtered+=ff
         y=np.sort(forward[idx,z])
         if np.array_equal(x,y):accepted+=1
         else:
@@ -222,15 +248,18 @@ def _walk(s,constant,inverse,forward,coeff,real,start,logs,
         if step>=warm and (step+1-warm)%stride==0:
             k=(step+1-warm)//stride-1
             saved[k]=x;amplitudes[k]=logs
-    return saved,amplitudes,np.array([accepted,moved,inner,nodes])
+    return saved,amplitudes,np.array([accepted,moved,inner,nodes,nbal,abal,filtered])
 
 class SlaterSampler:
     def __init__(self,trial,sector,seed,chains,micro,global_probability=.01,
-                 correction_span=1,raw_burn=0):
+                 correction_span=1,raw_burn=0,balanced_probability=0.,local_filter=False,global_filter=False):
         self.trial,self.sector,self.chains,self.micro=trial,sector,chains,micro
         self.rng=np.random.default_rng(seed);self.occ=None
         self.global_probability,self.correction_span=global_probability,correction_span
         self.raw_burn=raw_burn
+        self.balanced_probability=balanced_probability
+        self.local_filter,self.global_filter=local_filter,global_filter
+        if not 0<=balanced_probability<1-global_probability:raise ValueError("Invalid balanced proposal fraction")
         self._endpoint=None
 
     def retain_endpoints(self,theta,pool,logs):
@@ -245,7 +274,8 @@ class SlaterSampler:
             if self.raw_burn:
                 from fullpf_symmetry import projectors
                 raw=SlaterSampler(t,projectors(t.g,'off','none'),int(self.rng.integers(2**62)),
-                                  self.chains,self.micro,self.global_probability,self.correction_span)
+                                  self.chains,self.micro,self.global_probability,self.correction_span,
+                                  balanced_probability=self.balanced_probability,local_filter=self.local_filter,global_filter=self.global_filter)
                 self.occ=raw.draw(theta,self.chains,self.raw_burn,1)[0]
         ep,self._endpoint=self._endpoint,None
         logs=ep[2] if ep is not None and np.array_equal(ep[0],theta) and np.array_equal(ep[1],self.occ) else image_logs(prep,sec,self.occ)
@@ -258,19 +288,21 @@ class SlaterSampler:
         frames=samples//self.chains;steps=burn+frames*thin
         bounds,warm,stride=correction_schedule(burn,thin,frames,self.micro,self.correction_span)
         slots,empty,glob,repl,logu=proposals(self.rng,self.chains,steps*self.micro,t.g.Ns,t.nf,self.global_probability)
+        balance=balance_choices(self.rng,slots.shape,self.balanced_probability,self.global_probability)
         shape=(self.chains,len(bounds)-1)
         pick=self.rng.random(shape);outer=np.log(self.rng.random(shape))
         def run(i):
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,self.occ[i],logs[i],
-                         slots[i],empty[i],glob[i],repl,logu[i],pick[i],outer[i],bounds,warm,stride,frames)
+                         slots[i],empty[i],glob[i],repl,logu[i],balance[i],pick[i],outer[i],bounds,warm,stride,frames,self.local_filter,self.global_filter)
         res=_map(run,list(range(self.chains)),t.pf_threads)
         occ=np.stack([v[0] for v in res],axis=1).reshape(samples,-1)
         logs=np.stack([v[1] for v in res],axis=1).reshape(samples,-1)
         self.occ=occ[-self.chains:].copy()
-        acc,moved,inner,nodes=np.sum([v[2] for v in res],axis=0)
+        acc,moved,inner,nodes,nbal,abal,filtered=np.sum([v[2] for v in res],axis=0)
         total=self.chains*(len(bounds)-1)
         return occ,logs,dict(acceptance=float(acc/total),moved=float(moved/total),
-            inner_acceptance=float(inner/(self.chains*steps*self.micro)),proposed_nodes=int(nodes))
+            inner_acceptance=float(inner/(self.chains*steps*self.micro)),proposed_nodes=int(nodes),
+            balanced_proposals=int(nbal),balanced_acceptance=float(abal/nbal) if nbal else None,filter_rejections=int(filtered))
 
 @jit
 def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V):
