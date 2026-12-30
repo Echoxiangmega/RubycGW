@@ -317,7 +317,7 @@ def _invariant_jastrow(t,sec):
     return True
 
 @jit
-def _add_derivative(s,x,inv,bm,targets,nb,weight,z):
+def _add_derivative(s,x,inv,bm,targets,nb,weight,z,index,factor,norb):
     """Accumulate occupied/backflow rows directly, avoiding a dense
     Ns*Nf temporary and whole-vector add for every symmetry image."""
     ns,nf=s[0].shape;sites,b,nu=s[1],s[2],s[3]
@@ -326,20 +326,23 @@ def _add_derivative(s,x,inv,bm,targets,nb,weight,z):
     for i,u in enumerate(x):
         # Inverse is column-major after LAPACK, so this occupied column
         # is contiguous; the destination orbital row is also contiguous.
-        for a in range(nf):z[u*nf+a]+=weight*inv[a,i]
+        for a in range(nf):
+            if index.size:z[index[u,a]]+=weight*factor[u,a]*inv[a,i]
+            else:z[u*nf+a]+=weight*inv[a,i]
         for k in range(sites.shape[1]):
             j=sites[u,k];w=weight*b[u,k]*((1. if n[j] else 0.)-nu)
             if w!=0:
-                for a in range(nf):z[j*nf+a]+=w*inv[a,i]
+                for a in range(nf):
+                    if index.size:z[index[j,a]]+=w*factor[j,a]*inv[a,i]
+                    else:z[j*nf+a]+=w*inv[a,i]
         for j in targets[u]:
             for k in range(nb):
                 if bm[k,u,j]!=0:
-                    z[ns*nf+k]+=weight*bm[k,u,j]*((1. if n[j] else 0.)-nu)*green[j,i]
+                    z[norb+k]+=weight*bm[k,u,j]*((1. if n[j] else 0.)-nu)*green[j,i]
 
 @jit
 def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,grad,
-                bm,targets,jm,jr,jc,nb,shared_j,out,z,j):
-    norb=s[0].shape[0]*s[0].shape[1]
+                bm,targets,jm,jr,jc,nb,shared_j,index,factor,norb,out,z,j):
     bad=np.zeros((len(occ),len(coeff)),np.bool_)
     for i in range(len(occ)):
         aa,den,scale,_=_parts(logs[i],coeff,real)
@@ -352,26 +355,33 @@ def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,
                 bad[i,h]=True;continue
             out[i]+=aa[h]*el
             if grad:
-                _add_derivative(s,x,inv,bm,targets,nb,aa[h],z[i])
+                _add_derivative(s,x,inv,bm,targets,nb,aa[h],z[i],index,factor,norb)
                 if not shared_j:j[i]+=aa[h]*_features(x,s[3],jm,jr,jc)
         if grad and shared_j:j[i]=den*_features(occ[i],s[3],jm,jr,jc)
     return bad
 
-def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072):
+def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072,chart=None,image_energy=None):
     """Coherent energy and compressed analytic tangent, including image nodes."""
     t=trial;p=t.prepare(theta);s=parameters(p);m=len(occ)
-    if grad and 16*m*(t.norb+t.nb+t.nj)>max_mib*2**20:
+    if image_energy is not None and (grad or image_energy.shape!=logs.shape):
+        raise ValueError('Candidate image energies require a complete energy-only evaluation')
+    norb=t.norb if chart is None else chart.norb
+    index=np.empty((0,0),np.int64) if chart is None else chart.index
+    factor=np.empty((0,0),complex) if chart is None else chart.factor
+    if grad and 16*m*(norb+t.nb+t.nj)>max_mib*2**20:
         raise MemoryError('Slater tangent exceeds --max-mib')
     out=np.zeros(m,complex)
-    z=np.zeros((m,t.norb+t.nb),complex) if grad else np.empty((m,0),complex)
+    z=np.zeros((m,norb+t.nb),complex) if grad else np.empty((m,0),complex)
     j=np.zeros((m,t.nj),complex) if grad else np.empty((m,0),complex)
     # Parallel healthy compiled roots; serial exact-cofactor fallback at nodes.
     shared_j=grad and _invariant_jastrow(t,sec)
     cuts=np.linspace(0,m,min(t.pf_threads,m)+1,dtype=int)
     def run(block):
         lo,hi=block;sl=slice(lo,hi)
+        if image_energy is not None:
+            return lo,_cached_energy(sec.coeff,sec.real,logs[sl],image_energy[sl],out[sl])
         return lo,_eval_chunk(s,p.jconstant,sec.inverse,sec.coeff,sec.real,occ[sl],logs[sl],
-            t.edge_i,t.edge_j,t.edge_t,V,grad,t.bmats,t.btargets,t.jmats,t.jrows,t.jconstants,t.nb,shared_j,
+            t.edge_i,t.edge_j,t.edge_t,V,grad,t.bmats,t.btargets,t.jmats,t.jrows,t.jconstants,t.nb,shared_j,index,factor,norb,
             out[sl],z[sl],j[sl])
     from fullpf_projected import _fallback
     for lo,bad in _map(run,list(zip(cuts[:-1],cuts[1:])),t.pf_threads):
@@ -381,7 +391,9 @@ def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072):
             e,d=_fallback(t,theta,p,x,logs[i,h],sec.coeff[h],scale,V,grad)
             out[i]+=e
             if grad:
-                z[i]+=d[:t.norb+t.nb]
+                if chart is None:z[i]+=d[:t.norb+t.nb]
+                else:
+                    z[i,:norb]+=chart.fold_derivative(d[:t.norb]);z[i,norb:]+=d[t.norb:t.norb+t.nb]
                 if not shared_j:j[i]+=d[t.norb+t.nb:]
     for i in range(m):
         _,den,_,_=_parts(logs[i],sec.coeff,sec.real)
@@ -389,6 +401,18 @@ def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072):
         if grad:z[i]/=den;j[i]/=den
     if not np.isfinite(out).all():raise FloatingPointError('Nonfinite projected determinant energy')
     return out,z if grad else None,j if grad else None
+
+@jit
+def _cached_energy(coeff,real,logs,energy,out):
+    bad=np.zeros(logs.shape,np.bool_)
+    for i in range(len(logs)):
+        aa,den,scale,_=_parts(logs[i],coeff,real)
+        if den==0:raise ValueError('Projected root is a node')
+        for h in range(len(coeff)):
+            if coeff[h]==0:continue
+            if np.isfinite(energy[i,h]):out[i]+=aa[h]*energy[i,h]
+            else:bad[i,h]=True
+    return bad
 
 @jit
 def _screen_chunk(s,constant,inverse,occ,edges_i,edges_j,edge_t,V):
@@ -401,7 +425,16 @@ def _screen_chunk(s,constant,inverse,occ,edges_i,edges_j,edge_t,V):
     return logs,el
 
 
-def screen(trial,theta,rows,V,samples,chain,burn,thin):
+def image_energy_logs(prep,sec,occ,V):
+    """Candidate line-search signed image amplitudes and local energies
+    share one determinant factorization; exact nodes retain sentinels."""
+    t=prep.trial;s=parameters(prep)
+    rr=_map(lambda x:_screen_chunk(s,prep.jconstant,sec.inverse,x,t.edge_i,t.edge_j,t.edge_t,V),
+            np.array_split(occ,min(len(occ),t.pf_threads)),t.pf_threads)
+    return np.vstack([r[0] for r in rr]),np.vstack([r[1] for r in rr])
+
+
+def screen(trial,theta,rows,V,samples,chain,burn,thin,chart=None):
     """All ordinary sectors from one raw pool with exact common Hpsi."""
     from fullpf_symmetry import Sector,projectors
     from fullpf_sector_search import chain_estimate
@@ -411,6 +444,11 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin):
     maps={};entries=[]
     for r in rows:
         sec=projectors(t.g,r['momentum'],r['point'])
+        if chart is not None:
+            try:sec=chart.quotient(sec)
+            except ValueError as e:
+                if 'zero by Bloch' not in str(e):raise
+                entries.append(None);continue
         entry=[]
         for m,c in zip(sec.forward,sec.coeff):
             if abs(c)<1e-15:continue
@@ -420,7 +458,7 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin):
         entries.append(entry)
     fw=np.asarray(list(maps),np.int64)
     sec=Sector(fw,np.argsort(fw,axis=1),np.ones(len(fw),complex),False,None,'none',0.)
-    W=np.empty((len(pool.occ),len(rows)),complex);H=np.empty_like(W)
+    W=np.zeros((len(pool.occ),len(rows)),complex);H=np.zeros_like(W)
     raw=pool.logs[:,0]
     from fullpf_projected import _fallback
     for start in range(0,len(pool.occ),64):
@@ -435,6 +473,7 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin):
             v,_=_fallback(t,theta,p,r,zi[i,k],1.,raw[start+i].real,V,False)
             h[i,k]=v*np.exp(-1j*raw[start+i].imag)
         for j,entry in enumerate(entries):
+            if entry is None:continue
             ids,c=zip(*entry);W[start:stop,j]=ratio[:,ids]@np.asarray(c)
             H[start:stop,j]=h[:,ids]@np.asarray(c)/t.g.Ns
     raw_el=evaluate(t,theta,chain.sector,pool.occ,pool.logs,V)[0]/t.g.Ns
@@ -445,6 +484,8 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin):
     result=[dict(r,**chain_estimate(W[:,i],H[:,i],chain.chains),
         weight_imag=float(W[:,i].mean().imag),numerator_imag=float(H[:,i].mean().imag))
         for i,r in enumerate(rows)]
+    for i,e in enumerate(entries):
+        if e is None:result[i].update(status='zero_by_supercell',weight=0.,weight_error=0.,pav_E_per_site=None,pav_E_per_site_error=None)
     return dict(estimator='slater_raw_bra_PHpsi_v1',samples=samples,unique_images=len(maps),
                 weight_completeness_max=wr,energy_completeness_max=hr,
                 raw_energy_per_site=float(pool.weights@raw_el.real),sampler=stats,sectors=result)

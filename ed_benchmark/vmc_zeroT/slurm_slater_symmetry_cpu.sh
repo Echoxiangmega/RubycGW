@@ -25,6 +25,7 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --scan-mode "${SCAN_MODE:-continuation}" --direction "${DIRECTION:-down}"
       --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
       --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --max-mib "${MAX_MIB:-8192}"
+      --raw-chart "${RAW_CHART:-full}" --release-steps "${RELEASE_STEPS:-24}" --release-jitter "${RELEASE_JITTER:-0.005}"
       --raw-steps "${RAW_STEPS:-200}" --continuation-steps "${CONT_STEPS:-100}"
       --raw-samples "${RAW_SAMPLES:-8192}" --raw-schedule "${RAW_SCHEDULE:-four-stage-decay}"
       --lr-decay-parts "${LR_DECAY_PARTS:-5}" --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
@@ -48,6 +49,7 @@ done
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ "${AUTO_SCAN:-1}" == 0 ]]; then args+=(--no-auto-scan); fi
+if [[ -n "${START_LEGACY_ROOT:-}" ]]; then args+=(--start-legacy-root "$START_LEGACY_ROOT"); fi
 if [[ -n "${START_RAW_ROOT:-}" ]]; then args+=(--start-raw-root "$START_RAW_ROOT/task_$idx"); fi
 if [[ -n "${V_VALUES:-}${V:-}" ]]; then
     if [[ -n "${V_MIN:-}${V_MAX:-}${V_STEP:-}" ]]; then echo 'Choose V_VALUES or V range' >&2;exit 2;fi

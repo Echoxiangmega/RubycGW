@@ -94,7 +94,7 @@ def collect(root):
             fig.suptitle(f'Slater, V/t={V:g} | raw vs best sector');fig.tight_layout()
             fig.savefig(dest/f'energy_vs_order_V{V:g}.png',dpi=180);plt.close(fig)
             # The original user's stage-wise and fixed-final-seed LC–CO paths.
-            levs=['raw','sector_vap','time_reversal'];vrows=[r for r in rows if r['V']==V]
+            levs=['raw','sector_vap','time_reversal','release'];vrows=[r for r in rows if r['V']==V]
             win=min(vrows,key=lambda r:r['E_per_site'])
             vaps=[r for r in vrows if r['level']!='raw']
             final=min(vaps,key=lambda r:r['E_per_site']) if vaps else win

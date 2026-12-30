@@ -21,7 +21,7 @@ from fullpf_sector_search import enumerate_sectors
 from periodic72_ansatz import seed_candidates,branch_rng_seed
 from momentum_stratified_seeds import initialize
 from slater_sector_seeds import plan as seed_plan,roster,shortlist
-from slater_projected import SlaterSampler,image_logs,evaluate,screen
+from slater_projected import SlaterSampler,image_logs,image_energy_logs,evaluate,screen
 import periodic72_hybrid_schedule as raw_schedule
 from slater_correlations import measure
 PRESETS=['normal','sd','isd','ps_co_even','ps_co_odd','lc_same','lc_opposite','sdw']
@@ -59,13 +59,15 @@ def sampled_energy(t,theta,sec,V,a,seed):
     result['chain_error_per_site']=result.get('energy_chain_error',block_error(el,a.chains))/t.g.Ns
     return result
 
-def step(t,theta,c,V,a,samples,lr,shift,burn):
-    start=perf_counter();x,logs,stats=c.draw(theta,samples,burn,a.thin)
+def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
+    def lift(u):return u if chart is None else chart.lift(u)
+    full=lift(theta)
+    start=perf_counter();x,logs,stats=c.draw(full,samples,burn,a.thin)
     draw=perf_counter();pool=ProjectedPool(c.sector,x,logs)
-    el,z,j=evaluate(t,theta,c.sector,pool.occ,pool.logs,V,True,a.max_mib)
+    el,z,j=evaluate(t,full,c.sector,pool.occ,pool.logs,V,True,a.max_mib,chart)
     evaluated=perf_counter()
     with threadpool_limits(limits=a.sr_blas_threads or a.threads,user_api='blas'):
-        d,g,f=sr_system(t,c.sector,pool.weights,el,z,j,a.max_mib)
+        d,g,f=sr_system(t if chart is None else chart,c.sector,pool.weights,el,z,j,a.max_mib)
         del z,j
         direction,info=sr_direction(d,g,shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                              solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
@@ -80,7 +82,11 @@ def step(t,theta,c,V,a,samples,lr,shift,burn):
     for attempt in range(a.max_backtracks+1):
         new=theta+delta
         try:
-            logs_new=image_logs(t.prepare(new),c.sector,pool.occ)
+            new_full=lift(new);prep=t.prepare(new_full);roots=None
+            if (a.control=='energy' and t.nf>=40 and t.g.Ns>=144 and prep.has_backflow
+                    and a.min_ess<=.9 and 4*pool.logs.nbytes<=a.max_mib*2**20):
+                logs_new,roots=image_energy_logs(prep,c.sector,pool.occ,V)
+            else:logs_new=image_logs(prep,c.sector,pool.occ)
             lp=__import__('fullpf_projected_sampler').coherent_logs(logs_new,c.sector)
             logw=2*(lp.real-pool.logpsi.real)
             if np.isfinite(logw).any():
@@ -89,7 +95,7 @@ def step(t,theta,c,V,a,samples,lr,shift,burn):
                 if ess>=a.min_ess:
                     if a.control=='energy':
                         mask=w>0
-                        new_el=evaluate(t,new,c.sector,pool.occ[mask],logs_new[mask],V)[0]
+                        new_el=evaluate(t,new_full,c.sector,pool.occ[mask],logs_new[mask],V,image_energy=None if roots is None else roots[mask])[0]
                         candidate=float((w[mask]@new_el).real)
                         accepted=candidate<=energy+1e-4*(g@delta)
                     else:accepted=True
@@ -97,7 +103,7 @@ def step(t,theta,c,V,a,samples,lr,shift,burn):
         except (ValueError,FloatingPointError,np.linalg.LinAlgError):
             pass
         delta*=.5
-    c.retain_endpoints(theta,pool,logs_new if accepted else pool.logs)
+    c.retain_endpoints(lift(theta),pool,logs_new if accepted else pool.logs)
     end=perf_counter()
     return theta,dict(E_per_site=energy/t.g.Ns,reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
         **stats,samples=samples,unique=len(pool.occ),accepted=accepted,ess_fraction=float(ess),
@@ -106,22 +112,28 @@ def step(t,theta,c,V,a,samples,lr,shift,burn):
         sampling_seconds=draw-start,energy_gradient_seconds=evaluated-draw,
         sr_seconds=solved-evaluated,control_seconds=end-solved,total_seconds=end-start,**info)
 
-def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None):
+def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=None):
+    physical=sec
+    def lift(u):return u if chart is None else chart.lift(u)
+    if chart is not None:sec=chart.quotient(physical)
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
-    parent=io.digest(theta)
+    parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
-    spec=dict(model=cfg,projector=sec.description(),parent=parent,steps=steps,level=level,schedule=schedule,options=opts)
+    spec=dict(model=cfg,projector=physical.description(),parent=parent,steps=steps,level=level,schedule=schedule,options=opts)
+    if chart is not None:spec['chart']=chart.counts
     key=hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()
     conf=folder/'config.json';summary=folder/'summary.json'
     if conf.exists():
         if read(conf).get('stage_key')!=key:raise ValueError(f'Incompatible resume at {folder}')
     else:
-        runner.write_json(conf,dict(cfg,stage_key=key,steps=steps,projection=None if level=='raw' else sec.description(),
+        runner.write_json(conf,dict(cfg,stage_key=key,steps=steps,projection=None if level=='raw' else physical.description(),
+                          restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,
+                          computed_images=len(sec.coeff),
                           source_run=None if source is None else str(source),
                           source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
                           initial_theta_sha256=parent,
@@ -130,6 +142,10 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None):
         report=read(summary);u=np.load(folder/'final_params.npz')['theta']
         if io.digest(u)!=report['final_parameter_sha256'] or report['steps_completed']!=steps:
             raise ValueError(f'Invalid completed stage {folder}')
+        if chart is not None:
+            reduced=np.load(folder/'reduced_params.npz')['theta']
+            if io.digest(chart.lift(reduced))!=io.digest(u):raise ValueError('Reduced/full checkpoint mismatch')
+            u=reduced
         return u,report
     seed=stable(a.rng_seed,cfg['seed'],cfg['V'],level,str(folder.relative_to(Path(a.output).resolve())))
     c=chain(t,sec,a,seed,0 if level=='raw' else None);h=[]
@@ -138,18 +154,22 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None):
     for i in range(len(h),steps):
         phase=raw_schedule.phase(schedule,i) if schedule is not None else dict(samples=a.samples,learning_rate=a.lr,sr_shift=a.shift,stage=level)
         theta,row=step(t,theta,c,cfg['V'],a,phase.get('train_samples',phase.get('samples')),phase['learning_rate'],phase['sr_shift'],
-                       a.eval_burn if i==0 else a.burn)
+                       a.eval_burn if i==0 else a.burn,chart)
         h.append(dict(step=i+1,stage=phase['stage'],**row))
         io.save(folder,theta,c,h,key)
         print(f'[slater] {cfg["seed"]} V={cfg["V"]} {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} dt={row["total_seconds"]:.3f}s',flush=True)
-    report=sampled_energy(t,theta,sec,cfg['V'],a,seed+1)
+    full=lift(theta)
+    report=sampled_energy(t,full,sec,cfg['V'],a,seed+1)
     order=chain(t,sec,a,seed+2)
-    x,logs,_=order.draw(theta,a.order_samples,a.eval_burn,a.eval_thin)
-    obs=measure(t,theta,x,logs,sec,folder,a.chains,a.correlation_engine)
-    report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(theta),
-                  initial_parameter_sha256=parent,projection=None if level=='raw' else sec.description(),
+    x,logs,_=order.draw(full,a.order_samples,a.eval_burn,a.eval_thin)
+    obs=measure(t,full,x,logs,sec,folder,a.chains,a.correlation_engine,
+                subgroup=chart.maps if chart is not None and physical.q is None else None)
+    report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(full),
+                  initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
+                  restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
                   level=level)
-    io.save_npz(folder/'final_params.npz',theta=theta)
+    io.save_npz(folder/'final_params.npz',theta=full)
+    if chart is not None:io.save_npz(folder/'reduced_params.npz',theta=theta)
     runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
     return theta,report
 
@@ -161,37 +181,59 @@ def row(report,folder,stageid,rank=None):
             'TR_phase':p.get('phase'),'target_Q':target.get('target_momentum'),'target_irrep':target.get('target_point')}
 
 def scan(a,seed):
-    rows=[];prev=None;prev_dir=None;diag=None
+    rows=[];prev=None;prev_dir=None;diag=None;counts=None
+    from slater_periodic_chart import Chart,fold_seed,preset_seed,release
     for ind,V in enumerate(a.V_values):
         t,cfg=make(a,seed,V)
         target=seed_plan(t.g,seed)
+        chart=None
         folder=Path(a.output).resolve()/f'V_{V:g}'.replace('.','p')/seed
         folder.mkdir(parents=True,exist_ok=True)
         raw=folder/'raw'
-        if prev is None or a.scan_mode=='independent':
+        if a.start_legacy_root:
+            from slater_legacy_import import load_legacy
+            chart,prev,legacy_source,diag=load_legacy(t,cfg,a.start_legacy_root,a.raw_chart)
+            counts=chart.counts if chart is not None else None
+            target=None;prev_dir=None
+        elif prev is None or a.scan_mode=='independent':
             if target is not None:
                 prev,diag=initialize(t,target,a.seed_amplitude,a.random_amplitude,branch_rng_seed(a.rng_seed,seed))
+                if a.raw_chart=='bloch72':chart,prev=fold_seed(t,a.L1,a.L2,prev)
+            elif a.raw_chart=='bloch72':
+                chart,prev,diag=preset_seed(t,a.L1,a.L2,seed,a.seed_amplitude,a.jitter,a.random_amplitude,
+                                           branch_rng_seed(a.rng_seed,seed))
             else:prev=t.initialize(seed,a.seed_amplitude,a.jitter,branch_rng_seed(a.rng_seed,seed));diag=None
+            counts=chart.counts if chart is not None else None
             prev_dir=None
+        elif counts is not None:chart=Chart(t,a.L1,a.L2,counts)
         cfg['momentum_seed']=diag
+        if chart is not None:cfg.update(bloch_counts=chart.counts,bloch_supercell_q=chart.total_q.tolist())
         raw_plan=raw_schedule.plan(a,prev_dir is None,a.chains)
         # Optional external raw-only run is copied through explicit input
         # verification, never inferred from an incompatible PF checkpoint.
-        if a.start_raw_root:
+        if a.start_legacy_root:
+            theta,report=stage(a,t,cfg,prev,projectors(t.g,'off','none'),raw,0,'raw',legacy_source,None,chart)
+        elif a.start_raw_root:
             source=Path(a.start_raw_root).resolve()/f'V_{V:g}'.replace('.','p')/seed/'raw'
             src=read(source/'config.json');old=read(source/'summary.json')
             if any(src.get(k)!=cfg.get(k) for k in ('geometry','L1','L2','Ns','Nf','t','t1','t2','V','seed','ansatz','backflow','jastrow_shells','rng_seed')):
                 raise ValueError('Imported raw model mismatch')
             theta=np.load(source/'final_params.npz')['theta']
             if io.digest(theta)!=old['final_parameter_sha256']:raise ValueError('Imported raw hash mismatch')
+            if chart is not None:
+                if src.get('bloch_counts')!=chart.counts:raise ValueError('Imported Bloch counts mismatch')
+                theta=np.load(source/'reduced_params.npz')['theta']
+                if io.digest(chart.lift(theta))!=old['final_parameter_sha256']:raise ValueError('Imported Bloch checkpoint mismatch')
+            elif src.get('restricted_chart'):raise ValueError('Imported raw chart mismatch')
             raw=source;report=old
-        else:theta,report=stage(a,t,cfg,prev,projectors(t.g,'off','none'),raw,raw_plan['steps'],'raw',prev_dir,raw_plan)
+        else:theta,report=stage(a,t,cfg,prev,projectors(t.g,'off','none'),raw,raw_plan['steps'],'raw',prev_dir,raw_plan,chart)
         prev,prev_dir=theta.copy(),raw
+        theta_full=theta if chart is None else chart.lift(theta)
         rows.append(row(report,raw,None));write_scan(a,seed,rows)
         if a.sector_mode=='raw-only':continue
         dest=folder/'sector_search';dest.mkdir(exist_ok=True)
         screenfile=dest/'raw_sector_screen.json'
-        ident=dict(raw_sha=io.digest(theta),samples=a.sector_screen_samples,chains=a.chains,
+        ident=dict(raw_sha=io.digest(theta_full),samples=a.sector_screen_samples,chains=a.chains,
                    sweep=a.micro,burn=a.eval_burn,thin=a.eval_thin,global_probability=a.global_probability,
                    correction_span=a.correction_span,raw_burn=a.raw_burn,rng_seed=a.rng_seed)
         if screenfile.exists():
@@ -200,7 +242,7 @@ def scan(a,seed):
         else:
             allrows=enumerate_sectors(t.g)
             c=chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
-            data=screen(t,theta,allrows,V,a.sector_screen_samples,c,a.eval_burn,a.eval_thin)
+            data=screen(t,theta_full,allrows,V,a.sector_screen_samples,c,a.eval_burn,a.eval_thin,chart)
             data.update(identity=ident,seed=seed,V=V,raw=str(raw))
             runner.write_json(screenfile,data)
         runner.write_csv(dest/'raw_sector_screen.csv',data['sectors'])
@@ -211,17 +253,29 @@ def scan(a,seed):
             candidate=dest/r['id'];candidate.mkdir(exist_ok=True)
             sec=projectors(t.g,r['momentum'],r['point'])
             paths=[];failed=[];complex_state=None
+            active=chart
+            if active is not None:
+                try:active.quotient(sec)
+                except ValueError as e:
+                    if 'zero by Bloch' not in str(e):raise
+                    active=None
+            initial=theta if active is not None else theta_full
+            if chart is not None and active is None:
+                initial=release(chart,theta,a.release_jitter,stable(a.rng_seed,seed,V,r['id'],'early_release'))
             for i,jitter in enumerate((0.,.02,.08)):
-                if i==0 and r.get('weight')==0 and r.get('weight_error')==0:
+                if i==0 and active is None and chart is None and r.get('weight')==0 and r.get('weight_error')==0:
                     failed.append('exact-zero estimated raw support; begin jittered determinant');continue
                 state=candidate/f'complex_{i}'
-                u=theta.copy()
+                u=initial.copy()
                 if jitter:
                     rng=np.random.default_rng(stable(a.rng_seed,seed,V,r['id'],i))
-                    q,j,eta=t.unpack(u);q=q+jitter*(rng.normal(size=q.shape)+1j*rng.normal(size=q.shape))/np.sqrt(2*t.g.Ns)
-                    u=t.pack(q,j,eta)
+                    if active is not None:
+                        n=active.norb;u[:2*n]+=jitter*rng.normal(size=2*n)/np.sqrt(2*72)
+                    else:
+                        q,j,eta=t.unpack(u);q=q+jitter*(rng.normal(size=q.shape)+1j*rng.normal(size=q.shape))/np.sqrt(2*t.g.Ns)
+                        u=t.pack(q,j,eta)
                 try:
-                    best,rep=stage(a,t,cfg,u,sec,state,a.sector_steps,'sector_vap',raw)
+                    best,rep=stage(a,t,cfg,u,sec,state,a.sector_steps,'sector_vap',raw,chart=active)
                     complex_state=state
                     paths.append(dict(kind='complex',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
                     rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
@@ -236,18 +290,33 @@ def scan(a,seed):
                 for i,phase in enumerate((0.,np.pi/2)):
                     trsec=projectors(t.g,r['momentum'],r['point'],True,float(phase));state=candidate/f'real_{i}'
                     try:
-                        _,rep=stage(a,t,cfg,best,trsec,state,a.tr_steps,'time_reversal',complex_state)
+                        _,rep=stage(a,t,cfg,best,trsec,state,a.tr_steps,'time_reversal',complex_state,chart=active)
                         paths.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
                         rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
                     except ValueError as e:
                         if 'No nonzero projected starts' not in str(e):raise
                         failed.append(str(e))
-            # All candidates including complex reference remain eligible.
-            # A jittered start is explicitly recorded and must not be falsely
-            # represented as an identical parameter hash in the manifest.
+            if active is not None and active.norb<t.norb:
+                # Lift the actual best observed restricted checkpoint; the
+                # small orthogonal orbital kick permits symmetry-broken intrinsic
+                # coordinates while the exact physical projector is unchanged.
+                selected=min(paths,key=lambda x:x['E_per_site'])
+                parent=Path(selected['state']);old=read(parent/'config.json')['projection']
+                chosen=projectors(t.g,r['momentum'],r['point'],old['time_reversal'],old['phase'])
+                reduced=np.load(parent/'reduced_params.npz')['theta']
+                lifted=release(active,reduced,a.release_jitter,stable(a.rng_seed,seed,V,r['id'],'release'))
+                state=candidate/'release'
+                try:
+                    _,rep=stage(a,t,cfg,lifted,chosen,state,a.release_steps,'release',parent)
+                    paths.append(dict(kind='release',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
+                    rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
+                except ValueError as e:
+                    if 'No nonzero projected starts' not in str(e):raise
+                    failed.append('release: '+str(e))
             selected=min(paths,key=lambda x:x['E_per_site'])
             runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,
-                              best=selected,failed_starts=failed,raw=str(raw)))
+                              best=selected,failed_starts=failed,raw=str(raw),
+                              chart_path='full' if chart is None else ('early_release' if active is None else 'bloch_then_release')))
         write_scan(a,seed,rows)
     if a.auto_scan:
         from analyze_slater_symmetry_scan import collect
@@ -270,6 +339,8 @@ def parser():
     p.add_argument('--rng-seed',type=int,default=2026);p.add_argument('--seed-amplitude',type=float,default=.09)
     p.add_argument('--random-amplitude',type=float,default=.5);p.add_argument('--jitter',type=float,default=.01)
     p.add_argument('--backflow',choices=('none','bond'),default='bond');p.add_argument('--jastrow-shells',type=int,default=4)
+    p.add_argument('--raw-chart',choices=('full','bloch72'),default='full')
+    p.add_argument('--release-steps',type=int,default=24);p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--raw-steps',type=int,default=200);p.add_argument('--continuation-steps',type=int,default=100)
     p.add_argument('--raw-samples',type=int,default=8192);p.add_argument('--raw-lr',type=float);p.add_argument('--raw-shift',type=float)
     raw_schedule.add_arguments(p)
@@ -290,6 +361,7 @@ def parser():
     p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
     p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')
     p.add_argument('--output',type=Path);p.add_argument('--scan-root',type=Path);p.add_argument('--start-raw-root',type=Path)
+    p.add_argument('--start-legacy-root',type=Path,help='Import completed run_slater72_vscan.py raw points and remeasure in common normalization')
     p.add_argument('--auto-scan',action=argparse.BooleanOptionalAction,default=True)
     p.add_argument('--resume',action='store_true',help='Compatible stages are resumed automatically')
     return p
@@ -306,12 +378,14 @@ def main(argv=None):
             print(f'{i}\t{name}'+('' if r is None else f'\t{r["target_momentum"]}\t{r["target_point"]}\t{r["background"]}'))
         return
     if a.output is None:p.error('Supply --output')
+    if a.start_legacy_root and a.start_raw_root:p.error('Choose only one raw source')
     if a.seed_index is not None:
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
     if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')
     if any(n%a.chains or n<a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.raw_samples,a.sector_screen_samples)) or min(a.eval_samples,a.sector_screen_samples)<4*a.chains:p.error('Sample counts must be divisible by chains; eval/screen need >=4 frames')
-    if min(a.raw_steps,a.continuation_steps,a.sector_steps,a.tr_steps,a.sector_budget,a.burn,a.eval_burn,a.raw_burn)<0:p.error('Negative budget')
+    if min(a.raw_steps,a.continuation_steps,a.sector_steps,a.release_steps,a.tr_steps,a.sector_budget,a.burn,a.eval_burn,a.raw_burn)<0:p.error('Negative budget')
+    if a.release_jitter<0:p.error('Negative release jitter')
     if not 0<=a.global_probability<1 or not 0<a.min_ess<=1 or min(a.lr,a.shift,a.radius,a.max_norm)<=0:p.error('Invalid optimization parameter')
     for b in (True,False):raw_schedule.plan(a,b,a.chains)
     opts=vars(a).copy();opts['default_v_range']=[1.5,4.,.2];a.V_values=runner.build_v_values(opts)

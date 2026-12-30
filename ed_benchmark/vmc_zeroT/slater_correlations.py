@@ -25,7 +25,7 @@ def embedded(trial,theta):
     f=q[:,::2]@q[:,1::2].T-q[:,1::2]@q[:,::2].T
     return t,t.pack(f,v,eta)
 
-def direct(trial,theta,x,logs,sec,out,chains):
+def direct(trial,theta,x,logs,sec,out,chains,subgroup=None):
     """Reference implementation for arbitrary particle number.
 
     Apply product O_a O_b to each sampled ket and independently evaluate
@@ -34,7 +34,7 @@ def direct(trial,theta,x,logs,sec,out,chains):
     """
     t=trial;ns=t.g.Ns;nt=ns//3;w=np.ones(len(x))/len(x)
     acc=OrderAccumulator(t,w)
-    sites,coef,anchors,perms=plans(t,acc,sec.q is not None)
+    sites,coef,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
     p=t.prepare(theta);base=coherent_logs(logs,sec)
     edgeops=[[(e.i,e.j),(e.j,e.i)] for e in t.g.edges]
     # Outgoing c^dag(k)c(i) from a sorted ket, retaining its Fock sign.
@@ -121,12 +121,12 @@ def direct(trial,theta,x,logs,sec,out,chains):
     return measure_orders(t,theta,ev,Path(out),chains=chains,pair_samples=0,
                           accumulated=acc,pair_basis='off')
 
-def measure(trial,theta,x,logs,sec,out,chains,engine='auto'):
+def measure(trial,theta,x,logs,sec,out,chains,engine='auto',subgroup=None):
     if engine in ('native','auto'):
         from slater_correlations_native import measure_native
-        return measure_native(trial,theta,x,logs,sec,out,chains)
+        return measure_native(trial,theta,x,logs,sec,out,chains,subgroup)
     if engine=='direct':
-        return direct(trial,theta,x,logs,sec,out,chains)
+        return direct(trial,theta,x,logs,sec,out,chains,subgroup)
     from fullpf_projected_sampler import image_logs as pf_logs
     from fullpf_projected_correlations import measure_correlations
     t,f=embedded(trial,theta)
@@ -136,6 +136,6 @@ def measure(trial,theta,x,logs,sec,out,chains,engine='auto'):
     a=coherent_logs(logs,sec);b=coherent_logs(al,sec)
     if not np.allclose(np.exp(b-a),1.,atol=1e-6,rtol=1e-6):
         raise FloatingPointError('Exact determinant embedding failed on measured roots')
-    result=measure_correlations(t,f,x,al,sec,out,chains,probes=0)
+    result=measure_correlations(t,f,x,al,sec,out,chains,probes=0,subgroup=subgroup)
     result['hopping_measurement']='slater_exact_determinant_embedding_direct_operator_products'
     return result

@@ -130,10 +130,10 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     js/=len(anchors)*nt
     return means,hops,gram,js
 
-def measure_native(trial,theta,x,logs,sec,out,chains):
+def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None):
     st=perf_counter();t=trial;p=t.prepare(theta);s=parameters(p)
     w=np.ones(len(x))/len(x);acc=OrderAccumulator(t,w)
-    sites,op,anchors,perms=plans(t,acc,sec.q is not None)
+    sites,op,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
     edges=np.asarray([(e.i,e.j) for e in t.g.edges],np.int64)
     def run(i):
         occ=x[i::chains].copy();ll=logs[i::chains].copy()

@@ -56,3 +56,32 @@ LC same、CO even/odd、normal。每个随机种子还绑定一个实际小群 i
 依赖 NumPy、SciPy、Numba、threadpoolctl、matplotlib（沿用 PF 环境）。
 `test_slater_symmetry.py` 独立检查奇偶 N 的符号、投影局部能量、解析导数、
 节点及完整扇区权重。无 pairing 训练、无 pairing seed、无 pairing measurement。
+
+## 可选 72-site Bloch 混合路线
+
+RAW_CHART=bloch72 使用固定的 72-site Bloch 占据块做 raw 和兼容扇区的初期
+VAP，轨道参数从 Ns*Nf 复数降到 72*Nf 复数。Slater 允许非零的 72-cell
+总动量，故 **不能** 使用 PF 不变 F 的零超胞动量限制。实际物理投影按右陪集
+和 Slater 的真实平移字符合并，权重与导数逐配置验证；不兼容的扇区早期解除限制，
+兼容的扇区优化后增加 RELEASE_STEPS（默认 24）步全空间优化，RELEASE_JITTER
+为解除限制时在原 Bloch 块正交补内的小扰动。保留 restricted 与 release 的实际能量，
+不假定 release 必然降低 Monte Carlo 测量能量。固定 Bloch 占据不是最终全空间
+变分的约束。此路线严格恢复选定扇区，但 raw 的变分空间较小；建议至少对竞争态
+用默认 RAW_CHART=full 或延长 release 做独立检验。
+
+## 已有旧 Slater72 raw 的导入
+
+START_LEGACY_ROOT=results/old_slater72_root （另设新的 OUT_ROOT）可直接寻找旧
+run_slater72_vscan.py 的已完成 raw 点，验证几何、物理参数、占据块、相关通道及
+哈希后精确 lift，不继续 raw 训练，而是用当前共同归一化独立重测 raw，继续扇区
+筛查/VAP。旧 random seed 只分配 supercell momentum，不能事后标成新随机种子的
+目标物理 Q/irrep。指定 RANDOM_SEEDS/PRESET_SEEDS 和 V 列表与旧数据一致。
+
+匹配同一 Slater 波函数、128 个样本、8 chains、3 CPU、sweep55（不含 JIT
+编译）的核对测量：144-site 平移投影 24→12 images、12687→6351 实变量，
+能量+切向梯度 1.092→0.500 s；288-site 48→12 images、50703→12687 变量，
+8.281→1.721 s。最大单配置能量误差 6.5e-14、折叠后切向误差 1.0e-13
+（含非零超胞动量样例）。采样分别 0.276→0.184 s 和 0.959→0.388 s。
+这是固定波函数/相同根上核函数的对比，不能等同于含 release 与独立测量的
+完整生产任务倍数；约束图与全空间图的 SR 路径不同。复现：运行
+benchmark_slater_bloch_chart.py --samples 128 --chains 8 --threads 3 --micro 55。
