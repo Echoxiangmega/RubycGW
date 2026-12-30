@@ -21,3 +21,25 @@ Run benchmark_slater_matched_steps.py, benchmark_slater_pf_same_state.py and
 benchmark_slater_sparse_replay.py to reproduce under current hardware. For the
 baseline module, extract the actual version of slater_projected.py with git
 show d1aa45d:... or f109a10:... respectively.
+
+### 同一初始 Slater 物理状态的 72-site 多步优化检查
+
+72-site / 22 particles, V/t=4, t1/t=-0.5, t2/t=0.5，两个起点分别
+为 LC opposite 与 CO even 的扇区引导 determinant。PF 将同一状态
+按 rank-N 外积嵌入；初始样本逐点能量一致。每种 30 raw + 16 VAP
+步、1024 training samples、32 chains、sweep55、3 CPU；独立能量
+8192 samples 和关联 1024 samples。提前固定 LC K/A2、CO Gamma/A1
+以检验工作流，而非全部扇区寻优。
+
+|起点|ansatz|raw E/N|VAP E/N|VAP SE|LC intertriangle|CO intertriangle|
+|---|---|---:|---:|---:|---:|---:|
+|LC|Slater|-0.347414|-0.349094|0.000196|0.3513|0.0619|
+|LC|PF|-0.333344|-0.348804|0.000268|0.3982|0.0410|
+|CO|Slater|-0.344783|-0.346930|0.000864|0.0468|0.2093|
+|CO|PF|-0.321034|-0.330635|0.001056|0.0318|0.1582|
+
+PF 变分空间包含 Slater 的初始物理状态，但有限优化步数不保证
+优化到同一或更低能量。LC 的 VAP 差约 0.87 个合并标准误；CO 的
+PF 仍明显欠收敛。不能据此判断哪个热力学相稳定，也不能保证
+PF 因表达能力大便有更快的收敛。四组逐步数据见 CSV，
+独立评价与初态误差见 `convergence72_summary.json`。
