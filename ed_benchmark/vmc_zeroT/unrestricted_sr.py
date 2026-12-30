@@ -84,12 +84,31 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     row_diagonal -= np.einsum('ij,ij->i',selected,selected)
     inverse_root = 1/np.sqrt(np.maximum(row_diagonal,0.)+shift)
     selected *= inverse_root[:,None]
-    u,s,_ = np.linalg.svd(selected,full_matrices=False)
-    del selected
-    factors = s*s/(1+s*s)
-    def precondition(v):
-        w = inverse_root*v
-        return inverse_root*(w-u@(factors*(u.T@w)))
+    # Woodbury with the small positive Gram matrix produces the same
+    # column-block preconditioner as the tall SVD. Since its eigenvalues
+    # are at least one, trace-1 is an upper bound on its condition number.
+    # Use the original SVD if the Gram is poorly scaled or fails Cholesky.
+    gram = selected.T@selected
+    gram.flat[::len(gram)+1] += 1.
+    chol = None
+    if np.isfinite(gram).all() and np.trace(gram)<1.e6:
+        try:
+            chol = cho_factor(gram,lower=True,overwrite_a=True,check_finite=False)
+        except np.linalg.LinAlgError:
+            pass
+    if chol is not None:
+        def precondition(v):
+            w = inverse_root*v
+            return inverse_root*(w-selected@cho_solve(chol,selected.T@w,check_finite=False))
+        precondition_solver = 'gram_cholesky'
+    else:
+        u,s,_ = np.linalg.svd(selected,full_matrices=False)
+        del selected
+        factors = s*s/(1+s*s)
+        def precondition(v):
+            w = inverse_root*v
+            return inverse_root*(w-u@(factors*(u.T@w)))
+        precondition_solver = 'svd'
     setup_seconds = time.perf_counter()-start
     # Accumulate x alongside sample-space CG. Forming R.T@y only at the end
     # can lose precision when y has a large component in the null space of R.T.
@@ -115,12 +134,23 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
         if progress:progress(iteration,float('inf'),f'sample SR CG iterations={iteration}')
         check = iteration%8==0 or iteration in (1,maxiter,4*maxiter)
         if check:
-            residual = float(np.linalg.norm(design.T@(design@direction)+shift*direction-gradient)/scale)
+            # R.T times the maintained sample residual is a cheap
+            # convergence candidate. Acceptance, periodic drift checks
+            # and all retry boundaries still verify the full original SR
+            # equation independently of the recursive sample residual.
+            candidate = float(np.linalg.norm(design.T@residual_sample)/scale)
+            verify = (iteration%32==0 or iteration in (1,maxiter,4*maxiter)
+                      or not np.isfinite(candidate) or candidate <= 2*target)
+            if verify:
+                residual = float(np.linalg.norm(design.T@(design@direction)+shift*direction-gradient)/scale)
             if first_info is None:first_info,first_residual = iteration,residual
-        if check and np.isfinite(residual) and residual <= target:
+        else:
+            verify = False
+        if verify and np.isfinite(residual) and residual <= target:
             if progress:progress(1,1,f'sample SR complete: iterations={iteration}, residual={residual:.3g}')
             return direction,dict(sr_solver_used='cg',sr_cg_space='sample',
                 sr_preconditioner='column_low_rank',sr_precondition_rank=k,
+                sr_precondition_solver=precondition_solver,
                 sr_precondition_seconds=setup_seconds,sr_sample_force_mismatch=mismatch,
                 cg_iterations=iteration,cg_info=0,cg_solver_info=0,
                 cg_first_info=0 if iteration<=maxiter else first_info,cg_retried=iteration>maxiter,cg_relative_residual=residual,

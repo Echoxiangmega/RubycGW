@@ -10,6 +10,46 @@ from scipy.linalg.blas import zherk, dsyrk
 from scipy.sparse.linalg import LinearOperator
 
 
+def _norms_once_impl(z):
+    """Both axes of a real/complex compact design in one contiguous pass."""
+    cols = np.zeros(z.shape[1])
+    rows = np.empty(z.shape[0])
+    for i in range(z.shape[0]):
+        total = 0.
+        for j in range(z.shape[1]):
+            a = z[i,j]
+            norm = a.real*a.real+a.imag*a.imag
+            cols[j] += norm
+            total += norm
+        rows[i] = total
+    return cols,rows
+
+
+_norms_once_compiled = None
+
+
+def _norms_once(z):
+    # Keep the non-Numba compact solver functional on machines using the
+    # original NumPy-only unrestricted implementation.
+    global _norms_once_compiled
+    if _norms_once_compiled is None:
+        try:
+            from numba import njit
+        except ImportError:
+            def fallback(array):
+                def reduce(axis):
+                    pattern = 'ij,ij->j' if axis==0 else 'ij,ij->i'
+                    value = np.einsum(pattern,array.real,array.real)
+                    if np.iscomplexobj(array):
+                        value += np.einsum(pattern,array.imag,array.imag)
+                    return value
+                return reduce(0),reduce(1)
+            _norms_once_compiled = fallback
+        else:
+            _norms_once_compiled = njit(cache=True,nogil=True,fastmath=False)(_norms_once_impl)
+    return _norms_once_compiled(z)
+
+
 class PfDesign:
     dtype = np.dtype(float)
 
@@ -56,6 +96,13 @@ class PfDesign:
         if axis == 0:
             return self._pack(a, a, j)
         return np.concatenate((a+j, a))
+
+    def preconditioner_norms(self):
+        # The complex coordinates contribute equal norms to Re/Im
+        # parameter columns, but split across the two real sample blocks.
+        cols,rows = _norms_once(self.z)
+        jc,jr = _norms_once(self.j)
+        return self._pack(cols,cols,jc),np.concatenate((rows+jr,rows))
 
     def columns(self, ids):
         # Positive encodes Z, negative i Z, zero the real J block.
@@ -192,6 +239,10 @@ class RealTRDesign:
             return self._pack(np.einsum('ij,ij->j',self.x,self.x),
                               np.einsum('ij,ij->j',self.j,self.j),sign=1)
         return np.einsum('ij,ij->i',self.x,self.x)+np.einsum('ij,ij->i',self.j,self.j)
+    def preconditioner_norms(self):
+        cols,rows = _norms_once(self.x)
+        jc,jr = _norms_once(self.j)
+        return self._pack(cols,jc,sign=1),rows+jr
     def columns(self,ids):
         out=np.empty((len(self),len(ids)),float)
         for c,i in enumerate(ids):
