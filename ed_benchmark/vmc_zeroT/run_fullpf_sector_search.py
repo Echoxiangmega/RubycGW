@@ -416,12 +416,33 @@ def save_tr_partner(row,result,threads):
     dest=Path(source).parent.parent/'TR_partner';dest.mkdir(exist_ok=True)
     # source.parent.parent is the sector candidate folder (complex/state,
     # restricted/state or release/state).
-    vap.save_npz(dest/'final_params.npz',theta=transformed)
-    write_json(dest/'partner.json',dict(source_state=str(source),source_parameter_sha256=sha,
-              parameter_sha256=vap.digest(transformed),projection=partner.description(),
+    h=vap.digest(transformed);meta=dest/'partner.json'
+    info=dict(source_state=str(source),source_parameter_sha256=sha,
+              parameter_sha256=h,projection=partner.description(),
               E_per_site=best['E_per_site'],E_per_site_error=best.get('E_per_site_error'),
               exact_conjugation=True,independent_mc=False,
-              note='Equal expectation by time reversal; no separate energy optimization or sampling'))
+              note='Equal expectation by time reversal; no separate energy optimization or sampling')
+    if meta.exists():
+        if staged.read(meta)!=info or vap.digest(np.load(dest/'final_params.npz',allow_pickle=False)['theta'])!=h:
+            raise ValueError('Existing PF TR partner has a different source')
+    model={k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','filling','nf','Ns','Nf','seed',
+        'backflow','jastrow_shells','rng_seed','kernel_backend','amplitude_kernel','pf_engine','pf_threads','nparam') if k in cfg}
+    model.update(ansatz='pfaffian',trial_kind='fullpf_vap',projection=partner.description(),restricted_periodic72=False,
+                 steps=0,source_run=str(source),source_theta_sha256=sha,exact_TR_partner=True)
+    if 'vap' in cfg:
+        model['vap']=dict(cfg['vap'],momentum=row['tr_partner_momentum'],point=row['tr_partner_point'],tr=False,phase=0.,steps=0)
+    summary=dict(model,steps_completed=0,final_parameter_sha256=h,
+        E_per_site=best['E_per_site'],chain_error_per_site=best.get('E_per_site_error'),
+        energy_measurement='inherited_exact_TR_conjugation')
+    if not meta.exists():vap.save_npz(dest/'final_params.npz',theta=transformed)
+    # A partner is now a valid frozen checkpoint for optional independent
+    # energy/order remeasurement, but the inherited energy is not an
+    # independent sample. Existing equivalent legacy partner metadata reused.
+    for name,payload in [('config.json',model),('summary.json',summary)]:
+        out=dest/name
+        if out.exists() and staged.read(out)!=payload:raise ValueError('Existing partner checkpoint metadata differs')
+        if not out.exists():write_json(out,payload)
+    if not meta.exists():write_json(meta,info)
     return str(dest)
 
 def run_candidate(raw,root,a,row,steps):

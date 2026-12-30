@@ -1,0 +1,58 @@
+=== test_fullpf_symmetry_stages.py ===
+[symmetry scan] 2 V/model groups; 0 warnings; /tmp/tmpy52b1e70/scan/symmetry_paths
+PASS: stage-wise seed switching, fixed final seed, two V, TR incompatibility, hash validation
+=== test_fullpf_sector_search.py ===
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 -0.5 0.5 9
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 0.5 0.5 12
+PASS real raw MC all-sector shared screen 1.2560739669470201e-15 2.5018537765542007e-16
+PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0 9
+PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained
+=== test_fullpf_gauge_symmetry.py ===
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 -0.5 0.5 12 max error 3.1646225226420963e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility 2x2 -0.5 0.5 18 max error 1.2246467991473532e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 0.5 0.5 12 max error 3.1646225226420963e-16
+Gauge roster 72 22 plain 27 gauge 36 TR-distinct 27
+Gauge roster 144 44 plain 36 gauge 44 TR-distinct 28
+Gauge roster 288 88 plain 81 gauge 96 TR-distinct 57
+=== test_pf_irrep_seeds.py ===
+72 TR-distinct (Q,irrep) targets 18 PASS
+144 TR-distinct (Q,irrep) targets 21 PASS
+288 TR-distinct (Q,irrep) targets 45 PASS
+=== test_slater_symmetry.py ===
+PASS signed determinant/projected local energy/finite-difference derivative
+PASS odd-particle seed target and completeness
+PASS projected nodes
+PASS native/direct/embedding coherent correlation matrices
+=== test_gauge_vmc_kernels.py ===
+slater sg_A1 TR False sparse False image nodes 0 PASS
+pfaffian sg_A1 TR False sparse False image nodes 0 PASS
+slater sg_A1 TR True sparse False image nodes 0 PASS
+pfaffian sg_A1 TR True sparse False image nodes 0 PASS
+slater sg_A2 TR False sparse True image nodes 528 PASS
+pfaffian sg_A2 TR False sparse True image nodes 528 PASS
+=== test_gauge_vmc_full_orders.py ===
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 False False nodes 0 max pair 6.23068264578742e-17 AB-even cross 0.03049733852030273
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 True False nodes 0 max pair 1.5265566588595902e-16 AB-even cross 0.008927340335829988
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A2 False True nodes 528 max pair 5.102694996447305e-18 AB-even cross 0.0
+=== test_vmc_control_subset.py ===
+PASS whole-frame multiplicities, paired jackknife, early acceptance, exact fallback reuse at nodes
+PASS opt-in staged settings, legacy signature unchanged, frame validation
+=== test_vmc_lc_transition.py ===
+PASS mixed LC Fock sg_E1 sg_E2 sparse False nodes 84 36 LC opposite (-0.02295468914724487+0.005999175771056069j) errors 2.501853776554201e-17 1.3985787785349405e-17
+PASS mixed LC Fock sg_E2 sg_E1 sparse True nodes 264 252 LC opposite 0.10206207261596571j errors 1.1583563642726333e-17 6.942020198524743e-17
+=== test_vmc_symmetry_selection.py ===
+PASS real TR strict winner, distinct TR partner, legacy completed sectors and wrong q/irrep rejection
+=== test_promote_slater_to_pf.py ===
+alternate exact SO embedding 7.105427357601002e-15 2.1316282072803006e-14
+random_0001 TR True supercell Q [0. 0.] verified 7.105427357601002e-15 4.263256414560601e-14
+alternate exact SO embedding 1.1546319456101628e-14 2.9586760158059856e-14
+random_0005 TR False supercell Q [0.5 0. ] verified 9.682877751611864e-15 2.8472422720773794e-14
+=== test_vmc_stage_sampling_controls.py ===
+Raw and VAP sampling controls independent; unset legacy behaviour unchanged
+=== test_fullpf_projected_correlations.py ===
+gamma c3 True True nodes 0 image nodes 0 max error 1.1102270375142258e-15
+K c3+ False True nodes 0 image nodes 0 max error 5.859634131693195e-16
+off none False False nodes 0 image nodes 0 max error 3.8859207900619657e-16
+gamma A2 False False nodes 0 image nodes 0 max error 1.8873808718876887e-15
+gamma A1 True True nodes 27 image nodes 0 max error 7.771568727568498e-16
+gamma none False False nodes 141 image nodes 24 max error 2.7879758679332684e-17

@@ -41,6 +41,7 @@ def collect(root):
                 d=json.loads(p.read_text());c=json.loads((p.parent/'sector_coverage.json').read_text())
             except (OSError,ValueError):continue
             scheduled=set(c.get('scheduled',[]))
+            partners={x['tr_partner']:x['id'] for x in c.get('shortlist',[]) if x.get('tr_partner') not in (None,x['id']) and x['tr_partner'] not in scheduled}
             for r in d.get('sectors',[]):
                 result=p.parent/r['id']/'sector_result.json'
                 try:finished=json.loads(result.read_text())
@@ -49,8 +50,21 @@ def collect(root):
                     final_paths.add(str(Path(finished['best']['state']).resolve()))
                 strict,status=completed_selection(finished)
                 if strict:strict_paths.add(str(Path(strict['state']).resolve()))
-                coverage.append(dict(full_symmetry_status=status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,
-                    complete=finished.get('complete',False),best_E_per_site=(finished.get('best') or {}).get('E_per_site'),**r))
+                partner=partners.get(r['id']);sector_best=(finished.get('best') or {})
+                optim_status='complete' if finished.get('complete') else ('unresolved' if finished else 'pending')
+                if r['id'] not in scheduled:
+                    optim_status='not_selected'
+                    if partner:
+                        info=p.parent/partner/'TR_partner'/'partner.json'
+                        try:tr=json.loads(info.read_text())
+                        except (OSError,ValueError):tr={}
+                        if tr.get('exact_conjugation'):
+                            optim_status='TR_equivalent_not_independently_optimized'
+                            sector_best=dict(E_per_site=tr.get('E_per_site'),state=str(info.parent));status='complex_TR_pair'
+                        else:optim_status='TR_partner_pending_or_legacy'
+                coverage.append(dict(full_symmetry_status=status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),
+                    V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,optimization_status=optim_status,tr_equivalent_to=partner,
+                    complete=finished.get('complete',False),best_E_per_site=sector_best.get('E_per_site'),best_state=sector_best.get('state'),**r))
         if coverage:write_csv(dest/'sector_search_coverage.csv',coverage)
         final=[r for r in rows if str(Path(r['run_dir']).resolve()) in final_paths]
         final_byseed=[]
@@ -101,6 +115,7 @@ def collect(root):
             fig.tight_layout();fig.savefig(dest/'strict_full_symmetry_vs_V.png',dpi=170);plt.close(fig)
         for V in vs:
             rr=[r for r in best if r['V']==V]
+            if not rr:continue
             emin=min(r['E_per_site'] for r in rr)
             fig,axes=plt.subplots(1,2,figsize=(10,4.5))
             for ax,(k,label) in zip(axes,fields[:2]):

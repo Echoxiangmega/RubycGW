@@ -1,0 +1,22 @@
+{
+  "source_state": "/tmp/slater_tr_partner_smoke/V_4/random_0004/sector_search/g014/complex_0",
+  "source_parameter_sha256": "c05f36e90cb7df330886aff05fd39164a59adbff473ba254423532f71643e388",
+  "parameter_sha256": "0b0a3d6b11ec949a8dabadcd7e7419e7c9961480ba352c01d46727556522c878",
+  "projection": {
+    "q": [
+      0.6666666666666666,
+      0.6666666666666666
+    ],
+    "point": "lg_A1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 72
+  },
+  "E_per_site": -0.20976383058462142,
+  "E_per_site_error": 0.018673563148743032,
+  "exact_conjugation": true,
+  "independent_mc": false,
+  "ansatz": "slater",
+  "restricted_chart": false,
+  "note": "Equal energy expectation by time reversal, no separate VMC optimization or measurement"
+}

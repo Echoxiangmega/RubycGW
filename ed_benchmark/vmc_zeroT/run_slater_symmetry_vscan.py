@@ -445,7 +445,13 @@ def scan(a,seed):
                 for rr in rows:
                     if rr['run_dir']==strict['state']:
                         rr.update(strict_obs,measurement_dir=str(strict_measurement),order_is_final=True)
-            runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,
+            partner_path=None
+            partner_id=r.get('tr_partner')
+            if partner_id and partner_id!=r['id'] and not any(z['id']==partner_id for z in candidates):
+                from slater_tr_partner import save_partner
+                partner_row=next(z for z in data['sectors'] if z['id']==partner_id)
+                partner_path=save_partner(t,selected,r,partner_row,candidate/'TR_partner')
+            runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,TR_partner=partner_path,
                               best=selected,best_full_symmetry=strict,full_symmetry_status=strict_status,
                               failed_starts=failed,raw=str(raw),
                               chart_path='full' if chart is None else ('early_release' if active is None else 'bloch_then_release')))

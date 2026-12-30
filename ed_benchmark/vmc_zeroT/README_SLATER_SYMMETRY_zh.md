@@ -681,3 +681,13 @@ PF signed 相位审计及原因见 README_GAUGE_SECTORS_zh.md。
 不变 pair-matrix 的 PF chart，Slater 的 Bloch chart 并不要求它为 true。
 新版按实际 (Q, irrep) roster 重算该诊断；旧 Slater 仅保存错此诊断标志
 而其他 seed 信息与物理态均一致时，仍允许原目录严格续算。
+
+非 self-conjugate 的 TR 共轭 sector 不必重复优化：Slater 和 PF 搜索的
+已完成候选现在均保存精确复共轭 TR_partner（完整参数 checkpoint），
+包括 source hash、实际 Q/irrep、相等能量及 independent_mc=false 标识。
+Slater 复共轭 Q、backflow 后始终保持 determinant，完全没有配对。
+覆盖分析标记 TR_equivalent_not_independently_optimized，与独立优化
+明确区分；该 checkpoint 可以通过冻结候选流程独立重新测量。
+72-site 实际 K/K' Slater partner 和 PF partner 各做了小样本独立测量
+入口核对；36-site 奇数 Nf 普通和 54-site 偶数 Nf signed 的非自共轭
+扇区直接验证复振幅共轭，不假定符号相同或强制取实。
