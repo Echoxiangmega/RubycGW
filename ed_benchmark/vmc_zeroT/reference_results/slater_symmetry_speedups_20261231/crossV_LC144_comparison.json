@@ -1,0 +1,56 @@
+[
+  {
+    "route": "from_final",
+    "seed": "lc_opposite",
+    "V": 3.75,
+    "source_V": 4.0,
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "raw_steps": 0,
+    "VAP_steps": 20,
+    "E_before": -0.3556597320892776,
+    "E_before_error": 0.00017521393172761473,
+    "E_per_site": -0.356019174349947,
+    "E_error": 0.00014111929112564336,
+    "LC": 0.3827145893314582,
+    "CO": 0.021551814024853046,
+    "training_seconds": 137.11104643699673,
+    "wall_seconds": 203.49383805100024,
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/crossV_compare_lc_opposite/from_final"
+  },
+  {
+    "route": "from_raw",
+    "seed": "lc_opposite",
+    "V": 3.75,
+    "source_V": 4.0,
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "raw_steps": 16,
+    "VAP_steps": 20,
+    "E_before": -0.35430354173037615,
+    "E_before_error": 0.00020698025432796909,
+    "E_per_site": -0.35558938201159945,
+    "E_error": 0.00021668888149906608,
+    "LC": 0.38644270856455887,
+    "CO": 0.023286720875700558,
+    "training_seconds": 177.5462090320043,
+    "wall_seconds": 262.7205912750005,
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/crossV_compare_lc_opposite/from_raw"
+  }
+]

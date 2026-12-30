@@ -1,0 +1,3 @@
+Raw and VAP sampling controls independent; unset legacy behaviour unchanged
+PASS whole-frame multiplicities, paired jackknife, early acceptance, exact fallback reuse at nodes
+PASS opt-in staged settings, legacy signature unchanged, frame validation

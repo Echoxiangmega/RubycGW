@@ -45,6 +45,8 @@ def add_options(p,prefix=''):
         if key in ('basis','intermediate_basis'):
             kw['choices']=('off','ab','extended')
         p.add_argument(flag,**kw)
+    p.add_argument('--'+prefix+'control-subset-samples',type=int,default=None,dest='control_subset_samples')
+    p.add_argument('--'+prefix+'control-subset-sigma',type=float,default=None,dest='control_subset_sigma')
     return p
 
 
@@ -75,6 +77,14 @@ def resolved(options,inherited=None):
           'tag','must contain letters/numbers and optionally hyphens/underscores')
     if errors:
         raise ValueError('Invalid staged settings:\n  '+ '\n  '.join(errors))
+    subset=options.get('control_subset_samples')
+    if subset is None:subset=a.get('control_subset_samples',0)
+    sigma=options.get('control_subset_sigma')
+    if sigma is None:sigma=a.get('control_subset_sigma',4.)
+    if subset<0 or (subset and (a['chains']<4 or subset<4*a['chains'] or subset%a['chains'] or not np.isfinite(sigma) or sigma<3)):
+        raise ValueError('Subset control needs >=4 complete chain frames, sigma >=3')
+    if subset:a.update(control_subset_samples=subset,control_subset_sigma=sigma)
+    else:a.pop('control_subset_samples',None);a.pop('control_subset_sigma',None)
     if a['full_from'] and not a['probes']:
         raise ValueError('full-from requires stochastic training probes')
     if not a['tr'] and a['phase']:
@@ -154,6 +164,7 @@ def train_args(a,s,source,out,seed):
         if a[key] is not None:
             args+=['--'+key.replace('_','-'),a[key]]
     if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
+    if 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control','energy','--control-subset-samples',a['control_subset_samples'],'--control-subset-sigma',a.get('control_subset_sigma',4.)]
     if a.get('optimal_tr_phase',False) and not s['tr']:args+=['--optimal-tr-phase']
     if a.get('projected_overlap_fraction',0.) and s['steps']>0:args+=['--overlap-fraction',a['projected_overlap_fraction']]
     for key in ('global_filter','local_filter'):

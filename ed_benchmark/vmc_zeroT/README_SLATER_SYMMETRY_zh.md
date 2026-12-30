@@ -628,3 +628,40 @@ PROMOTION_PLAN=results/slater_signed144/to_pf.json OUT_ROOT=results/pf_from_slat
 设置 OCCUPIED_ROTATION_SEED=17 作精确等价的切向初值对照。只接受 Slater
 候选，不能把 PF checkpoint 误当成 determinant。这个精化方案用于补充独立
 PF 多 seed 搜索，不是事前排除可能不同于 Slater 的配对或低能态。
+
+### 大规模 VAP 的可选同构型差分统计 acceptance gate
+
+288 site 的 SR 训练不总是慢在解线性方程。代表性 288-site/88粒子、8192
+samples、32 chains、sweep124、3 CPU、同一个成熟 Slater determinant 及其
+精确 PF 嵌入，K/lg_A1 实际 288 投影 images、受限对称 quotient 72 images：
+
+| 单步（seconds） | Slater | PF |
+|---|---:|---:|
+| raw | 22.15 | 56.34 |
+| 同一物理空间扇区 VAP（72 computed images） | 581.85 | 778.23 |
+| VAP energy+gradient | 270.56 | 370.08 |
+| VAP SR | 2.01 | 11.04 |
+| VAP full energy control | 260.09 | 332.28 |
+
+两种 ansatz 的初态振幅完全相同、采样粒子构型逐项相同，初始能量差
+<6e-17 t/site，但切向变分维度和优化方向不同。实际机器并发运行过少量
+其他测试，不能直接等同于超算墙钟。raw 约 2.54 倍、该 projected step 约
+1.34 倍的 Slater/PF 耗时差。尤其大投影群不能从 raw 时间简单外推。
+
+若希望降低 full line search 消耗，额外设置 **CONTROL_SUBSET_SAMPLES=2048**
+（训练 SAMPLES=8192），默认 0 完全保留旧 full energy control。
+先计算全部候选振幅及真实重加权 ESS；在均匀选取完整独立链帧的子样本上，
+精确计算候选局部能量，用同一构型前后能差及 leave-one-chain-out jackknife，
+只有 ΔE 加 4 倍 SE 依然满足 Armijo 才提前接受；否则原完整能量验收，
+已算的子批局部能量原样复用。样本数小于预算的 raw 早阶段自动走原路径。
+CONTROL_SUBSET_SIGMA 默认 4，最小 3。实际训练能量设置
+reweighted_E_is_subset_estimate 标记；最终独立能量和 LC/CO/CDW 测量仍完整。
+这只是可选随机优化 acceptance gate，不是数学上保证和完整 line search
+每一步的接受决定都一致，也不应单纯根据当前训练能量决定基态。
+
+同一个 144-site LC real-TR 成熟初态，4 steps、2048 train、512 subset、
+4096 independent eval、1 CPU，Slater 有 2/4 步提前接受，其余完整回退，
+总训练 103.06→83.82 s (1.23x)；PF 有 4/4 步提前接受，
+215.25→188.50 s (1.14x)。本次两种 ansatz 各自的最终 theta 均逐位相同，
+独立 E 分别 −0.35354514(284) 和 −0.35335831(219)；这不是相互比较两种
+ansatz 的最低能量，也不是所有实际运行的加速保证。

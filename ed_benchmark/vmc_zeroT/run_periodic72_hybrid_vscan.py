@@ -155,6 +155,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
                  'measure_fullpf_vap.py','../native_ed/geometry.py'):
         sources[name]=hashlib.sha256((here/name).read_bytes()).hexdigest()
     if hasattr(sec,'gauge_mask'):sources['fullpf_gauge_symmetry.py']=hashlib.sha256((here/'fullpf_gauge_symmetry.py').read_bytes()).hexdigest()
+    if getattr(v,'control_subset_samples',0):sources['vmc_control_subset.py']=hashlib.sha256((here/'vmc_control_subset.py').read_bytes()).hexdigest()
     if getattr(v,'optimal_tr_phase',False):sources['fullpf_tr_phase.py']=hashlib.sha256((here/'fullpf_tr_phase.py').read_bytes()).hexdigest()
     report.update(source_hashes=sources,Ns=full.g.Ns,Nf=full.nf,geometry=cfg['geometry'],L1=cfg['L1'],L2=cfg['L2'],
                   t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],V=cfg['V'],backflow=cfg['backflow'],

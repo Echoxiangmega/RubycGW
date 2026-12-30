@@ -22,10 +22,11 @@ def main():
     p.add_argument('--eval-samples',type=int,default=4096);p.add_argument('--chains',type=int,default=32)
     p.add_argument('--micro',type=int,default=124);p.add_argument('--threads',type=int,default=3)
     p.add_argument('--burn',type=int,default=6);p.add_argument('--eval-burn',type=int,default=64)
-    p.add_argument('--seed',type=int,default=2026);p.add_argument('--overlap-first',type=int)
+    p.add_argument('--seed',type=int,default=2026);p.add_argument('--overlap-first',type=int);p.add_argument('--subset-samples',type=int,default=0)
     a=p.parse_args()
     if min(a.steps,a.chains,a.threads)<1 or any(n%a.chains for n in (a.samples,a.eval_samples)):p.error('Invalid sample budget')
     if a.overlap_first is not None and not 0<=a.overlap_first<=a.steps:p.error('Invalid early overlap steps')
+    if a.subset_samples and not(4*a.chains<=a.subset_samples<a.samples and a.subset_samples%a.chains==0):p.error('Invalid subset budget')
     rep=read(a.source/'summary.json');cfg=read(a.source/'config.json')
     c=source(dict(run_dir=str(a.source),V=rep['V'],E_per_site=rep['E_per_site']))
     t,u,sec,physical=prepare(c,a.threads);V=c['model']['V']
@@ -58,15 +59,16 @@ def main():
         w=SimpleNamespace(**dict(vars(o),samples=2*a.chains,control=ctl))
         step(theta.copy(),chain(a.seed+777,w),w,1,0)
     result=[];out={}
-    for early in (0,a.steps if a.overlap_first is None else a.overlap_first):
+    routes=[(0,0),(0,a.subset_samples)] if a.subset_samples else [(0,0),(a.steps if a.overlap_first is None else a.overlap_first,0)]
+    for early,subset in routes:
         z=theta.copy();ch=chain(a.seed,o);rec=[]
         for i in range(a.steps):
             control='overlap' if i<early else 'energy'
-            opt=SimpleNamespace(**dict(vars(o),control=control))
+            opt=SimpleNamespace(**dict(vars(o),control=control,control_subset_samples=subset))
             z,row=step(z,ch,opt,a.burn,i);row.update(step=i+1,control=control)
             rec.append(row);print(json.dumps(row,default=lambda v:v.item()),flush=True)
-        final=energy(z,o);out[early]=z.copy()
-        summary=dict(early_overlap_steps=early,steps=a.steps,Ns=t.g.Ns,Nf=t.nf,seed=c['seed'],ansatz=c['ansatz'],
+        final=energy(z,o);out[(early,subset)]=z.copy()
+        summary=dict(early_overlap_steps=early,control_subset_samples=subset,steps=a.steps,Ns=t.g.Ns,Nf=t.nf,seed=c['seed'],ansatz=c['ansatz'],
             physical_projection=physical,images=len(sec.coeff),source=str(a.source),samples=a.samples,
             eval_samples=a.eval_samples,threads=a.threads,micro=a.micro,
             E_per_site=final['E_per_site'],E_error=final.get('chain_error_per_site'),

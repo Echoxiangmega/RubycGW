@@ -1,0 +1,141 @@
+{
+  "complete": true,
+  "blocks_completed": 2,
+  "baseline": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_warm144_ps_co_even/exact_pf_start",
+    "ansatz": "pfaffian",
+    "seed": "ps_co_even",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "parameter_sha256": "7e009e917753fe375ba620051539d2e748359db06c492e19abe4ea61911b34d7",
+    "prior_E_per_site": -0.34949024033229315,
+    "prior_error_per_site": 0.000361980915114233,
+    "LC": 0.02784077398122385,
+    "CO": 0.07689937155636158,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "best_observed": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_001/state",
+    "ansatz": "pfaffian",
+    "seed": "ps_co_even",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "parameter_sha256": "d85164e557c09c6b0bada4d91c68fca018e657ee52abd87f0d43ecc42258c9a1",
+    "prior_E_per_site": -0.3496333973157117,
+    "prior_error_per_site": 0.0002209609514425546,
+    "LC": 0.031188124680550638,
+    "CO": 0.09262829336540161,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "latest": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_002/state",
+    "ansatz": "pfaffian",
+    "seed": "ps_co_even",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "parameter_sha256": "7c24ea9a4500ebe4c8f55ae17463dcfce604dc78499eb8250b1e09c52bf0bc6a",
+    "prior_E_per_site": -0.3489759525559076,
+    "prior_error_per_site": 0.00021541470180018335,
+    "LC": 0.03305633957179181,
+    "CO": 0.0737136801812315,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "remeasurement_plan": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/refine_plan_687d93372216.json",
+  "records": [
+    {
+      "block": 1,
+      "source_run": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_warm144_ps_co_even/exact_pf_start",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_001/state",
+      "parameter_sha256": "d85164e557c09c6b0bada4d91c68fca018e657ee52abd87f0d43ecc42258c9a1",
+      "V": 4.0,
+      "E_per_site": -0.3496333973157117,
+      "E_per_site_error": 0.0002209609514425546,
+      "LC": 0.031188124680550638,
+      "CO": 0.09262829336540161,
+      "lr": 0.003,
+      "shift": 0.1,
+      "steps": 6,
+      "samples": 4096,
+      "combined_error_vs_prior_best": 0.00042409188269682376,
+      "gap_vs_prior_best": -0.00014315698341854644,
+      "restart_next_from_best": false,
+      "best_observed_run": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_001/state"
+    },
+    {
+      "block": 2,
+      "source_run": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_001/state",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_002/state",
+      "parameter_sha256": "7c24ea9a4500ebe4c8f55ae17463dcfce604dc78499eb8250b1e09c52bf0bc6a",
+      "V": 4.0,
+      "E_per_site": -0.3489759525559076,
+      "E_per_site_error": 0.00021541470180018335,
+      "LC": 0.03305633957179181,
+      "CO": 0.0737136801812315,
+      "lr": 0.0024000000000000002,
+      "shift": 0.1,
+      "steps": 6,
+      "samples": 4096,
+      "combined_error_vs_prior_best": 0.0003085891051447878,
+      "gap_vs_prior_best": 0.0006574447598041155,
+      "restart_next_from_best": true,
+      "best_observed_run": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_CO144_refine_safe/block_001/state"
+    }
+  ]
+}

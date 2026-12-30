@@ -148,6 +148,9 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
     accepted = False
     candidate = None
     ess = 0.
+    subset=getattr(a,'control_subset_samples',0)
+    subset_active=(a.control=='energy' and not probes and 4*a.chains<=subset<len(pool.index) and subset%a.chains==0)
+    subset_report=None
     for attempt in range(a.max_backtracks+1):
         new = theta+delta
         new_full = new if restriction is None else lift(t,restriction,new)
@@ -159,7 +162,7 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
             prep = t.prepare(new_full)
         except (ValueError,FloatingPointError):
             prep = None
-        if (prep is not None and a.control=='energy' and 40<=t.nf<=192
+        if (prep is not None and a.control=='energy' and not subset_active and 40<=t.nf<=192
                 and t.g.Ns>=144 and prep.has_backflow and a.min_ess<=.9
                 and 4*pool.logs.nbytes <= a.max_mib*2**20):
             from fullpf_projected import image_energy_logs
@@ -173,16 +176,28 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
         if candidate_logs is not None and ess >= a.min_ess:
             if a.control == 'energy':
                 mask = w > 0
-                test,_,_ = evaluate(t,new_full,sector,pool.occ[mask],candidate_logs[mask],v,
-                                     batch=a.batch,image_energy=None if roots is None else roots[mask])
-                candidate = float((w[mask]@test).real)
-                accepted = candidate <= energy+1.e-4*(g@delta)
+                if subset_active:
+                    from vmc_control_subset import evaluate_gate
+                    def eval_ids(ids):return evaluate(t,new_full,sector,pool.occ[ids],candidate_logs[ids],v,batch=a.batch)[0]
+                    subset_report,_,vals=evaluate_gate(pool,w,el,a.chains,subset,1e-4*(g@delta),
+                        eval_ids,getattr(a,'control_subset_sigma',4.),a.min_ess)
+                    if subset_report['accept']:candidate=energy+subset_report['delta'];accepted=True
+                    else:
+                        candidate=float((w[mask]@vals[mask]).real)
+                        accepted=candidate<=energy+1.e-4*(g@delta)
+                else:
+                    test,_,_ = evaluate(t,new_full,sector,pool.occ[mask],candidate_logs[mask],v,
+                                         batch=a.batch,image_energy=None if roots is None else roots[mask])
+                    candidate = float((w[mask]@test).real)
+                    accepted = candidate <= energy+1.e-4*(g@delta)
             else:
                 accepted = True
         if accepted:
             theta = new
             break
         delta *= .5
+    if subset_active:
+        info.update(control_subset=subset_report,reweighted_E_is_subset_estimate=bool(subset_report and subset_report['accept']))
     chain.retain_endpoints(theta if restriction is None else lift(t,restriction,theta),
                            pool,candidate_logs if accepted else pool.logs)
     end = perf_counter()
@@ -340,6 +355,8 @@ def run(a):
     overlap_steps=int(a.steps*getattr(a,'overlap_fraction',0.))
     signature.pop('overlap_fraction',None)
     if overlap_steps:signature['projected_overlap_steps']=overlap_steps
+    if not signature.get('control_subset_samples',0):
+        signature.pop('control_subset_samples',None);signature.pop('control_subset_sigma',None)
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -357,6 +374,7 @@ def run(a):
              'run_fullpf_vap.py','measure_fullpf_order.py','../native_ed/geometry.py')
     hashes = runner.source_hashes(cfg)
     if hasattr(sector,'gauge_mask'):files+=('fullpf_gauge_symmetry.py',)
+    if getattr(a,'control_subset_samples',0):files+=('vmc_control_subset.py',)
     if getattr(a,'optimal_tr_phase',False):files+=('fullpf_tr_phase.py',)
     hashes.update({name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
                    for name in files})
@@ -461,6 +479,8 @@ def main(argv=None):
     p.add_argument('--full-from',type=int,default=0,
                    help='Use complete image sums for training starting at this 1-based step (0 disables)')
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
+    p.add_argument('--control-subset-samples',type=int,default=0,help='Optional paired candidate-energy gate; 0 uses full exact control')
+    p.add_argument('--control-subset-sigma',type=float,default=4.)
     p.add_argument('--overlap-fraction',type=float,default=0.,help='Early overlap-only trust-region fraction before final energy control')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Estimate optimal real component from exact complex energy pool')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
@@ -474,6 +494,7 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=a.samples or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.overlap_fraction<1 or (a.overlap_fraction and a.control!='energy'):p.error('Overlap fraction requires 0<=fraction<1 and energy control')
     if not 0<=a.sr_mixed_iterations<=3*a.cg_maxiter:
         p.error('Early mixed SR iterations must be between 0 and 3*CG_MAXITER')

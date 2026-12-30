@@ -84,11 +84,14 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
         del d
     solved=perf_counter();energy=float((pool.weights@el).real)
     accepted=False;candidate=None;ess=0.;logs_new=None
+    subset=getattr(a,'control_subset_samples',0)
+    subset_active=(a.control=='energy' and 4*a.chains<=subset<len(pool.index) and subset%a.chains==0)
+    subset_report=None
     for attempt in range(a.max_backtracks+1):
         new=theta+delta
         try:
             new_full=lift(new);prep=t.prepare(new_full);roots=None
-            if (a.control=='energy' and t.nf>=40 and t.g.Ns>=144 and prep.has_backflow
+            if (a.control=='energy' and not subset_active and t.nf>=40 and t.g.Ns>=144 and prep.has_backflow
                     and a.min_ess<=.9 and 4*pool.logs.nbytes<=a.max_mib*2**20):
                 logs_new,roots=image_energy_logs(prep,c.sector,pool.occ,V)
             else:logs_new=image_logs(prep,c.sector,pool.occ)
@@ -100,14 +103,26 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
                 if ess>=a.min_ess:
                     if a.control=='energy':
                         mask=w>0
-                        new_el=evaluate(t,new_full,c.sector,pool.occ[mask],logs_new[mask],V,image_energy=None if roots is None else roots[mask])[0]
-                        candidate=float((w[mask]@new_el).real)
-                        accepted=candidate<=energy+1e-4*(g@delta)
+                        if subset_active:
+                            from vmc_control_subset import evaluate_gate
+                            def eval_ids(ids):return evaluate(t,new_full,c.sector,pool.occ[ids],logs_new[ids],V)[0]
+                            subset_report,_,vals=evaluate_gate(pool,w,el,a.chains,subset,1e-4*(g@delta),
+                                eval_ids,getattr(a,'control_subset_sigma',4.),a.min_ess)
+                            if subset_report['accept']:candidate=energy+subset_report['delta'];accepted=True
+                            else:
+                                candidate=float((w[mask]@vals[mask]).real)
+                                accepted=candidate<=energy+1e-4*(g@delta)
+                        else:
+                            new_el=evaluate(t,new_full,c.sector,pool.occ[mask],logs_new[mask],V,image_energy=None if roots is None else roots[mask])[0]
+                            candidate=float((w[mask]@new_el).real)
+                            accepted=candidate<=energy+1e-4*(g@delta)
                     else:accepted=True
             if accepted:theta=new;break
         except (ValueError,FloatingPointError,np.linalg.LinAlgError):
             pass
         delta*=.5
+    if subset_active:
+        info.update(control_subset=subset_report,reweighted_E_is_subset_estimate=bool(subset_report and subset_report['accept']))
     c.retain_endpoints(lift(theta),pool,logs_new if accepted else pool.logs)
     end=perf_counter()
     return theta,dict(E_per_site=energy/t.g.Ns,reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
@@ -140,6 +155,8 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
+    if not opts.get('control_subset_samples',0):
+        opts.pop('control_subset_samples',None);opts.pop('control_subset_sigma',None)
     if not opts.get('competition_only',False):opts.pop('competition_only',None)
     if not opts.get('gauge_sectors',False):opts.pop('gauge_sectors',None)
     if not opts.get('optimal_tr_phase',False) or level=='raw':opts.pop('optimal_tr_phase',None)
@@ -464,6 +481,8 @@ def parser():
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
     p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
+    p.add_argument('--control-subset-samples',type=int,default=0,help='Optional paired candidate-energy gate; 0 uses full exact control')
+    p.add_argument('--control-subset-sigma',type=float,default=4.)
     p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')
     p.add_argument('--competition-only',action='store_true',help='Measure exact LC/CO/CDW only; omit other orbital/bond maps')
     p.add_argument('--order-micro',type=int,help='Independent final-order sweep size')
@@ -494,6 +513,7 @@ def main(argv=None):
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
     if not 0<=a.irrep_start_trials<=128:p.error('Invalid irrep start trials (0..128)')
+    if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=max(a.samples,a.raw_samples) or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('VAP_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if not 0<=a.raw_overlap_fraction<1 or (a.raw_overlap_fraction and a.control!='energy'):p.error('RAW_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if any(v is not None and not 0<=v<=3*a.cg_maxiter for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):p.error('Invalid mixed SR iterations (0..3*CG_MAXITER)')
