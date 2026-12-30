@@ -1,0 +1,121 @@
+{
+  "format": "frozen_vmc_remeasurement_v1",
+  "candidates": [
+    {
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/real_0",
+      "ansatz": "slater",
+      "seed": "lc_opposite",
+      "model": {
+        "Ns": 144,
+        "Nf": 44,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 4.0,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "lg_A1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 48
+      },
+      "parameter_sha256": "3a88b5102ac083c97e0a7df459afcc2a0f8e042ec108962f7e45453e5430de33",
+      "prior_E_per_site": -0.35367117650052693,
+      "prior_error_per_site": 0.00026018367918022274,
+      "LC": 0.3966864025009531,
+      "CO": 0.024791449538391075,
+      "restricted_chart": true,
+      "restricted_periodic72": false,
+      "reason": [
+        "lowest_seed_sector",
+        "within_energy_gap",
+        "within_combined_SE",
+        "preset_lc_opposite",
+        "strongest_LC",
+        "lowest_high_LC",
+        "lowest_observed_physical_sector"
+      ],
+      "index": 0
+    },
+    {
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/ps_co_even/sector_search/s000/release",
+      "ansatz": "slater",
+      "seed": "ps_co_even",
+      "model": {
+        "Ns": 144,
+        "Nf": 44,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 4.0,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "parameter_sha256": "eb85d89d776f3893942a67f250c7b1e61918d31d590cabdbc49dd9760a7d679a",
+      "prior_E_per_site": -0.34949024033229315,
+      "prior_error_per_site": 0.000361980915114233,
+      "LC": 0.03518027065420444,
+      "CO": 0.08078821383487786,
+      "restricted_chart": false,
+      "restricted_periodic72": false,
+      "reason": [
+        "preset_ps_co_even",
+        "strongest_CO",
+        "lowest_observed_physical_sector"
+      ],
+      "index": 1
+    },
+    {
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/ps_co_even/sector_search/s000/complex_0",
+      "ansatz": "slater",
+      "seed": "ps_co_even",
+      "model": {
+        "Ns": 144,
+        "Nf": 44,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 4.0,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.0,
+          0.0
+        ],
+        "point": "lg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48
+      },
+      "parameter_sha256": "590b315850b13962bb2c82c909f70ba9bafd7525351b5be4463309ccdb25ba29",
+      "prior_E_per_site": -0.3493384931710076,
+      "prior_error_per_site": 0.00043611966709972843,
+      "LC": 0.039632476872577205,
+      "CO": 0.0924352857225376,
+      "restricted_chart": true,
+      "restricted_periodic72": false,
+      "reason": [
+        "lowest_high_CO"
+      ],
+      "index": 2
+    }
+  ]
+}

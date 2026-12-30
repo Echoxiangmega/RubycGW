@@ -422,3 +422,27 @@ real-component VAP；对于 PF 兼容 chart 节省额外相位 PAV。
 观测值。不要将这一加速理解为严格保证相同最优能量。
 精确 signed-Fock 2×2 含节点/秩亏测试、144 Slater、PF quotient
 和 full-space CLI 均通过。
+
+### 高精度复测 roster：按实际竞争态而非仅 seed 名
+
+例如希望在每个 V 选出最低观测能量附近、以及有明显 LC/CO 的
+竞争态，可以使用：
+
+    python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+      --csv results/scan/correlation_scan.csv --plan results/competing_plan.json \
+      --top 3 --within-sigma 2 --within-gap 0.0002 --order-window 0.7
+
+在原有 top、指定 seed、最大 LC/CO 的基础上，within-sigma
+保留距最低观测能量不超过所给倍数合并标准误的 seed/sector，
+within-gap 是绝对能量/site 窗口（t=1 时0.0002t/site）。
+order-window=0.7 另外在每个实际关联量达到该 V 最大观测值
+70% 的 checkpoint 中选最低能量者，包括有不同序的中间态。
+不能用初始 seed 名来判断最终物态。可选 --sector-winners
+保留每个已测物理 Q/irrep 的最低者（任务数可能大幅增加）。
+--csv 可同时传原始 scan 和 continuation_scan.csv；后者自动
+按实际 Q/irrep 归并，同一模型的数值字段统一比较。它没有将
+交换的 Q/Q' 或不同点群扇区误当同一态。
+这只是高精度复测候选的规则，不证明统计窗外或未计算的扇区
+不存在基态。冻结 plan 的旧默认选择顺序保持不变。
+实际 144-site 两 seed V=4 的 smoke scan 产生三个复测候选，
+包括低能 LC、低能 CO 以及另一 strong-CO 中间 checkpoint。

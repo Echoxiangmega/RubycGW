@@ -58,50 +58,114 @@ def source(row):
         restricted_chart=bool(cfg.get('restricted_chart')),
         restricted_periodic72=bool(cfg.get('restricted_periodic72')))
 
+def canonical_sector(row):
+    """Physical momentum/point irrep; TR phase is not a sector label."""
+    cfg=read(Path(row['run_dir'])/'config.json')
+    p=cfg.get('projection')
+    if not p or p.get('q') is None:return ('raw',)
+    q=tuple(float(x) for x in np.round(np.mod(p['q'],1.),10)%1)
+    return q,p['point']
+
+def model_group(row,ans):
+    # CSV text from different independent routes may format 4, 4.0 etc.
+    keys=[]
+    for k in MODEL:
+        v=row.get(k)
+        keys.append(v if k=='backflow' else (number(v) if number(v) is not None else v))
+    return ans,tuple(keys)
+
+def row_energy_error(r):
+    for k in ('chain_error_per_site','E_per_site_error','block_error_per_site'):
+        v=number(r.get(k))
+        if v is not None and v>=0:return v
+    return None
+
+def select_candidate_rows(rr,top,include_seeds,include_raw=False,within_sigma=None,
+                          within_gap=None,order_window=None,sector_winners=False,sector_key=None):
+    """Select prior observed candidates, not bounds on unseen sectors."""
+    byseed={};bysector={};allrows=rr
+    def energy(r):return float(r['E_per_site'])
+    def skey(r):
+        if sector_key is not None:return sector_key(r)
+        return r.get('sector_id') or r.get('sector') or 'raw'
+    for r in rr:
+        s=r.get('seed') or r.get('branch')
+        if s not in byseed or energy(r)<energy(byseed[s]):byseed[s]=r
+        key=(s,skey(r))
+        if key not in bysector or energy(r)<energy(bysector[key]):bysector[key]=r
+    rr=sorted(bysector.values(),key=energy);wanted={}
+    def use(r,why):wanted.setdefault(r['run_dir'],(r,[]))[1].append(why)
+    for r in rr[:top]:use(r,'lowest_seed_sector')
+    if rr:
+        best=rr[0];best_err=row_energy_error(best)
+        for r in rr:
+            gap=energy(r)-energy(best);err=row_energy_error(r)
+            if within_gap is not None and gap<=within_gap:use(r,'within_energy_gap')
+            if within_sigma is not None and best_err is not None and err is not None:
+                if gap<=within_sigma*np.hypot(best_err,err):use(r,'within_combined_SE')
+    if include_raw:
+        raws=[r for r in rr if (r.get('level') or r.get('stage') or '').lower()=='raw']
+        if raws:use(min(raws,key=energy),'lowest_raw')
+    for name in include_seeds:
+        if name in byseed:use(byseed[name],'preset_'+name)
+    for name,k in [('LC','competition_LC_opposite_intertriangle_qmax'),('CO','competition_CO_full_intertriangle_qmax')]:
+        usable=[r for r in rr if number(r.get(k)) is not None]
+        if usable:use(max(usable,key=lambda r:number(r[k])),'strongest_'+name)
+        if order_window is not None:
+            # Select a competitive low-energy checkpoint with substantial
+            # ACTUAL order, not merely a seed named after this order. Keep
+            # distinct intermediate/cross-V states if their orders differ.
+            valid=[r for r in allrows if number(r.get(k)) is not None]
+            if valid:
+                mx=max(number(r[k]) for r in valid)
+                if mx>0:
+                    family=[r for r in valid if number(r[k])>=order_window*mx]
+                    use(min(family,key=energy),'lowest_high_'+name)
+    if sector_winners:
+        seen=set()
+        for r in rr:
+            sec=skey(r)
+            if sec not in seen:
+                use(r,'lowest_observed_physical_sector');seen.add(sec)
+    return list(wanted.values())
+
 def make_plan(a):
     rows=[]
     for s in a.csv:
         path=Path(s).resolve()
-        if path.is_dir():path=path/'scan'/'correlation_scan.csv'
+        if path.is_dir():
+            candidates=(path/'scan'/'correlation_scan.csv',path/'continuation_scan.csv',path/'correlation_scan.csv')
+            path=next((x for x in candidates if x.is_file()),candidates[0])
         with path.open() as f:
             for row in csv.DictReader(f):
                 if number(row.get('E_per_site')) is None:continue
                 level=(row.get('level') or row.get('stage') or '').lower()
                 if level=='raw' and not a.include_raw:continue
-                if level not in ('raw','vap','pav','sector_vap','time_reversal','release'):continue
+                if level not in ('raw','vap','pav','sector_vap','time_reversal','release','cross_v_continuation'):continue
                 if a.V and not any(abs(float(row['V'])-v)<1e-9 for v in a.V):continue
                 rows.append(row)
-    # Source metadata was checked when the scan collector generated the CSV.
-    # Recheck candidate files when freezing; do not silently select stale data.
     groups=defaultdict(list)
+    # Preserve ordering and group identity for an ordinary pre-upgrade
+    # frozen plan; normalize numeric CSV fields only for the new selectors
+    # or merging a cross-V route.
+    new_selection=(any(getattr(a,k,None) is not None for k in ('within_sigma','within_gap','order_window'))
+        or getattr(a,'sector_winners',False)
+        or any((r.get('level') or r.get('stage') or '').lower()=='cross_v_continuation' for r in rows))
     for row in rows:
         ans=row.get('ansatz')
         if not ans:ans=read(Path(row['run_dir'])/'config.json').get('ansatz')
-        g=(ans,)+tuple(row.get(k) for k in MODEL)
-        groups[g].append(row)
+        group=model_group(row,ans) if new_selection else (ans,)+tuple(row.get(k) for k in MODEL)
+        groups[group].append(row)
     chosen=[]
     for _,rr in sorted(groups.items(),key=lambda x:repr(x[0])):
-        byseed={};bysector={}
-        for r in rr:
-            s=r.get('seed') or r.get('branch')
-            if s not in byseed or float(r['E_per_site'])<float(byseed[s]['E_per_site']):byseed[s]=r
-            sec=r.get('sector_id') or r.get('sector') or 'raw'
-            key=(s,sec)
-            if key not in bysector or float(r['E_per_site'])<float(bysector[key]['E_per_site']):bysector[key]=r
-        rr=sorted(bysector.values(),key=lambda r:float(r['E_per_site']))
-        wanted={}
-        def use(r,why):
-            key=r['run_dir'];wanted.setdefault(key,(r,[]))[1].append(why)
-        for r in rr[:a.top]:use(r,'lowest_seed_sector')
-        if a.include_raw:
-            raws=[r for r in rr if (r.get('level') or r.get('stage') or '').lower()=='raw']
-            if raws:use(min(raws,key=lambda r:float(r['E_per_site'])),'lowest_raw')
-        for name in a.include_seeds:
-            if name in byseed:use(byseed[name],'preset_'+name)
-        for name,k in [('LC','competition_LC_opposite_intertriangle_qmax'),('CO','competition_CO_full_intertriangle_qmax')]:
-            usable=[r for r in rr if number(r.get(k)) is not None]
-            if usable:use(max(usable,key=lambda r:number(r[k])),'strongest_'+name)
-        for r,why in wanted.values():chosen.append(dict(source(r),reason=why))
+        use_canonical=(getattr(a,'sector_winners',False) or
+            any((r.get('level') or r.get('stage') or '').lower()=='cross_v_continuation' for r in rr))
+        keys={r['run_dir']:canonical_sector(r) for r in rr} if use_canonical else {}
+        keyfunc=(lambda r:keys[r['run_dir']]) if use_canonical else None
+        selected=select_candidate_rows(rr,a.top,a.include_seeds,a.include_raw,
+            getattr(a,'within_sigma',None),getattr(a,'within_gap',None),getattr(a,'order_window',None),
+            getattr(a,'sector_winners',False),keyfunc)
+        for r,why in selected:chosen.append(dict(source(r),reason=why))
     if not chosen:raise ValueError('No completed candidates matching the requested V')
     for i,r in enumerate(chosen):r['index']=i
     p=Path(a.plan).resolve();p.parent.mkdir(parents=True,exist_ok=True)
@@ -409,6 +473,10 @@ def main(argv=None):
     q=sub.add_parser('plan');q.add_argument('--csv',nargs='+',required=True);q.add_argument('--plan',type=Path,required=True)
     q.add_argument('--top',type=int,default=3);q.add_argument('--include-seeds',nargs='*',default=['lc_opposite','ps_co_even'])
     q.add_argument('--V',nargs='+',type=float);q.add_argument('--include-raw',action='store_true')
+    q.add_argument('--within-sigma',type=float,help='Also include observed seed/sector states within this many combined standard errors of the lowest')
+    q.add_argument('--within-gap',type=float,help='Also include observed seed/sector states within this energy/site gap')
+    q.add_argument('--order-window',type=float,help='Also include lowest-energy checkpoint with each order at least this fraction of maximum observed')
+    q.add_argument('--sector-winners',action='store_true',help='Also include each measured physical Q/irrep winner (may be many)')
     q=sub.add_parser('list');q.add_argument('--plan',type=Path,required=True)
     q=sub.add_parser('run');q.add_argument('--plan',type=Path,required=True);q.add_argument('--index',type=int,required=True)
     q.add_argument('--output',type=Path,required=True);q.add_argument('--samples',type=int,default=262144)
@@ -433,7 +501,11 @@ def main(argv=None):
     q.add_argument('--energy',action='store_true');q.add_argument('--batch',type=int,default=64)
     q=sub.add_parser('collect-orders');q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')
     a=p.parse_args(argv)
-    if a.command=='plan':make_plan(a)
+    if a.command=='plan':
+        if a.top<0 or any(v is not None and (not np.isfinite(v) or v<0) for v in (a.within_sigma,a.within_gap)) or (
+                a.order_window is not None and not 0<a.order_window<=1):
+            p.error('Invalid candidate selection thresholds')
+        make_plan(a)
     elif a.command=='list':list_plan(a.plan)
     elif a.command=='run':run(a)
     elif a.command=='orders':orders(a)
