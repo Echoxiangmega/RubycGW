@@ -216,3 +216,23 @@ raw 仍然 raw，不自动投影 Gamma。输出 `exact_pf_start`（验证完全
 相同配置重新提交时可用 `RESUME=1`。72 K/A2 实际 32 根幅度比
 误差 4e-15、逐点能量误差 1.8e-14，已续算两步；144 TR (φ=.31) 以及
 nonzero 72-cell Q=(1/2,0) 的真实 Bloch 输入均通过，误差 <5e-14。
+
+如果 SOURCE_RUN 是 raw，还可以指定 `ALL_SECTORS=1` 直接跳过 PF
+raw 初始化训练，使用完整的 PF PAV 扇区 screen，然后选择
+`SECTOR_BUDGET=2`（或 0 穷尽）进行 VAP。输出 `raw`、
+`sector_search`，对称性绝不固定为 Gamma。源若已经投影则不允许
+用 ALL_SECTORS 重新解释其物理态。这个入口也通过了 72-site 的
+全部 27 个允许扇区 screen（权重和为 1）、指定 K/A2 及真实 VAP
+更新和关联测量。原始 LC/CO/CDW 与能量是精确相同态的继承值，
+明确标注 inherited_exact_slater，不伪造 pairing observables。
+
+在 72-site Nf=22 V/t=4 的同始态、同 raw30 + PF VAP16 步的
+小预算比较，Slater raw 转 PF 和直接 PF 路线分别得到：
+LC opposite -0.350195(247) vs -0.348804(268)；
+CO even -0.346308(776) vs -0.330635(1056)。
+其训练累计时间分别 143 vs 148 s、72 vs 142 s（不同阶段的
+云端负载有波动）。这提示可以先 Slater 再放开 PF，尤其对 CO
+分支有限步数的收敛有利，但并不是基态相结论或所有参数下保证更快。
+
+重复提交相同输出/seed 现在会阻止第二个写入者（POSIX 文件锁），
+避免同时覆盖 checkpoint；不同 seed/候选可照常并行。

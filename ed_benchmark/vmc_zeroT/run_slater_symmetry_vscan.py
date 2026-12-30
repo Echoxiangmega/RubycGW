@@ -438,6 +438,8 @@ def main(argv=None):
     if not 0<=a.global_probability<1 or not 0<a.min_ess<=1 or min(a.lr,a.shift,a.radius,a.max_norm)<=0:p.error('Invalid optimization parameter')
     for b in (True,False):raw_schedule.plan(a,b,a.chains)
     opts=vars(a).copy();opts['default_v_range']=[1.5,4.,.2];a.V_values=runner.build_v_values(opts)
-    for seed in names:scan(a,seed)
+    from vmc_run_lock import writer_lock
+    for seed in names:
+        with writer_lock(a.output,seed):scan(a,seed)
 
 if __name__=='__main__':main()

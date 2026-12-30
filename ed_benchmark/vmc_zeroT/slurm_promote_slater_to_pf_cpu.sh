@@ -20,5 +20,9 @@ args=("$SOURCE_RUN" --output "$OUT_ROOT" --threads "${SLURM_CPUS_PER_TASK:-3}"
       --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}"
       --seed "${RNG_SEED:-929011}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --max-mib "${MAX_MIB:-8192}")
 if [[ "${RESUME:-0}" == 1 ]]; then args+=(--resume);fi
+if [[ "${ALL_SECTORS:-0}" == 1 ]]; then
+    args+=(--all-sectors --sector-budget "${SECTOR_BUDGET:-2}" --screen-samples "${SECTOR_SCREEN_SAMPLES:-4096}"
+           --order-samples "${ORDER_SAMPLES:-16384}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}")
+fi
 if [[ "${EXPORT_ONLY:-0}" == 1 ]]; then args+=(--export-only);fi
 python -u ed_benchmark/vmc_zeroT/promote_slater_to_pf.py "${args[@]}"

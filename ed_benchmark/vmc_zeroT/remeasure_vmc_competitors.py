@@ -6,7 +6,7 @@ The actual saved physical projector (and exact valid quotient, if tied) is
 used, never a default Gamma or automatically released state. Stream complete
 frames of independent chains with atomic resume for large sample counts.
 """
-import argparse,csv,hashlib,json
+import argparse,csv,hashlib,json,fcntl
 from collections import defaultdict
 from pathlib import Path
 from time import perf_counter
@@ -151,8 +151,16 @@ def run(a):
     if a.max_chunks<0:raise ValueError('Negative chunk limit')
     if not 0<=a.index<len(plan['candidates']):raise ValueError('Candidate index outside frozen roster')
     c=plan['candidates'][a.index]
-    t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
     dest=Path(a.output).resolve()/f'candidate_{a.index:04d}';dest.mkdir(parents=True,exist_ok=True)
+    # Slurm retries must not write the same atomic checkpoint concurrently.
+    # Keep the lock across every chunk, and let process exit release it.
+    with (dest/'.run.lock').open('a') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as exc:raise RuntimeError(f'Candidate {a.index} already running in this output') from exc
+        return _run_candidate(a,c,dest)
+
+def _run_candidate(a,c,dest):
+    t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
     seed=int.from_bytes(hashlib.sha256(f'{a.rng_seed}:{c["parameter_sha256"]}:{c["projection"]}:{a.index}'.encode()).digest()[:4],'little')
     balance=a.balanced_probability if a.balanced_probability is not None else (.4 if c['ansatz']=='pfaffian' else 0.)
     if not 0<=balance<1-a.global_probability:raise ValueError('Invalid proposal probabilities')

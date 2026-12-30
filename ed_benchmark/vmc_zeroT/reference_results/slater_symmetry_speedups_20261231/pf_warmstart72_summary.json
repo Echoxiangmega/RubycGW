@@ -1,0 +1,104 @@
+[
+  {
+    "family": "lc_opposite",
+    "Ns": 72,
+    "Nf": 22,
+    "V": 4.0,
+    "source_stage": "raw",
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "initial": {
+      "E_per_site": -0.3482351640008429,
+      "E_per_site_error": 0.0001696967185426919,
+      "ess": 8192,
+      "rhat": 0.9998694392785111
+    },
+    "final": {
+      "E_per_site": -0.3501950856932725,
+      "E_per_site_error": 0.0002472510923984134,
+      "ess": 4948.857886937479,
+      "rhat": 1.0011569640226494
+    },
+    "direct": {
+      "E_per_site": -0.34880423518424725,
+      "E_per_site_error": 0.00026782403127302844,
+      "ESS": 5129.723999753404,
+      "Rhat": 1.001791784123116,
+      "samples": 8192
+    },
+    "slater_source": {
+      "E_per_site": -0.34741350230256507,
+      "E_per_site_error": 0.0002495405042817944,
+      "ESS": 7585.61738683871,
+      "Rhat": 0.9999121280778416,
+      "samples": 8192
+    },
+    "slater_training_seconds": 12.67203158100051,
+    "pf_training_seconds": 130.32564192399968,
+    "total_training_seconds": 142.9976735050002,
+    "direct_training_seconds": 148.42227888599973,
+    "initial_matched_energy_error": 2.6739612645990324e-14,
+    "steps": 16,
+    "samples": 1024,
+    "eval_samples": 8192
+  },
+  {
+    "family": "ps_co_even",
+    "Ns": 72,
+    "Nf": 22,
+    "V": 4.0,
+    "source_stage": "raw",
+    "projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 72
+    },
+    "initial": {
+      "E_per_site": -0.3442580813371705,
+      "E_per_site_error": 0.0007467600584034034,
+      "ess": 1426.3654530894667,
+      "rhat": 1.0161381515326449
+    },
+    "final": {
+      "E_per_site": -0.34630772755829153,
+      "E_per_site_error": 0.0007760225026217716,
+      "ess": 1314.9741168974247,
+      "rhat": 1.024748177700123
+    },
+    "direct": {
+      "E_per_site": -0.3306353106899097,
+      "E_per_site_error": 0.0010557789767503113,
+      "ESS": 1123.4735102192744,
+      "Rhat": 1.0233084900491922,
+      "samples": 8192
+    },
+    "slater_source": {
+      "E_per_site": -0.34478280493367786,
+      "E_per_site_error": 0.0002698554892670269,
+      "ESS": 8192,
+      "Rhat": 1.0006831879436626,
+      "samples": 8192
+    },
+    "slater_training_seconds": 11.56252897599984,
+    "pf_training_seconds": 60.337488657999984,
+    "total_training_seconds": 71.90001763399982,
+    "direct_training_seconds": 142.42804598199973,
+    "initial_matched_energy_error": 1.1368683772161603e-13,
+    "steps": 16,
+    "samples": 1024,
+    "eval_samples": 8192
+  }
+]

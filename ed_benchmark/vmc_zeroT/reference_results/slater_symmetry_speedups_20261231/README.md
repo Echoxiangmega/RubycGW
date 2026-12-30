@@ -93,3 +93,18 @@ Additional 288 production step with occupancy cache: sampling
 (SR 31.95→37.71 s without any SR code change). The exact same endpoint,
 E, reweighted E and SR direction norm/residual were obtained. Therefore
 we do not claim this extra row cache guarantees a total-step speedup.
+
+On the 288 matched Slater production steps after the conservative guard /
+cached occupancy change, raw 37.27→28.18 s (1.32x), VAP
+123.68→116.34 s (1.06x); exact same sample endpoint, local energy,
+reweighted energy, and optimizer parameter vector. This is a single
+matched comparison under variable cloud load.
+
+Warm start benchmark: Slater raw30 + PF VAP16 from exactly same determinant
+physical state rather than direct PF raw30 + VAP16, identical training
+budget and independent 8192-sample energy. LC warm E/N=-0.350195(247) vs
+direct -0.348804(268), training 143 s vs148 s. CO warm
+-0.346308(776) vs direct -0.330635(1056), training 72 s vs142 s.
+The warm start improves finite-budget convergence; it does not imply
+a thermodynamic phase, or a universal time ratio. No explicit pairing
+source is inserted. See `pf_warmstart72_summary.json`.

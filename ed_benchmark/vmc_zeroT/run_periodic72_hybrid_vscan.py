@@ -494,8 +494,9 @@ def main(argv=None):
         parser.error('Use a positive relative nonperiodic jitter for release')
     args=vars(a).copy();args['default_v_range']=[1.5,3.5,.2]
     a.V_values=runner.build_v_values(args)
+    from vmc_run_lock import writer_lock
     for seed in seeds:
-        scan_seed(a,seed)
+        with writer_lock(a.output,seed):scan_seed(a,seed)
 
 
 if __name__=='__main__':

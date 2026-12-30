@@ -76,11 +76,17 @@ def promote(src,dest,threads=3,checks=64,check_seed=2026):
     model.update(ansatz='pfaffian',trial_kind='fullpf_only',kernel_backend='numba',pf_engine='fused',
         nparam=pf.nparam,pf_threads=threads,projection=p,restricted_periodic72=False,steps=0,
         source_slater_hash=cand['parameter_sha256'],source_slater_projection=p,exact_slater_promotion=True)
+    # LC/CO/CDW measurements are legitimate inherited values of the
+    # exactly equal physical state. Never invent or inherit a pairing order.
+    orders={k:v for k,v in old.items() if k.startswith(('competition_','S_LC_','CO_','CDW_'))
+            or k in ('observable_samples','order_stage_samples')}
+    orders['order_measurement']='inherited_exact_slater'
     report=dict(model,E_per_site=old['E_per_site'],chain_error_per_site=old.get('chain_error_per_site'),
         steps_completed=0,final_parameter_sha256=digest(phi),initial_parameter_sha256=digest(phi),
-        energy_measurement='inherited_exact_slater',source_slater_run=str(src))
+        energy_measurement='inherited_exact_slater',source_slater_run=str(src),**orders)
     vap.save_npz(dest/'initial_params.npz',theta=phi);vap.save_npz(dest/'final_params.npz',theta=phi)
     runner.write_json(dest/'config.json',model);runner.write_json(dest/'summary.json',report)
+    runner.write_json(dest/'observables.json',orders)
     runner.write_json(dest/'transfer.json',audit)
     return dest,audit
 
@@ -90,6 +96,9 @@ def main(argv=None):
     parser.add_argument('--threads',type=int,default=3);parser.add_argument('--checks',type=int,default=64)
     parser.add_argument('--check-seed',type=int,default=2026)
     parser.add_argument('--export-only',action='store_true')
+    parser.add_argument('--all-sectors',action='store_true',help='From a raw Slater source, use complete PF sector screen and shortlist')
+    parser.add_argument('--sector-budget',type=int,default=2);parser.add_argument('--screen-samples',type=int,default=4096)
+    parser.add_argument('--order-samples',type=int,default=16384);parser.add_argument('--intermediate-order-samples',type=int,default=2048)
     parser.add_argument('--steps',type=int,default=60);parser.add_argument('--samples',type=int,default=8192)
     parser.add_argument('--eval-samples',type=int,default=65536);parser.add_argument('--chains',type=int,default=32)
     parser.add_argument('--micro',type=int,default=124);parser.add_argument('--thin',type=int,default=1)
@@ -102,9 +111,25 @@ def main(argv=None):
     root=a.output.resolve()
     if root==a.source.resolve() or a.source.resolve() in root.parents:
         parser.error('Choose a new output outside the immutable Slater source')
-    start,audit=promote(a.source,root/'exact_pf_start',a.threads,a.checks,a.check_seed)
+    from vmc_run_lock import writer_lock
+    with writer_lock(root,'slater_to_pf'):
+        return run_locked(a,root)
+
+def run_locked(a,root):
+    if a.all_sectors and read(a.source/'config.json').get('projection') is not None:
+        raise ValueError('All-sector PF screening requires an unprojected Slater raw source')
+    start,audit=promote(a.source,root/('raw' if a.all_sectors else 'exact_pf_start'),a.threads,a.checks,a.check_seed)
     print(json.dumps(audit,indent=2),flush=True)
     if a.export_only:return
+    if a.all_sectors:
+        from run_fullpf_sector_search import main as sector_main
+        args=['--raw',str(start),'--output',str(root/'sector_search'),'--sector-steps',str(a.steps),
+              '--sector-budget',str(a.sector_budget),'--screen-samples',str(a.screen_samples),
+              '--order-samples',str(a.order_samples),'--intermediate-order-samples',str(a.intermediate_order_samples),
+              '--sr-blas-threads',str(a.threads),'--no-auto-scan']
+        for k in ('threads','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','max_mib','seed'):
+            args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+        return sector_main(args)
     p=audit['source_projection'];q='off' if not p or p['q'] is None else ','.join(str(v) for v in p['q'])
     args=[str(start),'--output',str(root/'pf_vap'),'--momentum',q,
           '--point','none' if not p else p['point'],'--phase',str(0. if not p else p['phase']),
