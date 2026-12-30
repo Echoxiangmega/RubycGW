@@ -168,9 +168,26 @@ def compare_promotion(src,root):
                       'observed_change':comparison.get('observed_change')},indent=2),flush=True)
     return comparison
 
+def from_plan(plan,index):
+    """Use immutable high-precision candidate selection, never rerank on array nodes."""
+    doc=read(plan)
+    if doc.get('format')!='frozen_vmc_remeasurement_v1':raise ValueError('Expected frozen remeasurement plan')
+    rows=doc['candidates']
+    if not 0<=index<len(rows):raise ValueError('Promotion plan index out of range')
+    row=rows[index]
+    if row.get('ansatz')!='slater':raise ValueError('Promotion plan candidate must be Slater')
+    src=Path(row['run_dir']).resolve();summary=read(src/'summary.json')
+    now=source(dict(run_dir=str(src),V=summary['V'],E_per_site=summary['E_per_site'],
+                    parameter_sha256=row['parameter_sha256']))
+    for k in ('ansatz','seed','model','projection','parameter_sha256','restricted_chart','restricted_periodic72'):
+        if now[k]!=row[k]:raise ValueError('Frozen promotion source changed: '+k)
+    return src
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source',type=Path);parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('source',type=Path,nargs='?');parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--plan',type=Path,help='Immutable candidate plan created by remeasure_vmc_competitors.py plan')
+    parser.add_argument('--index',type=int,default=0,help='Candidate index; output becomes candidate_NNNN under root')
     parser.add_argument('--threads',type=int,default=3);parser.add_argument('--checks',type=int,default=64)
     parser.add_argument('--check-seed',type=int,default=2026)
     parser.add_argument('--occupied-rotation-seed',type=int,help='Exact SO(Nf) rotation of occupied block, same determinant with alternate PF tangent; use new output')
@@ -190,7 +207,10 @@ def main(argv=None):
     parser.add_argument('--seed',type=int,default=929011);parser.add_argument('--resume',action='store_true')
     a=parser.parse_args(argv)
     if not 0<=a.projected_overlap_fraction<1:parser.error('Projected overlap fraction must be in [0,1)')
+    if (a.source is None)==(a.plan is None):parser.error('Supply exactly one source or --plan')
     root=a.output.resolve()
+    if a.plan is not None:
+        a.source=from_plan(a.plan,a.index);root=root/f'candidate_{a.index:04d}'
     if root==a.source.resolve() or a.source.resolve() in root.parents:
         parser.error('Choose a new output outside the immutable Slater source')
     from vmc_run_lock import writer_lock

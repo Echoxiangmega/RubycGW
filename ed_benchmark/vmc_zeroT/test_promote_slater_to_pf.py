@@ -7,7 +7,9 @@ from fullpf_symmetry import projectors
 from slater_sector_seeds import plan
 from momentum_stratified_seeds import initialize
 from slater_periodic_chart import fold_seed
-from promote_slater_to_pf import promote
+from promote_slater_to_pf import promote,from_plan
+from remeasure_vmc_competitors import source
+import json
 
 def test_promote():
     with tempfile.TemporaryDirectory() as path:
@@ -23,6 +25,13 @@ def test_promote():
             sec=projectors(t.g,target['target_momentum'],target['target_point'],tr,phase)
             src=Path(a.output)/'source'
             d.stage(a,t,cfg,tp,sec,src,0,'sector_vap',chart=chart)
+            row=source(dict(run_dir=str(src),V=4.,E_per_site=json.loads((src/'summary.json').read_text())['E_per_site']))
+            planpath=root/f'plan{i}.json';planpath.write_text(json.dumps(dict(format='frozen_vmc_remeasurement_v1',candidates=[row])))
+            assert from_plan(planpath,0)==src.resolve()
+            invalid=root/f'bad_plan{i}.json';invalid.write_text(json.dumps(dict(format='frozen_vmc_remeasurement_v1',candidates=[dict(row,parameter_sha256='0'*64)])))
+            try:from_plan(invalid,0)
+            except ValueError:pass
+            else:raise AssertionError('Stale source plan hash accepted')
             out,audit=promote(src,root/f'export{i}',threads=1,checks=8)
             assert audit['physical_projection']==sec.description()
             assert audit['source_restricted_chart'] and not audit['target_restricted_periodic72']

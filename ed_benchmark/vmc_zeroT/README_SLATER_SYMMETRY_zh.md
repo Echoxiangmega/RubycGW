@@ -605,3 +605,26 @@ SOURCE_RUN=results/slater_state OUT_ROOT=results/pf_from_slater_rot17 \
 转移验证，旋转的最大采样振幅比误差 <1.2e-14、局部能量误差 <3.0e-14。
 当前 promotion 采用完整 PF 空间；零总超胞动量并不保证能够精确放入
 固定周期的受限 PF pair chart，不应在未验证 F 的情况下折叠。
+
+### 多竞争态一次提交 Slater→PF 精化
+
+避免手动寻找每个 V/seed/sector 的最佳 checkpoint。先从已完成的 Slater
+扫描结果冻结候选列表，保留最低能、物理 LC/CO seeds、统计接近最低能的
+态和强序参量态，不在 Slurm array 节点重新排序。
+```bash
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+  --csv results/slater_signed144/scan/correlation_scan.csv \
+  --plan results/slater_signed144/to_pf.json --top 3 \
+  --include-seeds lc_opposite ps_co_even --within-sigma 2 --order-window 0.8
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py list \
+  --plan results/slater_signed144/to_pf.json
+# 使用实际列出的候选数 N，把下方最后索引改为 N-1。
+PROMOTION_PLAN=results/slater_signed144/to_pf.json OUT_ROOT=results/pf_from_slater \
+  STEPS=60 SAMPLES=8192 EVAL_SAMPLES=65536 \
+  sbatch --array=0-5 ed_benchmark/vmc_zeroT/slurm_promote_slater_to_pf_cpu.sh
+```
+每个任务保存 candidate_NNNN/exact_pf_start 和 pf_vap，校验永久候选哈希、
+物理模型和实际 sector，支持 RESUME=1/AUDIT_ONLY=1。可另在不同 OUT_ROOT
+设置 OCCUPIED_ROTATION_SEED=17 作精确等价的切向初值对照。只接受 Slater
+候选，不能把 PF checkpoint 误当成 determinant。这个精化方案用于补充独立
+PF 多 seed 搜索，不是事前排除可能不同于 Slater 的配对或低能态。

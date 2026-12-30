@@ -1,0 +1,60 @@
+{
+  "identity": "62b6df483d2d05f8c00ec81f65f5eeea30e5557a09bb30b1b79d373b595db3d8",
+  "source_parameter_sha256": "c57f3b5ea39615bf8e06379e6d8ce1c786c36335f1879529a54ca761565e16fb",
+  "source_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_B1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 96,
+    "gauge_compensated": true,
+    "gauge_signed_images": 48
+  },
+  "source_model": {
+    "Ns": 144,
+    "Nf": 44,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5,
+    "V": 4.0,
+    "backflow": "bond",
+    "jastrow_shells": 4
+  },
+  "target_parameter_sha256": "c14ceef11c16de4b0e4d4c87560b2e0a345e21530a5dbd11b2d6d936f828b1e2",
+  "check_samples": 8,
+  "check_seed": 2026,
+  "occupied_rotation": {
+    "seed": 17,
+    "determinant": 1.0000000000000016,
+    "orthogonality_error": 8.881784197001252e-16,
+    "rotation_sha256": "8cdbeceb2c88f5eb6b27c04fe3a55569b695b71a3edc8f13cf5635dd2b9e3b81"
+  },
+  "source_run": "/tmp/slater_gauge_scan_smoke/V_4/lc_opposite/sector_search/g008/complex_0",
+  "geometry": "fullpf72",
+  "ansatz": "pfaffian",
+  "target_full_nparam": 20607,
+  "source_full_nparam": 12687,
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_B1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 96,
+    "gauge_compensated": true,
+    "gauge_signed_images": 48
+  },
+  "source_restricted_chart": true,
+  "target_restricted_periodic72": false,
+  "maximum_amplitude_ratio_error": 4.2632790020460243e-14,
+  "maximum_local_energy_error": 6.999375061925065e-14,
+  "source_E_per_site": -0.34888449936236854,
+  "source_E_per_site_error": 0.00197572565034457,
+  "validation_E_per_site": -0.3492816569487212,
+  "energy_note": "source energy inherited at exactly identical wavefunction; validation pool is only an identity check"
+}
