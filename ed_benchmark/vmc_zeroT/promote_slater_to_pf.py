@@ -23,7 +23,28 @@ import run_unrestricted_vmc as runner
 def read(p):return json.loads(Path(p).read_text())
 def digest(u):return hashlib.sha256(u.tobytes()).hexdigest()
 
-def promote(src,dest,threads=3,checks=64,check_seed=2026):
+def rotated_embedding(t,theta,seed=None):
+    """Same intrinsic determinant, alternative antisymmetric occupied block.
+
+    A real SO(Nf) rotation has determinant +1, hence preserves the entire
+    complex Slater wavefunction, including the phase before TR projection.
+    Distinct J may have distinct virtual-virtual PF tangent directions.
+    """
+    pf,phi=embedded(t,theta)
+    if seed is None:return pf,phi,None
+    if seed<0:raise ValueError('Occupied rotation seed must be nonnegative')
+    rng=np.random.default_rng(seed)
+    R,_=np.linalg.qr(rng.normal(size=(t.nf,t.nf)))
+    if np.linalg.det(R)<0:R[:,-1]*=-1
+    np.testing.assert_allclose(R.T@R,np.eye(t.nf),atol=1e-12)
+    np.testing.assert_allclose(np.linalg.det(R),1.,atol=1e-12)
+    Q,j,eta=t.unpack(theta);Q=Q@R
+    f=Q[:,::2]@Q[:,1::2].T-Q[:,1::2]@Q[:,::2].T
+    return pf,pf.pack(f,j,eta),dict(seed=seed,determinant=float(np.linalg.det(R)),
+         orthogonality_error=float(np.max(abs(R.T@R-np.eye(t.nf)))),
+         rotation_sha256=digest(R))
+
+def promote(src,dest,threads=3,checks=64,check_seed=2026,occupied_rotation_seed=None):
     src=Path(src).resolve();dest=Path(dest).resolve()
     if src==dest or src in dest.parents:raise ValueError('Choose an independent output, not within the source')
     old=read(src/'summary.json')
@@ -33,13 +54,14 @@ def promote(src,dest,threads=3,checks=64,check_seed=2026):
     t,theta,quotient_sec,physical=prepare(cand,threads)
     if t.nf%2:raise ValueError('Even Nf required by the spinless Pfaffian chart')
     cfg=read(src/'config.json')
-    pf,phi=embedded(t,theta)
+    pf,phi,rotation=rotated_embedding(t,theta,occupied_rotation_seed)
     p=cand['projection'];q='off' if not p or p['q'] is None else momentum_label(t.g,p['q'])
     sec=projectors(t.g,q,'none' if not p else p['point'],False if not p else p['time_reversal'],0. if not p else p['phase'])
     # Reuse original physical determinant exactly; do not perform an
     # arbitrary complex QR, whose phase would change a real-TR projection.
     key=dict(source_parameter_sha256=cand['parameter_sha256'],source_projection=p,source_model=cand['model'],
              target_parameter_sha256=digest(phi),check_samples=checks,check_seed=check_seed)
+    if rotation is not None:key['occupied_rotation']=rotation
     ident=hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()
     if (dest/'transfer.json').is_file():
         audit=read(dest/'transfer.json')
@@ -76,6 +98,7 @@ def promote(src,dest,threads=3,checks=64,check_seed=2026):
     model.update(ansatz='pfaffian',trial_kind='fullpf_only',kernel_backend='numba',pf_engine='fused',
         nparam=pf.nparam,pf_threads=threads,projection=p,restricted_periodic72=False,steps=0,
         source_slater_hash=cand['parameter_sha256'],source_slater_projection=p,exact_slater_promotion=True)
+    if rotation is not None:model['occupied_rotation']=rotation
     # LC/CO/CDW measurements are legitimate inherited values of the
     # exactly equal physical state. Never invent or inherit a pairing order.
     orders={k:v for k,v in old.items() if k.startswith(('competition_','S_LC_','CO_','CDW_'))
@@ -150,6 +173,7 @@ def main(argv=None):
     parser.add_argument('source',type=Path);parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--threads',type=int,default=3);parser.add_argument('--checks',type=int,default=64)
     parser.add_argument('--check-seed',type=int,default=2026)
+    parser.add_argument('--occupied-rotation-seed',type=int,help='Exact SO(Nf) rotation of occupied block, same determinant with alternate PF tangent; use new output')
     parser.add_argument('--export-only',action='store_true')
     parser.add_argument('--audit-only',action='store_true',help='Write comparison and frozen remeasurement plan for an already completed fixed-sector promotion; no sampling')
     parser.add_argument('--all-sectors',action='store_true',help='From a raw Slater source, use complete PF sector screen and shortlist')
@@ -179,7 +203,7 @@ def run_locked(a,root):
         return compare_promotion(a.source,root)
     if a.all_sectors and read(a.source/'config.json').get('projection') is not None:
         raise ValueError('All-sector PF screening requires an unprojected Slater raw source')
-    start,audit=promote(a.source,root/('raw' if a.all_sectors else 'exact_pf_start'),a.threads,a.checks,a.check_seed)
+    start,audit=promote(a.source,root/('raw' if a.all_sectors else 'exact_pf_start'),a.threads,a.checks,a.check_seed,getattr(a,'occupied_rotation_seed',None))
     print(json.dumps(audit,indent=2),flush=True)
     if a.export_only:return
     if a.all_sectors:

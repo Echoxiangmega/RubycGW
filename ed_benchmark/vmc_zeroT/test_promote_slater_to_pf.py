@@ -30,6 +30,15 @@ def test_promote():
             assert audit['maximum_local_energy_error']<2e-7
             # Idempotent, hash-verified export.
             _,again=promote(src,root/f'export{i}',threads=1,checks=8);assert again==audit
+            alt,audit_alt=promote(src,root/f'export_alt{i}',threads=1,checks=8,occupied_rotation_seed=17)
+            assert audit_alt['maximum_amplitude_ratio_error']<2e-8
+            assert audit_alt['maximum_local_energy_error']<2e-7
+            assert audit_alt['target_parameter_sha256']!=audit['target_parameter_sha256']
+            _,again=promote(src,root/f'export_alt{i}',threads=1,checks=8,occupied_rotation_seed=17);assert again==audit_alt
+            try:promote(src,root/f'export_alt{i}',threads=1,checks=8,occupied_rotation_seed=18)
+            except ValueError:pass
+            else:raise AssertionError('Changed embedding accepted in existing directory')
+            print('alternate exact SO embedding',audit_alt['maximum_amplitude_ratio_error'],audit_alt['maximum_local_energy_error'],flush=True)
             q=chart.total_q
             if i==1:assert not np.allclose(q,0.)
             print(seed,'TR',tr,'supercell Q',q,'verified',audit['maximum_amplitude_ratio_error'],

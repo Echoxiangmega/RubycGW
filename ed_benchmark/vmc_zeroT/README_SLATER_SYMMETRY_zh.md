@@ -586,3 +586,22 @@ refine_scan.csv 和 refine_summary.json，其 remeasurement_plan
 
 对于 t1=-t2 的偶数 Nf，新可选 GAUGE_SECTORS=1 将普通小群进一步细分，
 见 [README_GAUGE_SECTORS_zh.md](README_GAUGE_SECTORS_zh.md)。
+
+### 同一个 Slater 态的不同 PF 初始切向方向
+
+对偶数 Nf，有 Pf(Q J Qᵀ)=det(Q) Pf(J)。默认 J 为相邻占据轨道成对的反对称
+标准块。任选实正交 R∈SO(Nf)，用 Q R 构造 F，Pf(J) 仍为 +1，所有粒子构型
+的振幅（含全局复相位）以及 Jastrow/backflow 完全相同；不引入配对源或改变总动量、
+点群、TR。PF 虚–虚块变化对应的双激发切向方向却可以不同，因而有限步 PF SR
+优化可能有不同结果。没有普遍收敛加速保证。可对同一已收敛 Slater checkpoint
+分别用默认和 OCCUPIED_ROTATION_SEED=17 等不同新目录做匹配优化，保留所有
+实际测量竞争态；并非增加原始 Slater seed 或 SC 假设。
+```bash
+SOURCE_RUN=results/slater_state OUT_ROOT=results/pf_from_slater_rot17 \
+  OCCUPIED_ROTATION_SEED=17 STEPS=60 SAMPLES=8192 \
+  sbatch ed_benchmark/vmc_zeroT/slurm_promote_slater_to_pf_cpu.sh
+```
+默认不改变。实际 144-site 非平凡 Bloch character / real TR 两种来源的
+转移验证，旋转的最大采样振幅比误差 <1.2e-14、局部能量误差 <3.0e-14。
+当前 promotion 采用完整 PF 空间；零总超胞动量并不保证能够精确放入
+固定周期的受限 PF pair chart，不应在未验证 F 的情况下折叠。
