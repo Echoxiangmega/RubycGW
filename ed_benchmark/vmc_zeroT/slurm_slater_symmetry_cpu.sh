@@ -1,0 +1,57 @@
+#!/bin/bash
+#SBATCH -J slater-sector
+#SBATCH --array=0-28
+#SBATCH --cpus-per-task=3
+#SBATCH --nodes=1
+#SBATCH --partition=C064M0256G
+#SBATCH --qos=low
+#SBATCH --output=logs/slater_sector_%A_%a.log
+set -euo pipefail
+cd "${REPO:-$PWD}"
+if [[ -n "${CONDA_BASE:-}" ]]; then
+    source "$CONDA_BASE/etc/profile.d/conda.sh"
+    conda activate "${CONDA_ENV:-rubycgw}"
+fi
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+code=ed_benchmark/vmc_zeroT/run_slater_symmetry_vscan.py
+L1="${L1:-2}"; L2="${L2:-1}"; idx="${SLURM_ARRAY_TASK_ID:-0}"
+threads="${SLURM_CPUS_PER_TASK:-3}"
+: "${OUT_ROOT:=results/slater_symmetry_${L1}x${L2}}"
+read -r -a seeds <<< "${PRESET_SEEDS:-normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw}"
+args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
+      --seeds "${seeds[@]}" --random-seeds "${RANDOM_SEEDS:--1}" --seed-index "$idx"
+      --rng-seed "${RNG_SEED:-2026}" --seed-amplitude "${SEED_AMPLITUDE:-0.09}"
+      --random-amplitude "${RANDOM_AMPLITUDE:-0.5}" --jitter "${JITTER:-0.01}"
+      --scan-mode "${SCAN_MODE:-continuation}" --direction "${DIRECTION:-down}"
+      --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
+      --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --max-mib "${MAX_MIB:-8192}"
+      --raw-steps "${RAW_STEPS:-200}" --continuation-steps "${CONT_STEPS:-100}"
+      --raw-samples "${RAW_SAMPLES:-8192}" --raw-schedule "${RAW_SCHEDULE:-four-stage-decay}"
+      --lr-decay-parts "${LR_DECAY_PARTS:-5}" --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
+      --sector-mode "${SECTOR_MODE:-all}" --sector-budget "${SECTOR_BUDGET:-2}"
+      --sector-steps "${SECTOR_STEPS:-90}" --sector-screen-samples "${SECTOR_SCREEN_SAMPLES:-4096}"
+      --tr-steps "${TR_STEPS:-40}" --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-16384}"
+      --order-samples "${ORDER_SAMPLES:-16384}" --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-55}"
+      --thin "${THIN:-1}" --eval-thin "${EVAL_THIN:-2}" --burn "${BURN:-6}"
+      --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}"
+      --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --correction-span "${CORRECTION_SPAN:-1}"
+      --global-probability "${GLOBAL_PROBABILITY:-0.01}" --backflow "${BACKFLOW:-bond}"
+      --jastrow-shells "${JASTROW_SHELLS:-4}" --control "${CONTROL:-energy}"
+      --correlation-engine "${CORRELATION_ENGINE:-auto}"
+      --scan-root "$OUT_ROOT" --output "$OUT_ROOT/task_$idx")
+for name in RAW_LR RAW_SHIFT ANCHOR_SWITCH1 ANCHOR_SWITCH2 ANCHOR_SWITCH3 CONT_SWITCH1 CONT_SWITCH2 CONT_SWITCH3 \
+    ANCHOR_LR ANCHOR_LR_MID ANCHOR_LR_TRANSITION ANCHOR_LR_REFINE CONT_LR CONT_LR_MID CONT_LR_TRANSITION CONT_LR_REFINE \
+    ANCHOR_SHIFT ANCHOR_SHIFT_MID ANCHOR_SHIFT_TRANSITION ANCHOR_SHIFT_REFINE CONT_SHIFT CONT_SHIFT_MID CONT_SHIFT_TRANSITION CONT_SHIFT_REFINE \
+    TRAIN_SAMPLES_EARLY TRAIN_SAMPLES_LATE TRAIN_SAMPLES_TRANSITION TRAIN_SAMPLES_REFINE; do
+    if [[ -n "${!name:-}" ]]; then option="${name,,}"; args+=("--${option//_/-}" "${!name}"); fi
+done
+if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
+if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
+if [[ "${AUTO_SCAN:-1}" == 0 ]]; then args+=(--no-auto-scan); fi
+if [[ -n "${START_RAW_ROOT:-}" ]]; then args+=(--start-raw-root "$START_RAW_ROOT/task_$idx"); fi
+if [[ -n "${V_VALUES:-}${V:-}" ]]; then
+    if [[ -n "${V_MIN:-}${V_MAX:-}${V_STEP:-}" ]]; then echo 'Choose V_VALUES or V range' >&2;exit 2;fi
+    read -r -a values <<< "${V_VALUES:-$V}";args+=(--V-values "${values[@]}")
+else args+=(--V-min "${V_MIN:-1.5}" --V-max "${V_MAX:-4}" --V-step "${V_STEP:-0.2}");fi
+if [[ "${PLAN_ONLY:-0}" == 1 ]]; then python -u "$code" "${args[@]}" --list-seeds;exit;fi
+python -u "$code" "${args[@]}"

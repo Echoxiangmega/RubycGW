@@ -62,7 +62,8 @@ def _choose_units(units, scores, labels, keys, wanted, count, n):
 
 def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
     g,nf=trial.g,trial.nf;n=len(g.reps);rng=np.random.default_rng(rng_seed)
-    if nf%2:raise ValueError('Momentum-stratified Pfaffian starts require even Nf')
+    if trial.ansatz=='pfaffian' and nf%2:raise ValueError('Momentum-stratified Pfaffian starts require even Nf')
+    if trial.ansatz=='slater' and periodic is not None:raise ValueError('Slater starts use the full orbital chart')
     q=np.asarray(g.permitted_momenta());keys=[residue(k,n) for k in q]
     labels=np.repeat(np.asarray(keys),6,axis=0)
     bg=plan['background'];strength=float(amplitude)*rng.uniform(.7,1.5)*rng.choice([-1.,1.])
@@ -93,7 +94,7 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
             chosen=_choose_units(units,scores,labels,keys,wanted,nf,n)
             if chosen is not None:
                 ids=[u[0] for u in chosen]
-                chosen=list(zip(ids[::2],ids[1::2]))
+                if trial.ansatz=='pfaffian':chosen=list(zip(ids[::2],ids[1::2]))
         else:
             # Pair whole orbitals in conjugate 72-cell momentum blocks.
             # In self-inverse blocks occupancy is necessarily even; this is
@@ -119,8 +120,10 @@ def initialize(trial,plan,amplitude,random_amplitude,rng_seed,periodic=None):
     ids=np.asarray(chosen).ravel()
     if len(set(ids))!=nf or tuple(labels[ids].sum(0)%n)!=wanted:
         raise RuntimeError('Wrong selected determinant particle count or momentum')
-    Q=U[:,ids];F=Q[:,::2]@Q[:,1::2].T-Q[:,1::2]@Q[:,::2].T
-    if periodic is not None:
+    Q=U[:,ids]
+    F=Q[:,::2]@Q[:,1::2].T-Q[:,1::2]@Q[:,::2].T if trial.ansatz=='pfaffian' else None
+    if trial.ansatz=='slater':tp=trial.pack(Q)
+    elif periodic is not None:
         tp=periodic.pack(F);back=periodic.unpack(tp)[0]
         if not np.allclose(back,F,atol=1e-10,rtol=1e-10):
             raise RuntimeError('Momentum determinant incompatible with invariant pair chart')

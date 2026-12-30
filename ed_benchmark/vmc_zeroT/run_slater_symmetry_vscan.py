@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""Full-space number-conserving Slater/Jastrow/backflow, ordinary all-sector VAP.
+
+One seed per array task; raw -> raw continuation in V. All allowed physical
+momenta and actual little-group irreps are screened before an exploratory
+shortlist. No fixed Gamma default, no pairing amplitudes/observables.
+"""
+import argparse,hashlib,json
+from pathlib import Path
+from time import perf_counter
+from types import SimpleNamespace
+import numpy as np
+from threadpoolctl import threadpool_limits
+import run_unrestricted_vmc as runner
+import run_fullpf_vap as io
+from unrestricted_ansatz import sr_direction,block_error
+from fullpf_projected import ProjectedPool,sr_system
+from fullpf_stats import energy_diagnostics
+from fullpf_symmetry import projectors
+from fullpf_sector_search import enumerate_sectors
+from periodic72_ansatz import seed_candidates,branch_rng_seed
+from momentum_stratified_seeds import initialize
+from slater_sector_seeds import plan as seed_plan,roster,shortlist
+from slater_projected import SlaterSampler,image_logs,evaluate,screen
+import periodic72_hybrid_schedule as raw_schedule
+from slater_correlations import measure
+PRESETS=['normal','sd','isd','ps_co_even','ps_co_odd','lc_same','lc_opposite','sdw']
+
+def stable(*args):
+    return int.from_bytes(hashlib.sha256(repr(args).encode()).digest()[:4],'little')
+
+def read(p):return json.loads(Path(p).read_text())
+
+def make(a,seed,V):
+    cfg=dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,
+             filling=a.filling,nf=a.nf,V=V,seed=seed,ansatz='slater',backflow=a.backflow,
+             jastrow_shells=a.jastrow_shells,random_kind='normal',kernel_backend='numba',
+             trial_kind='slater_fullspace',rng_seed=a.rng_seed)
+    g,nf=runner.geometry(cfg);t=runner.make_trial(g,nf,cfg);t.pf_threads=a.threads
+    t.slater_shells=a.jastrow_shells
+    cfg.update(Ns=g.Ns,Nf=nf,nparam=t.nparam)
+    return t,cfg
+
+def chain(t,sec,a,seed,raw_burn=None):
+    return SlaterSampler(t,sec,seed,a.chains,a.micro,a.global_probability,a.correction_span,
+                         a.raw_burn if raw_burn is None else raw_burn)
+
+def sampled_energy(t,theta,sec,V,a,seed):
+    start=perf_counter()
+    c=chain(t,sec,a,seed)
+    x,logs,stats=c.draw(theta,a.eval_samples,a.eval_burn,a.eval_thin)
+    sampled=perf_counter();pool=ProjectedPool(sec,x,logs)
+    el=evaluate(t,theta,sec,pool.occ,pool.logs,V)[0][pool.index]
+    mean=el.mean();result=energy_diagnostics(el,a.chains)
+    result.update(E=float(mean.real),E_imag=float(mean.imag),E_per_site=float(mean.real/t.g.Ns),
+        variance_per_site=float(np.mean(abs(el-mean.real)**2)/t.g.Ns),
+        block_error_per_site=block_error(el,a.chains)/t.g.Ns,samples=len(el),sampler=stats,
+        sampling_seconds=sampled-start,evaluation_seconds=perf_counter()-sampled)
+    result['chain_error_per_site']=result.get('energy_chain_error',block_error(el,a.chains))/t.g.Ns
+    return result
+
+def step(t,theta,c,V,a,samples,lr,shift,burn):
+    start=perf_counter();x,logs,stats=c.draw(theta,samples,burn,a.thin)
+    draw=perf_counter();pool=ProjectedPool(c.sector,x,logs)
+    el,z,j=evaluate(t,theta,c.sector,pool.occ,pool.logs,V,True,a.max_mib)
+    evaluated=perf_counter()
+    with threadpool_limits(limits=a.sr_blas_threads or a.threads,user_api='blas'):
+        d,g,f=sr_system(t,c.sector,pool.weights,el,z,j,a.max_mib)
+        del z,j
+        direction,info=sr_direction(d,g,shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
+                             solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
+                             precondition_rank=a.sr_precondition_rank)
+        if not np.isfinite(direction).all() or g@direction<0:raise FloatingPointError('Invalid SR direction')
+        delta=-lr*direction
+        delta*=min(1.,a.max_norm/max(np.linalg.norm(delta),1e-300),
+                    a.radius/max(np.linalg.norm(d@delta),1e-300))
+        del d
+    solved=perf_counter();energy=float((pool.weights@el).real)
+    accepted=False;candidate=None;ess=0.;logs_new=None
+    for attempt in range(a.max_backtracks+1):
+        new=theta+delta
+        try:
+            logs_new=image_logs(t.prepare(new),c.sector,pool.occ)
+            lp=__import__('fullpf_projected_sampler').coherent_logs(logs_new,c.sector)
+            logw=2*(lp.real-pool.logpsi.real)
+            if np.isfinite(logw).any():
+                w=pool.weights*np.exp(logw-np.max(logw));w/=w.sum()
+                ess=1/np.sum(w*w/pool.weights)
+                if ess>=a.min_ess:
+                    if a.control=='energy':
+                        mask=w>0
+                        new_el=evaluate(t,new,c.sector,pool.occ[mask],logs_new[mask],V)[0]
+                        candidate=float((w[mask]@new_el).real)
+                        accepted=candidate<=energy+1e-4*(g@delta)
+                    else:accepted=True
+            if accepted:theta=new;break
+        except (ValueError,FloatingPointError,np.linalg.LinAlgError):
+            pass
+        delta*=.5
+    c.retain_endpoints(theta,pool,logs_new if accepted else pool.logs)
+    end=perf_counter()
+    return theta,dict(E_per_site=energy/t.g.Ns,reweighted_E_per_site=None if candidate is None else candidate/t.g.Ns,
+        **stats,samples=samples,unique=len(pool.occ),accepted=accepted,ess_fraction=float(ess),
+        backtracks=attempt,learning_rate=lr,sr_shift=shift,gradient_norm=float(np.linalg.norm(g)),
+        step_norm=float(np.linalg.norm(delta)) if accepted else 0.,
+        sampling_seconds=draw-start,energy_gradient_seconds=evaluated-draw,
+        sr_seconds=solved-evaluated,control_seconds=end-solved,total_seconds=end-start,**info)
+
+def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None):
+    folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
+    parent=io.digest(theta)
+    opts={k:v for k,v in vars(a).items() if k not in
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume')}
+    # The phase-specific schedule is frozen; mode can change from raw-only to all.
+    if level=='raw':
+        for k in ('tr','tr_steps','samples'):
+            opts.pop(k,None)
+    spec=dict(model=cfg,projector=sec.description(),parent=parent,steps=steps,level=level,schedule=schedule,options=opts)
+    key=hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()
+    conf=folder/'config.json';summary=folder/'summary.json'
+    if conf.exists():
+        if read(conf).get('stage_key')!=key:raise ValueError(f'Incompatible resume at {folder}')
+    else:
+        runner.write_json(conf,dict(cfg,stage_key=key,steps=steps,projection=None if level=='raw' else sec.description(),
+                          source_run=None if source is None else str(source),
+                          source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
+                          initial_theta_sha256=parent,
+                          raw_schedule=schedule,level=level))
+    if summary.exists():
+        report=read(summary);u=np.load(folder/'final_params.npz')['theta']
+        if io.digest(u)!=report['final_parameter_sha256'] or report['steps_completed']!=steps:
+            raise ValueError(f'Invalid completed stage {folder}')
+        return u,report
+    seed=stable(a.rng_seed,cfg['seed'],cfg['V'],level,str(folder.relative_to(Path(a.output).resolve())))
+    c=chain(t,sec,a,seed,0 if level=='raw' else None);h=[]
+    if (folder/'checkpoint.npz').exists():theta,h=io.restore(folder,theta,c,key)
+    else:io.save(folder,theta,c,h,key)
+    for i in range(len(h),steps):
+        phase=raw_schedule.phase(schedule,i) if schedule is not None else dict(samples=a.samples,learning_rate=a.lr,sr_shift=a.shift,stage=level)
+        theta,row=step(t,theta,c,cfg['V'],a,phase.get('train_samples',phase.get('samples')),phase['learning_rate'],phase['sr_shift'],
+                       a.eval_burn if i==0 else a.burn)
+        h.append(dict(step=i+1,stage=phase['stage'],**row))
+        io.save(folder,theta,c,h,key)
+        print(f'[slater] {cfg["seed"]} V={cfg["V"]} {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} dt={row["total_seconds"]:.3f}s',flush=True)
+    report=sampled_energy(t,theta,sec,cfg['V'],a,seed+1)
+    order=chain(t,sec,a,seed+2)
+    x,logs,_=order.draw(theta,a.order_samples,a.eval_burn,a.eval_thin)
+    obs=measure(t,theta,x,logs,sec,folder,a.chains,a.correlation_engine)
+    report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(theta),
+                  initial_parameter_sha256=parent,projection=None if level=='raw' else sec.description(),
+                  level=level)
+    io.save_npz(folder/'final_params.npz',theta=theta)
+    runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
+    return theta,report
+
+def row(report,folder,stageid,rank=None):
+    p=report.get('projection') or {};q=p.get('q') or [None,None]
+    target=report.get('momentum_seed') or {}
+    return {**report,'run_dir':str(folder),'sector_id':stageid,'sector_rank':rank,
+            'Q1':q[0],'Q2':q[1],'little_group_irrep':p.get('point'),'TR_real_component':p.get('time_reversal'),
+            'TR_phase':p.get('phase'),'target_Q':target.get('target_momentum'),'target_irrep':target.get('target_point')}
+
+def scan(a,seed):
+    rows=[];prev=None;prev_dir=None;diag=None
+    for ind,V in enumerate(a.V_values):
+        t,cfg=make(a,seed,V)
+        target=seed_plan(t.g,seed)
+        folder=Path(a.output).resolve()/f'V_{V:g}'.replace('.','p')/seed
+        folder.mkdir(parents=True,exist_ok=True)
+        raw=folder/'raw'
+        if prev is None or a.scan_mode=='independent':
+            if target is not None:
+                prev,diag=initialize(t,target,a.seed_amplitude,a.random_amplitude,branch_rng_seed(a.rng_seed,seed))
+            else:prev=t.initialize(seed,a.seed_amplitude,a.jitter,branch_rng_seed(a.rng_seed,seed));diag=None
+            prev_dir=None
+        cfg['momentum_seed']=diag
+        raw_plan=raw_schedule.plan(a,prev_dir is None,a.chains)
+        # Optional external raw-only run is copied through explicit input
+        # verification, never inferred from an incompatible PF checkpoint.
+        if a.start_raw_root:
+            source=Path(a.start_raw_root).resolve()/f'V_{V:g}'.replace('.','p')/seed/'raw'
+            src=read(source/'config.json');old=read(source/'summary.json')
+            if any(src.get(k)!=cfg.get(k) for k in ('geometry','L1','L2','Ns','Nf','t','t1','t2','V','seed','ansatz','backflow','jastrow_shells','rng_seed')):
+                raise ValueError('Imported raw model mismatch')
+            theta=np.load(source/'final_params.npz')['theta']
+            if io.digest(theta)!=old['final_parameter_sha256']:raise ValueError('Imported raw hash mismatch')
+            raw=source;report=old
+        else:theta,report=stage(a,t,cfg,prev,projectors(t.g,'off','none'),raw,raw_plan['steps'],'raw',prev_dir,raw_plan)
+        prev,prev_dir=theta.copy(),raw
+        rows.append(row(report,raw,None));write_scan(a,seed,rows)
+        if a.sector_mode=='raw-only':continue
+        dest=folder/'sector_search';dest.mkdir(exist_ok=True)
+        screenfile=dest/'raw_sector_screen.json'
+        ident=dict(raw_sha=io.digest(theta),samples=a.sector_screen_samples,chains=a.chains,
+                   sweep=a.micro,burn=a.eval_burn,thin=a.eval_thin,global_probability=a.global_probability,
+                   correction_span=a.correction_span,raw_burn=a.raw_burn,rng_seed=a.rng_seed)
+        if screenfile.exists():
+            data=read(screenfile)
+            if data.get('identity')!=ident:raise ValueError(f'Incompatible sector screen {screenfile}')
+        else:
+            allrows=enumerate_sectors(t.g)
+            c=chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
+            data=screen(t,theta,allrows,V,a.sector_screen_samples,c,a.eval_burn,a.eval_thin)
+            data.update(identity=ident,seed=seed,V=V,raw=str(raw))
+            runner.write_json(screenfile,data)
+        runner.write_csv(dest/'raw_sector_screen.csv',data['sectors'])
+        candidates=shortlist(data['sectors'],a.sector_budget,target)
+        runner.write_json(dest/'sector_coverage.json',dict(scheduled=[r['id'] for r in candidates],
+                        enumerated=len(data['sectors']),budget=a.sector_budget,shortlist=candidates))
+        for rank,r in enumerate(candidates):
+            candidate=dest/r['id'];candidate.mkdir(exist_ok=True)
+            sec=projectors(t.g,r['momentum'],r['point'])
+            paths=[];failed=[];complex_state=None
+            for i,jitter in enumerate((0.,.02,.08)):
+                if i==0 and r.get('weight')==0 and r.get('weight_error')==0:
+                    failed.append('exact-zero estimated raw support; begin jittered determinant');continue
+                state=candidate/f'complex_{i}'
+                u=theta.copy()
+                if jitter:
+                    rng=np.random.default_rng(stable(a.rng_seed,seed,V,r['id'],i))
+                    q,j,eta=t.unpack(u);q=q+jitter*(rng.normal(size=q.shape)+1j*rng.normal(size=q.shape))/np.sqrt(2*t.g.Ns)
+                    u=t.pack(q,j,eta)
+                try:
+                    best,rep=stage(a,t,cfg,u,sec,state,a.sector_steps,'sector_vap',raw)
+                    complex_state=state
+                    paths.append(dict(kind='complex',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
+                    rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
+                    break
+                except ValueError as e:
+                    if 'No nonzero projected starts' not in str(e):raise
+                    failed.append(str(e))
+            if complex_state is None:
+                runner.write_json(candidate/'sector_result.json',dict(complete=False,failed_starts=failed,sector=r))
+                continue
+            if a.tr and r['real_sector']:
+                for i,phase in enumerate((0.,np.pi/2)):
+                    trsec=projectors(t.g,r['momentum'],r['point'],True,float(phase));state=candidate/f'real_{i}'
+                    try:
+                        _,rep=stage(a,t,cfg,best,trsec,state,a.tr_steps,'time_reversal',complex_state)
+                        paths.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
+                        rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
+                    except ValueError as e:
+                        if 'No nonzero projected starts' not in str(e):raise
+                        failed.append(str(e))
+            # All candidates including complex reference remain eligible.
+            # A jittered start is explicitly recorded and must not be falsely
+            # represented as an identical parameter hash in the manifest.
+            selected=min(paths,key=lambda x:x['E_per_site'])
+            runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,
+                              best=selected,failed_starts=failed,raw=str(raw)))
+        write_scan(a,seed,rows)
+    if a.auto_scan:
+        from analyze_slater_symmetry_scan import collect
+        collect(Path(a.scan_root or a.output))
+
+def write_scan(a,seed,rows):
+    # Atomic CSV for analysis during active Slurm jobs.
+    root=Path(a.output).resolve();root.mkdir(parents=True,exist_ok=True)
+    tmp=root/f'slater_scan_{seed}.tmp';runner.write_csv(tmp,rows);tmp.replace(root/f'slater_scan_{seed}.csv')
+
+def parser():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--L1',type=int,default=2);p.add_argument('--L2',type=int,default=1)
+    p.add_argument('--t',type=float,default=1.);p.add_argument('--t1',type=float,default=-.5);p.add_argument('--t2',type=float,default=.5)
+    p.add_argument('--nf',type=int);p.add_argument('--filling',default='11/36')
+    p.add_argument('--V-values',nargs='+',type=float);p.add_argument('--V-min',type=float);p.add_argument('--V-max',type=float);p.add_argument('--V-step',type=float)
+    p.add_argument('--direction',choices=('up','down'),default='down');p.add_argument('--scan-mode',choices=('continuation','independent'),default='continuation')
+    p.add_argument('--seeds',nargs='+',default=PRESETS);p.add_argument('--random-seeds',type=int,default=-1,help='-1: one seed per TR-distinct physical q/irrep')
+    p.add_argument('--seed-index',type=int);p.add_argument('--list-seeds',action='store_true')
+    p.add_argument('--rng-seed',type=int,default=2026);p.add_argument('--seed-amplitude',type=float,default=.09)
+    p.add_argument('--random-amplitude',type=float,default=.5);p.add_argument('--jitter',type=float,default=.01)
+    p.add_argument('--backflow',choices=('none','bond'),default='bond');p.add_argument('--jastrow-shells',type=int,default=4)
+    p.add_argument('--raw-steps',type=int,default=200);p.add_argument('--continuation-steps',type=int,default=100)
+    p.add_argument('--raw-samples',type=int,default=8192);p.add_argument('--raw-lr',type=float);p.add_argument('--raw-shift',type=float)
+    raw_schedule.add_arguments(p)
+    p.add_argument('--sector-mode',choices=('all','raw-only'),default='all')
+    p.add_argument('--sector-steps',type=int,default=90);p.add_argument('--sector-screen-samples',type=int,default=4096)
+    p.add_argument('--sector-budget',type=int,default=2);p.add_argument('--tr-steps',type=int,default=40)
+    p.add_argument('--tr',action=argparse.BooleanOptionalAction,default=True)
+    p.add_argument('--samples',type=int,default=8192);p.add_argument('--eval-samples',type=int,default=16384)
+    p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--chains',type=int,default=32)
+    p.add_argument('--threads',type=int,default=3);p.add_argument('--micro',type=int,default=55)
+    p.add_argument('--thin',type=int,default=1);p.add_argument('--eval-thin',type=int,default=2)
+    p.add_argument('--burn',type=int,default=6);p.add_argument('--eval-burn',type=int,default=96)
+    p.add_argument('--raw-burn',type=int,default=64);p.add_argument('--global-probability',type=float,default=.01)
+    p.add_argument('--correction-span',type=int,default=1);p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
+    p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
+    p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
+    p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
+    p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
+    p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')
+    p.add_argument('--output',type=Path);p.add_argument('--scan-root',type=Path);p.add_argument('--start-raw-root',type=Path)
+    p.add_argument('--auto-scan',action=argparse.BooleanOptionalAction,default=True)
+    p.add_argument('--resume',action='store_true',help='Compatible stages are resumed automatically')
+    return p
+
+def main(argv=None):
+    p=parser();a=p.parse_args(argv)
+    if any(s.startswith('pf_') or s=='random_pair' for s in a.seeds):p.error('Slater-only: no pairing seeds')
+    t,cfg=make(a,'normal',0.)
+    count=len(roster(t.g)) if a.random_seeds==-1 else a.random_seeds
+    names=seed_candidates(a.seeds,count)
+    if a.list_seeds:
+        for i,name in enumerate(names):
+            r=seed_plan(t.g,name)
+            print(f'{i}\t{name}'+('' if r is None else f'\t{r["target_momentum"]}\t{r["target_point"]}\t{r["background"]}'))
+        return
+    if a.output is None:p.error('Supply --output')
+    if a.seed_index is not None:
+        if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
+        names=[names[a.seed_index]]
+    if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')
+    if any(n%a.chains or n<a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.raw_samples,a.sector_screen_samples)) or min(a.eval_samples,a.sector_screen_samples)<4*a.chains:p.error('Sample counts must be divisible by chains; eval/screen need >=4 frames')
+    if min(a.raw_steps,a.continuation_steps,a.sector_steps,a.tr_steps,a.sector_budget,a.burn,a.eval_burn,a.raw_burn)<0:p.error('Negative budget')
+    if not 0<=a.global_probability<1 or not 0<a.min_ess<=1 or min(a.lr,a.shift,a.radius,a.max_norm)<=0:p.error('Invalid optimization parameter')
+    for b in (True,False):raw_schedule.plan(a,b,a.chains)
+    opts=vars(a).copy();opts['default_v_range']=[1.5,4.,.2];a.V_values=runner.build_v_values(opts)
+    for seed in names:scan(a,seed)
+
+if __name__=='__main__':main()
