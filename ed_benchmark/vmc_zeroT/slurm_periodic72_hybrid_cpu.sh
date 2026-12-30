@@ -25,7 +25,7 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --rng-seed "${RNG_SEED:-2026}" --seed-amplitude "${SEED_AMPLITUDE:-0.09}" --jitter "${JITTER:-0.01}"
       --seed-index "$idx" --scan-mode "${SCAN_MODE:-continuation}" --direction "${DIRECTION:-down}"
       --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
-      --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --batch "${BATCH:-64}" --max-mib "${MAX_MIB:-8192}"
+      --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}" --batch "${BATCH:-64}" --max-mib "${MAX_MIB:-8192}"
       --raw-steps "${RAW_STEPS:-${ANCHOR_ITER:-120}}" --continuation-steps "${CONT_STEPS:-${CONT_ITER:-80}}"
       --raw-samples "${RAW_SAMPLES:-2048}" --raw-schedule "${RAW_SCHEDULE:-four-stage-decay}"
       --lr-decay-parts "${LR_DECAY_PARTS:-5}" --lr-decay-factor "${LR_DECAY_FACTOR:-0.8409}"
@@ -58,6 +58,7 @@ if [[ "${FINAL_CONTINUATION:-0}" == 1 ]]; then args+=(--final-continuation); fi
 if [[ -n "${FINAL_CONTINUATION_STEPS:-}" ]]; then args+=(--final-continuation-steps "$FINAL_CONTINUATION_STEPS"); fi
 if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
 if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
+if [[ -n "${RAW_SR_MIXED_ITERATIONS:-}" ]]; then args+=(--raw-sr-mixed-iterations "$RAW_SR_MIXED_ITERATIONS"); fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ "${AUTO_SCAN:-1}" == 0 ]]; then args+=(--no-auto-scan); fi

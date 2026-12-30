@@ -127,7 +127,8 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
         del z,j
         d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                               solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
-                              precondition_rank=getattr(a,'sr_precondition_rank',64))
+                              precondition_rank=getattr(a,'sr_precondition_rank',64),
+                              mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib)
         if not np.isfinite(d).all() or g@d < 0:
             raise FloatingPointError('Invalid projected SR direction')
         delta = -a.lr*d
@@ -329,6 +330,8 @@ def run(a):
         signature.pop('sr_blas_threads',None)
     if signature.get('sr_precondition_rank',64)==64:
         signature.pop('sr_precondition_rank',None)
+    if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
+    else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
         signature.pop('sector_jitter',None)
     if not signature.get('release_periodic72',False):
@@ -448,13 +451,15 @@ def main(argv=None):
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),
                        ('batch',16),('probes',0),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5),
-                       ('sr-blas-threads',0),('sr-precondition-rank',64)):
+                       ('sr-blas-threads',0),('sr-precondition-rank',64),('sr-mixed-iterations',0)):
         p.add_argument('--'+name,type=int,default=value)
     for name,value in (('shift',.05),('lr',.01),('max-norm',.25),('radius',.1),
                        ('cg-tol',1.e-6),('min-ess',.6),('global-probability',.01),
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if not 0<=a.sr_mixed_iterations<=3*a.cg_maxiter:
+        p.error('Early mixed SR iterations must be between 0 and 3*CG_MAXITER')
     if not np.isfinite(a.sector_jitter) or a.sector_jitter<0:
         p.error('sector-jitter must be finite and nonnegative')
     if a.sr_scratch_dir is not None and not a.sr_scratch_dir.is_dir():

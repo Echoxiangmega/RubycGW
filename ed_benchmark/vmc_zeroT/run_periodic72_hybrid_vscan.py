@@ -52,9 +52,10 @@ def namespace(a,level,steps,seed):
                  shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
                  probes=0,full_from=0,burn=a.raw_burn_steps)
-        for k in ('micro','thin'):
+        for k in ('micro','thin','sr_mixed_iterations'):
             value=getattr(a,'raw_'+k,None)
             if value is not None:d[k]=value
+    if not d.get('sr_mixed_iterations',0):d.pop('sr_mixed_iterations',None)
     return SimpleNamespace(**d)
 
 
@@ -426,6 +427,8 @@ def main(argv=None):
     parser.add_argument('--raw-shift',type=float);parser.add_argument('--raw-burn-steps',type=int,default=16)
     parser.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
     parser.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
+    parser.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
+    parser.add_argument('--raw-sr-mixed-iterations',type=int,help='Raw-only mixed SR iteration override')
     raw_schedule.add_arguments(parser)
     parser.add_argument('--sector-mode',choices=['all','raw-only','fixed'],default='all',
         help='Default: all physical momenta and little-group irreps; fixed is explicit legacy sector only')
@@ -473,6 +476,8 @@ def main(argv=None):
         seeds=[seeds[a.seed_index]]
     if a.start_periodic_run and len(seeds)!=1:parser.error('Existing periodic state requires a single seed')
     a.opts=staged.resolved(vars(a),dict(point='c3',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55))
+    if any(v is not None and not 0<=v<=300 for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):parser.error('Mixed SR iterations must be in 0..300')
+    if a.sr_mixed_iterations:a.opts['sr_mixed_iterations']=a.sr_mixed_iterations
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):parser.error('Invalid raw sampling override')
     if a.raw_samples%a.opts['chains'] or a.raw_samples<a.opts['chains'] or min(a.raw_steps,a.continuation_steps,a.release_steps)<0:
         parser.error('Invalid raw/release iteration or sample counts')

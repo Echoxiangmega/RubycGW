@@ -711,7 +711,7 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
 
 def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                  solver='cg',dual_max_rows=2048,progress=None,sample_force=None,
-                 preconditioner='auto',precondition_rank=64):
+                 preconditioner='auto',precondition_rank=64,mixed_until=0,mixed_max_mib=None):
     """Solve SR with checked residuals and, on failure, stronger damping.
 
     A fixed absolute shift can disappear numerically when rare near-node
@@ -727,6 +727,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         if solver=='woodbury':
             raise ValueError('Packed derivatives support checked CG only')
         solver = 'cg'
+    if not isinstance(mixed_until,(int,np.integer)) or not 0<=mixed_until<=3*maxiter:
+        raise ValueError('Early mixed SR iterations must be in [0,3*maxiter]')
     if preconditioner not in ('auto','diagonal','sample-lowrank') or precondition_rank < 1:
         raise ValueError('Invalid SR preconditioner/rank')
     p = len(gradient)
@@ -740,7 +742,10 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         # The holomorphic representation needs only a half-width complex
         # factor. Avoid hundreds of badly conditioned parameter CG iterations.
         try:
-            return jac.primal_direction(gradient,shift,tol,progress)
+            direction,info=jac.primal_direction(gradient,shift,tol,progress)
+            if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
+                                       sr_mixed_skip_reason='direct_primal_solver')
+            return direction,info
         except (np.linalg.LinAlgError,FloatingPointError) as error:
             fallback_reason = str(error)
             if progress:progress(0,1,'Compact Cholesky guard: falling back to checked CG')
@@ -748,11 +753,15 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         from unrestricted_sr import woodbury_direction
         design = jac if real_design else np.concatenate([jac.real,jac.imag])
         try:
-            return woodbury_direction(design,gradient,shift,tol,progress,sample_force=sample_force)
+            direction,info=woodbury_direction(design,gradient,shift,tol,progress,sample_force=sample_force)
+            if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
+                                       sr_mixed_skip_reason='direct_woodbury_solver')
+            return direction,info
         except (np.linalg.LinAlgError,FloatingPointError) as error:
             fallback_reason = str(error)
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
     sample_fallback = None
+    mixed_retry = None
     sample_initial = None
     sample_initial_residual = None
     sample_iterations_before_fallback = None
@@ -762,8 +771,23 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         from unrestricted_sr import sample_cg_direction,SampleSRConvergenceError
         design = jac if real_design else np.concatenate([jac.real,jac.imag])
         try:
-            direction,info = sample_cg_direction(design,gradient,sample_force,shift,tol,
-                maxiter,precondition_rank,progress)
+            if mixed_until:
+                try:
+                    direction,info=sample_cg_direction(design,gradient,sample_force,shift,tol,
+                        maxiter,precondition_rank,progress,mixed_until,mixed_max_mib)
+                except (ValueError,np.linalg.LinAlgError,FloatingPointError,MemoryError,TypeError) as error:
+                    # A failed inexact attempt is never permission to modify
+                    # the physical damping. Retry the original exact sample
+                    # solver at precisely the same requested shift.
+                    mixed_retry=str(error)
+                    if progress:progress(0,1,'Mixed SR accuracy guard: retrying exact sample CG')
+                    direction,info=sample_cg_direction(design,gradient,sample_force,shift,tol,
+                        maxiter,precondition_rank,progress)
+                    info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
+                                sr_mixed_retry_exact=mixed_retry)
+            else:
+                direction,info=sample_cg_direction(design,gradient,sample_force,shift,tol,
+                    maxiter,precondition_rank,progress)
             info['sr_woodbury_fallback'] = fallback_reason
             return direction,info
         except (ValueError,np.linalg.LinAlgError,FloatingPointError) as error:
@@ -817,7 +841,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         # SciPy can report maxiter despite convergence on the final iteration.
         if info >= 0 and np.isfinite(residual) and residual <= target:
             if progress:progress(1,1,f'SR CG complete: iterations={count[0]}, residual={residual:.3g}')
-            return direction,dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
+            info_out=dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
                 sr_solver_used='cg',sr_cg_space='parameter',sr_preconditioner='diagonal',
                 sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason,
                 sr_sample_warm_start=sample_initial is not None,
@@ -827,6 +851,11 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
                 sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,
                 sr_relative_shift=relative_shift,sr_shift_requested=shift)
+            if mixed_until:
+                info_out.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
+                                sr_mixed_skip_reason='exact_parameter_solver',
+                                sr_mixed_retry_exact=mixed_retry)
+            return direction,info_out
     raise RuntimeError(f'SR CG failed after adaptive damping: info={info}, '
                        f'relative residual={residual:g}; checkpoint is preserved; '
                        'resume with larger --cg-maxiter or --sr-shift')

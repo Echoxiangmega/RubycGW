@@ -248,3 +248,9 @@ CO-even 密度 proxy ESS 从 sweep124 的371提高到 sweep248 的915，
 PF 从971提高到2779。因此不建议为了省时间把所有投影阶段 sweep
 降为55；raw 根据接受/混合情况可用55，投影124起步，
 必要时更长。原始能量和密度 mixing 数据在 reference_results。
+
+可选 `SR_MIXED_ITERATIONS=300` / `RAW_SR_MIXED_ITERATIONS=300`
+也传递给独立 Slater 的公共 SR 求解器，仅在实际采用 sample-CG
+时使用 early 单精度矩阵向量乘积，最终原始 FP64 方程严格验收。
+默认 0，旧计算不变；内存不足或数值不满足时自动退回全精度。
+需要新的 OUT_ROOT 来改变数值优化路径。

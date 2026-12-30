@@ -71,7 +71,7 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
         del z,j
         direction,info=sr_direction(d,g,shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                              solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
-                             precondition_rank=a.sr_precondition_rank)
+                             precondition_rank=a.sr_precondition_rank,mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib)
         if not np.isfinite(direction).all() or g@direction<0:raise FloatingPointError('Invalid SR direction')
         delta=-lr*direction
         delta*=min(1.,a.max_norm/max(np.linalg.norm(delta),1e-300),
@@ -117,7 +117,7 @@ def stage_options(a,level):
     # do not leak into an old stage key when the effective values match.
     opts=SimpleNamespace(**vars(a))
     if level=='raw':
-        for k in ('micro','thin'):
+        for k in ('micro','thin','sr_mixed_iterations'):
             value=getattr(a,'raw_'+k,None)
             if value is not None:setattr(opts,k,value)
     return opts
@@ -130,10 +130,11 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
+    if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
@@ -149,6 +150,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
         runner.write_json(conf,dict(cfg,stage_key=key,steps=steps,projection=None if level=='raw' else physical.description(),
                           restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,
                           computed_images=len(sec.coeff),sampling_micro=a.micro,sampling_thin=a.thin,
+                          sampling_sr_mixed_iterations=getattr(a,'sr_mixed_iterations',0),
                           source_run=None if source is None else str(source),
                           source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
                           initial_theta_sha256=parent,
@@ -182,7 +184,8 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     report.update(cfg,**obs,steps_completed=steps,final_parameter_sha256=io.digest(full),
                   initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
                   restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
-                  order_stage_samples=order_budget,level=level,sampling_micro=a.micro,sampling_thin=a.thin)
+                  order_stage_samples=order_budget,level=level,sampling_micro=a.micro,sampling_thin=a.thin,
+                  sampling_sr_mixed_iterations=getattr(a,'sr_mixed_iterations',0))
     io.save_npz(folder/'final_params.npz',theta=full)
     if chart is not None:io.save_npz(folder/'reduced_params.npz',theta=theta)
     runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
@@ -415,6 +418,8 @@ def parser():
     p.add_argument('--global-filter',action=argparse.BooleanOptionalAction,default=False)
     p.add_argument('--correction-span',type=int,default=1);p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
+    p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
+    p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
     p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
@@ -441,6 +446,7 @@ def main(argv=None):
     if a.seed_index is not None:
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
+    if any(v is not None and not 0<=v<=3*a.cg_maxiter for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):p.error('Invalid mixed SR iterations (0..3*CG_MAXITER)')
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):p.error('Invalid raw sampling override')
     if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')
     if any(n%a.chains or n<a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.raw_samples,a.sector_screen_samples)) or min(a.eval_samples,a.sector_screen_samples)<4*a.chains:p.error('Sample counts must be divisible by chains; eval/screen need >=4 frames')

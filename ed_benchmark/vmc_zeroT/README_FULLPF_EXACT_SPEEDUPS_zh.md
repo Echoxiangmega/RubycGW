@@ -128,3 +128,19 @@ raw 内层复用占据 mask 和候选 backflow 行缓冲，只更新源/目的
 （144 11.50→11.03s，288 22.57→22.86s）。这只是采样核耗时，
 不是每一步 VAP 的倍数。验证和原始记录在
 `reference_results/slater_symmetry_speedups_20261231/pf_rowcache_8192.jsonl`。
+
+### 可选的 early mixed SR（默认关闭）
+
+`SR_MIXED_ITERATIONS=300`（或仅 raw 用
+`RAW_SR_MIXED_ITERATIONS=300`）在前若干 sample-CG 迭代中使用
+单精度的紧凑 Jacobian 副本；原始 FP64 力、阻尼、完整残差验收
+和能量控制不变。低精度结果在接受前用原矩阵校正并检查，
+超出 `MAX_MIB`、溢出或未收敛时自动回到原 shift 的 exact solver。
+只影响可进入 sample-CG 的情形。默认 0 不改变旧 checkpoint key；
+非默认数值轨迹允许有求解容差内差异，建议新 OUT_ROOT。
+实际 288 raw 8192 步 54.70→53.07s（SR26.27→24.21s），
+144 full TR VAP 39.32→38.72s（SR .773→.616s），原方程残差均 <1e-6、
+同一采样终点与初始能量，更新差约 1e-7 相对；额外内存约640/182 MiB。
+因此只在 SR 成为明显瓶颈且有多余内存时建议尝试，不默认开启。
+`reference_results/sr_preconditioners_20261231/` 有固定设计/实际整步记录
+与失败重试、内存/溢出检查及原 SR 回归。

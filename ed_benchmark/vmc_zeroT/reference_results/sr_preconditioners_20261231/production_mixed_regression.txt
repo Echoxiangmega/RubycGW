@@ -1,0 +1,13 @@
+complex mixed exact residual 1.2964265711931599e-08 memory skip exact
+realTR mixed exact residual 1.0387716973517465e-11 memory skip exact
+mixed failure retried exact shift; FP32 overflow rejected
+ill-conditioned complex checked residual 2.4983681521458316e-08 shift 0.05 mixed 0
+ill-conditioned TR checked residual 9.967351074860268e-07 shift 0.05 mixed 200
+complex (48, 87) gram_cholesky residual 5.791930893211289e-09 direction relative error 4.0453033778978556e-09
+complex (32, 12) svd residual 2.556174986660382e-09 direction relative error 1.0667467555053234e-09
+realTR (24, 87) gram_cholesky residual 2.6517851949409273e-16 direction relative error 1.3818030637201922e-14
+realTR (16, 12) svd residual 1.424217742045348e-09 direction relative error 2.0060320269000474e-10
+warm sample fallback fixed shift, iterations 1
+ill-conditioned guard, sample iterations 4, adaptive shift 0.5 residual 5.419892661832262e-09
+auto dual-gap complex (54, 171) residual 2.920817131070194e-10
+auto dual-gap realTR (27, 171) residual 5.101869397647626e-10

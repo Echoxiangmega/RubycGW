@@ -153,6 +153,7 @@ def train_args(a,s,source,out,seed):
                 'correction_span','probes','eval_probes','full_from','micro','max_mib','sr_scratch_dir','batch','sr_blas_threads','sr_precondition_rank'):
         if a[key] is not None:
             args+=['--'+key.replace('_','-'),a[key]]
+    if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
     for key in ('global_filter','local_filter'):
         if a[key]:
             args+=['--'+key.replace('_','-')]
@@ -303,9 +304,12 @@ def main(argv=None):
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--release-steps',type=int,default=12)
     p.add_argument('--intermediate-order-samples',type=int,default=2048)
+    p.add_argument('--sr-mixed-iterations',type=int,default=0)
     add_options(p)
     opts=vars(p.parse_args(argv))
     a=resolved(opts)
+    if not 0<=opts['sr_mixed_iterations']<=300:p.error('Mixed SR iterations must be in 0..300')
+    if opts['sr_mixed_iterations']:a['sr_mixed_iterations']=opts['sr_mixed_iterations']
     if opts['sector_mode']=='fixed':
         print('[WARNING] Fixed-sector VAP: not a cross-sector ground-state search',flush=True)
         run_workflow(opts['raw'],opts['output'],a)

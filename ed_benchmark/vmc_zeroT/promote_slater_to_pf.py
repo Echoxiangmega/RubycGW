@@ -105,7 +105,7 @@ def main(argv=None):
     parser.add_argument('--eval-thin',type=int,default=2);parser.add_argument('--burn',type=int,default=6)
     parser.add_argument('--eval-burn',type=int,default=96);parser.add_argument('--raw-burn',type=int,default=64)
     parser.add_argument('--lr',type=float,default=.01);parser.add_argument('--shift',type=float,default=.05)
-    parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--max-mib',type=int,default=8192)
+    parser.add_argument('--sr-mixed-iterations',type=int,default=0);parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--max-mib',type=int,default=8192)
     parser.add_argument('--seed',type=int,default=929011);parser.add_argument('--resume',action='store_true')
     a=parser.parse_args(argv)
     root=a.output.resolve()
@@ -127,7 +127,7 @@ def run_locked(a,root):
               '--sector-budget',str(a.sector_budget),'--screen-samples',str(a.screen_samples),
               '--order-samples',str(a.order_samples),'--intermediate-order-samples',str(a.intermediate_order_samples),
               '--sr-blas-threads',str(a.threads),'--no-auto-scan']
-        for k in ('threads','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','max_mib','seed'):
+        for k in ('threads','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
             args+=['--'+k.replace('_','-'),str(getattr(a,k))]
         return sector_main(args)
     p=audit['source_projection'];q='off' if not p or p['q'] is None else ','.join(str(v) for v in p['q'])
@@ -135,7 +135,7 @@ def run_locked(a,root):
           '--point','none' if not p else p['point'],'--phase',str(0. if not p else p['phase']),
           '--control','energy','--sr-blas-threads',str(a.threads)]
     if p and p['time_reversal']:args+=['--tr']
-    for k in ('threads','steps','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','max_mib','seed'):
+    for k in ('threads','steps','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
         args+=['--'+k.replace('_','-'),str(getattr(a,k))]
     if a.resume:args+=['--resume','--reuse-complete']
     return vap.main(args)

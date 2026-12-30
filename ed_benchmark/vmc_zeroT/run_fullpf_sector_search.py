@@ -460,8 +460,10 @@ def main(argv=None):
     p.add_argument('--defer-release',action=argparse.BooleanOptionalAction,default=True)
     p.add_argument('--intermediate-order-samples',type=int,default=2048,help='Intermediate correlation samples; full order-samples for best measured candidate')
     p.add_argument('--release-jitter',type=float,default=.005)
+    p.add_argument('--sr-mixed-iterations',type=int,default=0)
     staged.add_options(p)
     z=p.parse_args(argv)
+    if not 0<=z.sr_mixed_iterations<=300:p.error('Mixed SR iterations must be in 0..300')
     if z.write_plan is not None:
         if z.raw_root is None:p.error('--write-plan needs --raw-root')
         return build_plan(z.raw_root,z.write_plan,z.V,z.seeds)
@@ -469,6 +471,7 @@ def main(argv=None):
         if z.plan is None:p.error('--write-shortlist-plan requires --plan')
         return build_shortlist_plan(z.plan,z.write_shortlist_plan,z.sector_budget)
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
+    if z.sr_mixed_iterations:a['sr_mixed_iterations']=z.sr_mixed_iterations
     a.update(release_jitter=z.release_jitter,release_steps=z.release_steps,defer_release=z.defer_release,
              intermediate_order_samples=z.intermediate_order_samples)
     if z.release_steps<1 or z.intermediate_order_samples<a['chains'] or z.intermediate_order_samples%a['chains'] or z.sector_steps<1 or z.screen_samples<4*a['chains'] or z.screen_samples%a['chains'] or z.sector_budget<0 or not np.isfinite(z.release_jitter) or z.release_jitter<=0:

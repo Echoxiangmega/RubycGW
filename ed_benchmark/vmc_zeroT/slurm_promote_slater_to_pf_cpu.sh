@@ -18,7 +18,7 @@ args=("$SOURCE_RUN" --output "$OUT_ROOT" --threads "${SLURM_CPUS_PER_TASK:-3}"
       --steps "${STEPS:-60}" --samples "${SAMPLES:-8192}" --eval-samples "${EVAL_SAMPLES:-65536}"
       --chains "${CHAINS:-32}" --micro "${SWEEP_SIZE:-124}" --thin "${THIN:-1}" --eval-thin "${EVAL_THIN:-2}"
       --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}" --eval-burn "${EVAL_BURN:-96}" --raw-burn "${RAW_BURN:-64}"
-      --seed "${RNG_SEED:-929011}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --max-mib "${MAX_MIB:-8192}")
+      --seed "${RNG_SEED:-929011}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}" --max-mib "${MAX_MIB:-8192}")
 if [[ "${RESUME:-0}" == 1 ]]; then args+=(--resume);fi
 if [[ "${ALL_SECTORS:-0}" == 1 ]]; then
     args+=(--all-sectors --sector-budget "${SECTOR_BUDGET:-2}" --screen-samples "${SECTOR_SCREEN_SAMPLES:-4096}"

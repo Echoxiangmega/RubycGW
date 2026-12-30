@@ -37,3 +37,34 @@ patch -o /tmp/unrestricted_sr_sketch_experimental.py unrestricted_sr.py < "$D"/s
 PYTHONPATH="$PWD:/tmp:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1 \
 python "$D"/benchmark_pf_sr_early_mixed_experimental.py --output /tmp/mixed.json
 ```
+
+## Optional guarded production path
+
+The early-mixed variant was refined into an opt-in setting
+`SR_MIXED_ITERATIONS=300` (or raw-only `RAW_SR_MIXED_ITERATIONS=300`).
+Default zero reproduces the existing exact solver. Compact complex and
+real-TR designs copy only the matrix-vector operator in single precision
+for early Krylov iterations, and the original FP64 force, preconditioner,
+damping and residual equation are retained. Reproject an accepted mixed
+direction through the original matrix or explicitly restart in FP64.
+A memory cap or unsupported/overflowing FP32 copy skips this option;
+an unsuccessful mixed solve retries the original exact sample CG at
+the same shift *before* ordinary checked fallback. No approximation of
+the accepted energy or the physical group projection is performed.
+
+Actual matched entire-step tests, 8192 samples, 32 chains, sweep124,
+3 CPU, V/t=4, requested shift .05:
+- 288 raw72-chart: 54.70 -> 53.07 s full step; SR 26.27 -> 24.21 s;
+  exact same sampled endpoint and energy, relative update difference
+  5.71e-7, original FP64 residual6.77e-7, extra FP32 copy 639.5 MiB.
+- 144 released full 48-image Q=(0,1/2)/A1/TR: 39.32 -> 38.72 s full;
+  SR .773 -> .616 s; exact same sampled endpoint/initial E and
+  relative update difference2.24e-7, original residual4.16e-7,
+  extra copy181.5 MiB. The release perturbation is the benchmark's
+  explicit full-parameter noise, not a claim of a trained ground state.
+
+The whole-step improvements are modest; the larger SR-only improvement
+seen in the previous fixed-pool experiments is not a universal wall
+speedup. Keep this optional when SR is a meaningful fraction of cost.
+Synthetic full dense-reference, both compact layouts, overflow/memory
+guards, forced exact retry and original ill-conditioned regressions pass.
