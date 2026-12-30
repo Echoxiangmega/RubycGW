@@ -147,7 +147,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                     sign=1 if sites[ti,0]%6//3==sites[tj,0]%6//3 else -1
                                     js[b,1]+=sign*v
                                     if ti==tj:js[b,2]+=v
-    js/=len(anchors)*nt
+    if len(anchors):js/=len(anchors)*nt
     return means,hops,gram,js
 
 def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_only=False):

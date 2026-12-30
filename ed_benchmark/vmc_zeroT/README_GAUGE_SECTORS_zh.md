@@ -109,3 +109,37 @@ delete-one jackknife 能差（保留两者的统计协方差）。
 144-site V=4 Slater raw LC 的新 1024 样本复核中，sg_A1、sg_B1 权重
 0.4667 和 0.4762，母扇区恒等式权重残差 <4.6e-16、能量分子残差
 <1.8e-16；PAV 能差 −0.000488±0.000837 t/site，不能区分。
+
+### LC 对称性恢复后的双态矩阵元
+
+有限系统的对称性本征态中 LC 的一阶期望可以为零。进一步计算
+$\langle A|L_-|B\rangle$，其中
+$L_\pm=(\sum_A J_A\pm\sum_B J_B)/(N_\triangle |t|/\sqrt3)$
+且 $J$ 为每三角形三条键平均流，归一化与 q=0 competition_structure
+完全一致。144-site signed C2 下 L_- 为奇，L_+ 为偶；普通 mirror m60
+下 L_- 为偶，L_+ 为奇。这可由实际一体算符矩阵逐项检验，不依赖
+假定的点群标签。sg_A1 和 sg_B1 的 LC opposite 非对角元允许、LC same
+非对角元禁止。两个独立固定态通过双分布的 bridge normalization 在同一
+混合样本中测量矩阵元，两种 Hermitian 形式平均、链 jackknife 给误差。
+投影节点计算实际算符作用，不将零振幅乘以无穷局域值；相位任意，模不变。
+同时输出 q=0 CO even/odd 两分量和 CDW 轨道密度矩阵元。
+```bash
+SOURCE_A=results/signed_A1/state SOURCE_B=results/signed_B1/state \
+  OUT_ROOT=results/lc_doublet EVAL_SAMPLES=8192 \
+  sbatch ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_lc_transition_cpu.sh
+```
+小 Fock 空间直接检验 Slater/PF 不同扇区的矩阵元（包括 264/252 个投影
+节点、非零 LC 0.102062i），最大差 <7e-17。
+
+实际 144-site, 44 粒子, V=4 两个已独立优化 16 步的 signed Slater
+complex LC 态，8192 独立能量样本分别为 −0.3526298±0.000201、
+−0.3525730±0.000177 t/site，能差未分辨。独立双分布 4096 samples/态的
+energy bridge 同样未分辨 Δ(B1−A1)=+0.0002405±0.0003080。
+混合矩阵元独立 4096 samples/态测得
+|<A1|L_-|B1>|=0.63125±0.00178，平方 0.39848±0.00225；
+|<A1|L_+|B1>| 约 0.00009，与 0 一致。
+两者总 q=0 LC opposite structure factors 分别 0.42626±0.01181 与
+0.40247±0.00770；矩阵元平方约占这两者的 93.5% 和 99.0%（不能拿它与
+已扣局域项的 intertriangle 数值作严格 sum rule）。这支持存在一对
+LC opposite 对称恢复竞争态，但不是热力学极限长程序、全局基态或
+SC 序的证明。分开 direct/reverse 的有限抽样值连同误差和相位都存档。

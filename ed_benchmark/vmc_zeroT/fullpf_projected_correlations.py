@@ -292,7 +292,7 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                                     sign = 1 if sites[ti,0]%6//3 == sites[tj,0]%6//3 else -1
                                     jseconds[b,1] += sign*v
                                     if ti==tj:jseconds[b,2] += v
-    jseconds /= len(anchors)*nt
+    if len(anchors):jseconds /= len(anchors)*nt
     return jm,hops,gram,jseconds
 
 
