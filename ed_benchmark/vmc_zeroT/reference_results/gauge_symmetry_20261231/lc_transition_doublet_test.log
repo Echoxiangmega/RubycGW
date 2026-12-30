@@ -1,0 +1,3 @@
+PASS mixed LC Fock sg_E1 sg_E2 sparse False nodes 84 36 LC opposite (-0.02295468914724487+0.005999175771056069j) errors 2.501853776554201e-17 1.3985787785349405e-17
+PASS mixed LC Fock sg_E2 sg_E1 sparse True nodes 264 252 LC opposite 0.10206207261596571j errors 1.1583563642726333e-17 6.942020198524743e-17
+PASS distinct real central sectors: LC-carrying trial superpositions and mean energy

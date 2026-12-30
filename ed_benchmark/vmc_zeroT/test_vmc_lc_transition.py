@@ -5,7 +5,7 @@ from fullpf_gauge_symmetry import gauge_projectors,gauge_sectors
 from test_fullpf_gauge_symmetry import fock_projector
 from slater_correlations import embedded
 from remeasure_vmc_pair_bridge import prepare_state
-from remeasure_vmc_lc_transition import local_lc,node_lc,mixture_components,lc_geometry,diagonal_modes
+from remeasure_vmc_lc_transition import local_lc,node_lc,mixture_components,lc_geometry,diagonal_modes,real_doublet_diagnostic
 from observables import op_sum
 
 def check(sparse=False):
@@ -56,4 +56,13 @@ def check(sparse=False):
     np.testing.assert_allclose(prob@(a[ids,None]*diag),(v.conj()*w)@diag/np.sqrt(Z0*Z1),atol=2e-8)
     print('PASS mixed LC Fock',p.point,q.point,'sparse',sparse,'nodes',np.sum(~pa[4]),np.sum(~pb[4]),
           'LC opposite',exp[1],'errors',np.max(abs(prob@b[ids]-exp)),np.max(abs(prob@c[ids]-exp)),flush=True)
-if __name__=='__main__':check();check(sparse=True)
+def check_doublet():
+    a=dict(projection=dict(q=[0,.5],point='sg_A1',time_reversal=True,gauge_compensated=True),prior_E_per_site=-.3,prior_error_per_site=.01)
+    b=dict(projection=dict(q=[0,.5],point='sg_B1',time_reversal=True,gauge_compensated=True),prior_E_per_site=-.32,prior_error_per_site=.01)
+    d=real_doublet_diagnostic(dict(source_a=a,source_b=b,LC_opposite=dict(real=0,imag=.6,abs_error=.02)))
+    assert abs(d['positive_current_relative_phase']+np.pi/2)<1e-12
+    assert abs(d['trial_superposition_E_per_site']+.31)<1e-12
+    assert abs(d['nominal_cost_above_lower_parent']-.01)<1e-12
+    b['projection']['point']='lg_B1';assert real_doublet_diagnostic(dict(source_a=a,source_b=b,LC_opposite=dict(real=0,imag=.6))) is None
+    print('PASS distinct real central sectors: LC-carrying trial superpositions and mean energy')
+if __name__=='__main__':check();check(sparse=True);check_doublet()

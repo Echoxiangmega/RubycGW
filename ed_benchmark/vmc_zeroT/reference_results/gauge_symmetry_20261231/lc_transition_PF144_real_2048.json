@@ -268,5 +268,16 @@
     }
   },
   "seconds": 346.1650003020004,
-  "normalization": "LC J/(abs(t)/sqrt(3)), sum signed triangles / Ntriangle, q=0; phase arbitrary, magnitude invariant"
+  "normalization": "LC J/(abs(t)/sqrt(3)), sum signed triangles / Ntriangle, q=0; phase arbitrary, magnitude invariant",
+  "real_doublet_variational_span": {
+    "orthogonal_real_central_sectors": true,
+    "positive_current_relative_phase": -1.5707963267948966,
+    "negative_current_relative_phase": 1.5707963267948966,
+    "LC_opposite_magnitude": 0.6226200700877979,
+    "LC_opposite_magnitude_error": 0.0026159700633466526,
+    "trial_superposition_E_per_site": -0.353581346197946,
+    "nominal_cost_above_lower_parent": 0.00015466863437582634,
+    "independent_SE_estimate": 0.00015119836861154513,
+    "note": "Normalized equal-amplitude two-state linear combinations; H offdiagonal is zero by distinct central spatial irreps. No new PF VAP, no ground-state or gap claim. Error assumes independent parent energy estimates; may be correlated."
+  }
 }

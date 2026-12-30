@@ -219,3 +219,15 @@ sector 必然为基态。两者的时间反演和 signed C2 quantum residual
 非对角元贡献约95.6%和91.5%。LC same 平方约2.2×10^-8，
 CO even/odd 矢量模²约8.5×10^-5/1.3×10^-5（相对 LC 的贡献均很小），
 CDW odd 约1.5×10^-7。这与 Slater 的有限尺寸双态结果相互支持。
+
+对上述两个 **实** signed PF trial 态，因不同 central signed irrep，其
+正交关系严格成立且 H 的非对角元恰为零。若相位约定使 LC matrix
+element 为 iM，则归一化相对 ±i 的线性组合（并非单个新优化 PF）
+具有相反的均匀 LC opposite 期望 ±M，仍保持同一 Q=(0,1/2)，
+破坏 signed C2 与 spinless TR。中心数值 M≈0.623，两个组合的
+能量相同，恰为两试探态能量平均 −0.353581 t/site；相对较低母态
+的名义成本 0.000155±0.000151 t/site（按独立母态能量误差估算，
+若协方差非零需相应修正）。这在有限系统直接说明了恢复对称性
+如何隐藏一阶 LC 期望。不是已分辨的能隙、低能谱证明或确切基态，
+也不等同于单一 PF trial family；脚本对不同实 central irrep 才输出
+real_doublet_variational_span。

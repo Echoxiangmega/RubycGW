@@ -163,6 +163,34 @@ def report(lp0,lp1,L0,L1,node0,node1,indices,n,chains,zref,diagonal=None):
             out[key]=dict(abs=float(value),abs_squared=float(value**2),abs_error=se(vjk),abs_squared_error=se(vjk**2))
     return out
 
+def real_doublet_diagnostic(out):
+    """Two-state Ritz span, only for distinct central real sectors at same Q.
+
+    The measured off-diagonal current fixes opposite-current linear
+    combinations. Orthogonality and zero H off-diagonal follow from
+    inequivalent central spatial irreps; a mixed ordinary/signed label or
+    an arbitrary pair of differently projected states does not suffice.
+    """
+    a=out['source_a'];b=out['source_b'];p=a.get('projection');q=b.get('projection')
+    if not p or not q or p.get('q') is None or q.get('q') is None:return None
+    if not p.get('time_reversal') or not q.get('time_reversal'):return None
+    if not np.allclose(p['q'],q['q'],rtol=0,atol=1e-12):return None
+    label=p.get('point','');other=q.get('point','')
+    if label==other or label[:3]!=other[:3] or label[:3] not in ('sg_','lg_'):return None
+    if bool(p.get('gauge_compensated'))!=bool(q.get('gauge_compensated')):return None
+    m=out['LC_opposite'];z=complex(m['real'],m['imag'])
+    if abs(z)==0:return None
+    e0=float(a['prior_E_per_site']);e1=float(b['prior_E_per_site'])
+    s0=a.get('prior_error_per_site');s1=b.get('prior_error_per_site')
+    se=.5*float(np.hypot(s0,s1)) if s0 is not None and s1 is not None else None
+    phase=float(-np.angle(z))
+    return dict(orthogonal_real_central_sectors=True,
+        positive_current_relative_phase=phase,negative_current_relative_phase=float((phase+np.pi+np.pi)%(2*np.pi)-np.pi),
+        LC_opposite_magnitude=float(abs(z)),LC_opposite_magnitude_error=m.get('abs_error'),
+        trial_superposition_E_per_site=(e0+e1)*.5,
+        nominal_cost_above_lower_parent=abs(e0-e1)*.5,independent_SE_estimate=se,
+        note='Normalized equal-amplitude two-state linear combinations; H offdiagonal is zero by distinct central spatial irreps. No new PF VAP, no ground-state or gap claim. Error assumes independent parent energy estimates; may be correlated.')
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source-a',type=Path,required=True);p.add_argument('--source-b',type=Path,required=True)
@@ -189,6 +217,8 @@ def main():
                unique_roots=len(pa[0]),nodes_A=int(np.sum(~pa[4])),nodes_B=int(np.sum(~pb[4])),
                bridge=diag,operator_symmetry=lc_symmetry_characters(sa[1]),seconds=time.perf_counter()-start,
                normalization='LC J/(abs(t)/sqrt(3)), sum signed triangles / Ntriangle, q=0; phase arbitrary, magnitude invariant')
+    diagnostic=real_doublet_diagnostic(out)
+    if diagnostic is not None:out['real_doublet_variational_span']=diagnostic
     runner.write_json(a.output/'summary.json',out)
     print(json.dumps({k:out[k] for k in ('LC_same','LC_opposite','CO_even','CO_odd','CDW_odd','overlap','bridge','hermiticity_discrepancy')},indent=2),flush=True)
 if __name__=='__main__':main()
