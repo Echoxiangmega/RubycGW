@@ -86,7 +86,7 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     selected *= inverse_root[:,None]
     # Woodbury with the small positive Gram matrix produces the same
     # column-block preconditioner as the tall SVD. Since its eigenvalues
-    # are at least one, trace-1 is an upper bound on its condition number.
+    # are at least one, the trace is an upper bound on its condition number.
     # Use the original SVD if the Gram is poorly scaled or fails Cholesky.
     gram = selected.T@selected
     gram.flat[::len(gram)+1] += 1.

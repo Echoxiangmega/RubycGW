@@ -24,11 +24,15 @@ def main():
     parser.add_argument('--thin',type=int,default=1)
     parser.add_argument('--threads',type=int,default=1)
     parser.add_argument('--repeats',type=int,default=3)
+    parser.add_argument('--control',choices=['overlap','energy'],default='overlap')
+    parser.add_argument('--global-probability',type=float,default=.01)
     parser.add_argument('--projector',choices=['translation','physical'],default='translation',
                         help='Translation+TR at Gamma, or actual little-group A1/identity at Gamma')
     parser.add_argument('--phases',nargs='+',choices=['raw','projected','release'],default=['raw','projected'])
     a=parser.parse_args()
-    if a.samples<a.chains or a.samples%a.chains or min(a.chains,a.micro,a.threads,a.repeats,a.thin)<1 or a.burn<0:
+    if (a.samples<a.chains or a.samples%a.chains
+            or min(a.chains,a.micro,a.threads,a.repeats,a.thin)<1 or a.burn<0
+            or not 0<=a.global_probability<1):
         parser.error('Invalid sampling budget')
     if a.output.exists():raise FileExistsError(a.output)
     for k in ('OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','OMP_NUM_THREADS'):
@@ -41,6 +45,14 @@ def main():
     from fullpf_symmetry import projectors,little_irreps
     from run_fullpf_vap import step,sampler
     import hashlib
+    # Compile optional streaming reductions on a tiny array before timing
+    # the larger budgets which actually select them.
+    import fullpf_sr,fullpf_projected
+    if hasattr(fullpf_sr,'_norms_once'):
+        fullpf_sr._norms_once(np.ones((4,4),complex))
+        fullpf_sr._norms_once(np.ones((4,4)))
+    if hasattr(fullpf_projected,'_center_scale'):
+        fullpf_projected._center_scale(np.ones((4,4),complex),np.zeros(4,complex),np.ones(4))
 
     results=[]
     for ns in a.sites:
@@ -57,9 +69,9 @@ def main():
         point='none' if a.projector=='translation' else little_irreps(g,np.zeros(2))[0]
         opts=SimpleNamespace(seed=341,chains=a.chains,micro=a.micro,samples=a.samples,
             batch=64,max_mib=8192,probes=0,full_from=0,thin=a.thin,burn=a.burn,
-            global_probability=.01,balanced_probability=0.,raw_burn=0,correction_span=1,
+            global_probability=a.global_probability,balanced_probability=0.,raw_burn=0,correction_span=1,
             sr_blas_threads=a.threads,sr_scratch_dir=None,shift=.05,lr=.01,max_norm=.25,
-            radius=.1,max_backtracks=5,min_ess=.6,control='overlap',cg_tol=1.e-6,cg_maxiter=100,
+            radius=.1,max_backtracks=5,min_ess=.6,control=a.control,cg_tol=1.e-6,cg_maxiter=100,
             dual_rows=2048,sr_precondition_rank=64)
         spatial=projectors(g,'gamma',point,True)
         for phase in a.phases:

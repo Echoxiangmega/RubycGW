@@ -66,10 +66,11 @@ def test_shared_jastrow_and_raw_replay():
             logs=image_logs(prep,sec,x)
             keep=np.isfinite(coherent_logs(logs,sec))
             assert keep.any()
-            e,z,j=evaluate(full,th,sec,x[keep],logs[keep],4.,True,batch=8,restriction=p)
-            er,zr,jr=evaluate(full,th,sec,x[keep],logs[keep],4.,True,batch=8,restriction=p,share_jastrow=False)
-            np.testing.assert_array_equal(e,er)
-            np.testing.assert_array_equal(z,zr)
+            e,z,j=evaluate(full,th,sec,x[keep],logs[keep],4.,True,batch=8,restriction=p,fused_exact=True)
+            er,zr,jr=evaluate(full,th,sec,x[keep],logs[keep],4.,True,batch=8,restriction=p,
+                              share_jastrow=False,fused_exact=False)
+            np.testing.assert_allclose(e,er,atol=1.e-10,rtol=1.e-10)
+            np.testing.assert_allclose(z,zr,atol=1.e-10,rtol=1.e-10)
             np.testing.assert_allclose(j,jr,atol=1.e-9,rtol=1.e-10)
             print(g.Ns,mom,'max J feature error',max(abs(j-jr).flat),flush=True)
         # Invariance is checked on actual channels; never use the cached
@@ -159,7 +160,37 @@ def test_dense_hop_and_commit():
         print(g.Ns,'dense hop/commit/local energy; worst scaled ratio error',worst,flush=True)
 
 
+def test_paired_probe_reduction():
+    full,p,tp,rng=_case(1,1,nf=4)
+    theta=lift(full,p,tp);sec=projectors(full.g,'gamma','none',True,.17)
+    x=np.array([np.sort(rng.choice(full.g.Ns,full.nf,replace=False)) for _ in range(12)])
+    logs=image_logs(full.prepare(theta),sec,x)
+    keep=np.isfinite(coherent_logs(logs,sec))
+    x,logs=x[keep],logs[keep]
+    off=rng.random((len(x),2))
+    both=evaluate(full,theta,sec,x,logs,4.,probes=3,offsets=off,paired=True)[0]
+    for k in range(2):
+        single=evaluate(full,theta,sec,x,logs,4.,probes=3,offsets=off[:,[k,1-k]])[0]
+        np.testing.assert_allclose(both[:,k],single,rtol=1.e-12,atol=1.e-12)
+
+
+def test_center_scale():
+    from fullpf_projected import _center_scale
+    rng=np.random.default_rng(612)
+    for dtype in (np.float64,np.complex128):
+        a=rng.normal(size=(64,128)).astype(dtype)
+        if dtype==np.complex128:
+            a += 1j*rng.normal(size=a.shape)
+        w=rng.random(len(a));w/=w.sum()
+        root=np.sqrt(w);mean=w@a
+        ref=(a-mean)*root[:,None]
+        b=a.copy();_center_scale(b,mean,root)
+        np.testing.assert_allclose(b,ref,atol=1.e-14,rtol=1.e-14)
+
+
 if __name__=='__main__':
     test_small_polynomial()
     test_shared_jastrow_and_raw_replay()
     test_dense_hop_and_commit()
+    test_center_scale()
+    test_paired_probe_reduction()

@@ -152,6 +152,48 @@ def _fold_pairing(source,orbit,dest):
             pos += 1
 
 
+@jit
+def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
+                         batch,rows,data,work,z,j,out,denominators,failed,
+                         norb,full_n,orbit,fold,same_j,jmat,jrows,jconstants,nu):
+    """Keep the exact energy/gradient image loop off the Python GIL.
+
+    Each worker owns disjoint output rows and one recycled root workspace.
+    The fallback mask is returned to Python for the same node-safe
+    amplitude derivatives as before. No image or sample is discarded.
+    """
+    expanded = np.empty(full_n if fold else 0,np.complex128)
+    features = np.empty(len(jmat) if same_j else 0,np.float64)
+    for row,i in enumerate(rows):
+        a, den, scale, _ = _parts(logs[i],coeff,real)
+        denominators[i] = den
+        if den == 0.:
+            raise ValueError('Zero projected amplitude in energy evaluation')
+        roots = _pull(inverse,occ[i])
+        if same_j:
+            jastrow_features(occ[i],jmat,jrows,jconstants,nu,features)
+            j[i] = (complex(den.real,a.sum().imag) if real else den)*features
+        bad = ~np.isfinite(logs[i].real)
+        finite = np.flatnonzero(~bad)
+        dest = expanded if fold else z[i]
+        if fold:
+            expanded[:] = 0.
+        total = 0j
+        for start in range(0,len(finite),batch):
+            idx = finite[start:start+batch]
+            el,_ = _energy(s,roots[idx],edge_i,edge_j,edge_t,v,False,data,None,work,
+                           None if fold else orbit,None,(a[idx],dest,j[i]))
+            invalid = ~np.isfinite(el)
+            bad[idx] = invalid
+            # Same complex dot product on the finite image subset.
+            total += a[idx[~invalid]] @ el[~invalid]
+        if fold and orbit is not None:
+            _fold_pairing(expanded,orbit,z[i])
+            z[i,norb:] = expanded[full_n-(len(z[i])-norb):]
+        out[i] = total
+        failed[row] = bad
+
+
 def _invariant_jastrow(trial, sector):
     """Check the actual channels, never infer invariance from the irrep label.
 
@@ -175,7 +217,7 @@ def _invariant_jastrow(trial, sector):
 
 def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
              max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None, image_energy=None,
-             share_jastrow=True):
+             share_jastrow=True, fused_exact=None):
     """Return E_loc and uncentered projected derivatives compressed as Z,J.
 
     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
@@ -187,6 +229,11 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     """
     t = trial
     m, ng = len(occ), len(sector.coeff)
+    # The compiled outer loop benefits the one-image raw phase. Measured
+    # large full projections are dominated by the inner numerical kernel,
+    # and the existing image loop was slightly faster on the test CPU.
+    if fused_exact is None:
+        fused_exact = ng==1
     if image_energy is not None and (image_energy.shape!=(m,ng) or grad or probes or paired):
         raise ValueError('Precomputed roots require a complete energy-only evaluation')
     if paired and (grad or not probes):
@@ -227,10 +274,23 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
     same_j = grad and share_jastrow and ng>=4 and not probes and _invariant_jastrow(t,sector)
     def run(rows):
         data = _workspace(t,1,t.norb if fold else norb,not same_j) if grad else None
-        features = np.empty(k) if same_j else None
-        expanded = np.empty(full_n,complex) if fold else None
         work = _energy_scratch(s,t.edge_i,t.edge_j) if image_energy is None else None
         failed = []
+        if grad and fused_exact and not probes:
+            marks = np.empty((len(rows),ng),bool)
+            _exact_gradient_rows(s,occ,logs,sector.inverse,sector.coeff,sector.real,
+                                 t.edge_i,t.edge_j,t.edge_t,float(v),batch,rows,data,work,
+                                 z,j,out,denominators,marks,norb,full_n,orbit,fold,same_j,
+                                 t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns)
+            for ri in np.flatnonzero(marks.any(axis=1)):
+                i = rows[ri]
+                a,_,scale,_ = _parts(logs[i],sector.coeff,sector.real)
+                bad = marks[ri]
+                roots = _pull(sector.inverse,occ[i])
+                failed.append((i,roots[bad],np.flatnonzero(bad),scale,a,a,a))
+            return failed
+        features = np.empty(k) if same_j else None
+        expanded = np.empty(full_n,complex) if fold else None
         for i in rows:
             a, den, scale, _ = _parts(logs[i],sector.coeff,sector.real)
             denominators[i] = den
@@ -240,7 +300,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
             wa = wd = a
             if same_j:
                 jastrow_features(occ[i],t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns,features)
-                j[i] = a.sum()*features
+                j[i] = (complex(den.real,a.sum().imag) if sector.real else den)*features
             if probes:
                 wa = probe_weights(a,probes,offsets[i,0])
                 wd = probe_weights(a,probes,offsets[i,1]) if grad or paired else wa
@@ -302,14 +362,25 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                         z[i,norb:] += d[t.norb:full_n]
                     if not same_j:
                         j[i] += d[full_n:]
-    for i,den in enumerate(denominators):
-        out[i] = (out[i].real if sector.real else out[i])/den
-        if grad:
-            z[i] /= den
-            j[i] /= den
+    # Broadcast a single denominator per sample; this is the same
+    # elementwise complex division without a Python loop over MC roots.
+    if sector.real:
+        out.imag.fill(0.)
+    out /= denominators[:,None] if paired else denominators
+    if grad:
+        z /= denominators[:,None]
+        j /= denominators[:,None]
     if not np.isfinite(out).all():
         raise FloatingPointError('Nonfinite projected energy')
     return out,z,j
+
+
+@jit
+def _center_scale(data,mean,root):
+    """One memory pass over the compact complex Jacobian."""
+    for i in range(data.shape[0]):
+        for k in range(data.shape[1]):
+            data[i,k] = (data[i,k]-mean[k])*root[i]
 
 
 def sr_system(t, sector, weights, local, z, j, max_mib=3072, scratch=None):
@@ -318,8 +389,13 @@ def sr_system(t, sector, weights, local, z, j, max_mib=3072, scratch=None):
     root = np.sqrt(weights)
     force = 2*root*(local-mean)
     for data in (z,j):
-        data -= weights@data
-        data *= root[:,None]
+        # On large Jacobians the two vectorized assignments would stream
+        # the same memory twice. Small arrays need no JIT or layout change.
+        if data.nbytes >= 16*2**20:
+            _center_scale(data,weights@data,root)
+        else:
+            data -= weights@data
+            data *= root[:,None]
     n = t.norb
     if sector.real:
         design = RealTRDesign(z,j,n)
