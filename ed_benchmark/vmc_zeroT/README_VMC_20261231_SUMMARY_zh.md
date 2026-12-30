@@ -41,6 +41,24 @@ RAW_CHART=bloch72 是可选提速。PF 新入口仍是原 periodic72 hybrid + re
 SECTOR_MODE=raw-only；从完成的 raw 续算对称性，保持相同原始参数、seed
 及 ROOT 再设 SECTOR_MODE=all，或在 Slater 新 ROOT 使用 START_RAW_ROOT。
 
+已有旧 PF raw 无需重算，可以对它们重新进行 signed sector 筛查并另存优化；
+先生成冻结 raw 计划，使用实际输出的两个 array 范围：
+```bash
+python ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py \
+  --raw-root results/old_pf_raw --write-plan results/pf_signed_plan.json --gauge-sectors
+# 预筛查：array 最后索引为计划输出的 raw states 数-1
+SECTOR_PLAN=results/pf_signed_plan.json SCREEN_ONLY=1 SECTOR_SCREEN_SAMPLES=4096 \
+  sbatch --array=0-5 ed_benchmark/vmc_zeroT/slurm_fullpf_sector_search_cpu.sh
+# 等预筛查结束，冻结各 raw 的两个候选
+python ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py \
+  --plan results/pf_signed_plan.json --write-shortlist-plan results/pf_signed_top2.json --sector-budget 2
+# 使用实际 shortlist job 数-1；该示例 6 raw × 2
+SECTOR_PLAN=results/pf_signed_top2.json TR_PHASE_BUDGET=2 \
+  sbatch --array=0-11 ed_benchmark/vmc_zeroT/slurm_fullpf_sector_search_cpu.sh
+```
+示例索引只是示意，不应照搬。新分析目录 gauge_sector_search 不覆盖旧
+ordinary sector_search，也不把旧随机种子的 irrep 标签强行改成新标签。
+
 | Ns | Nf (11/36) | 普通 TR-distinct sectors | signed TR-distinct | signed 8+random |
 |---:|---:|---:|---:|---:|
 |72|22|18|27|35 (0–34)|
