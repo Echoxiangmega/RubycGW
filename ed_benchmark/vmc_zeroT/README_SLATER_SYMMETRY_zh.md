@@ -172,3 +172,16 @@ remeasure 可设 MAX_CHUNKS=8 运行8块后主动暂停（仅改变本次执行�
 progress.json。实际同一冻结投影态，32 样本/块，暂停与连续执行的
 采样末态、完整局部能量序列及 RNG 状态逐位一致。高精度结果以完整
 summary.json 为准，中间 progress 不参与最终选态。
+
+### 额外的严格 gauge 方向验证（实验模块，未改变生产默认）
+
+`slater_grassmann.py` 对 occupied orbital 正 QR 归一化，保留 determinant
+的正实缩放，因此连实 TR 投影也不变。复波函数去掉 occupied-orbital
+旋转的 SR 零方向；实 TR 保留真实影响投影的整体相位方向。72/144
+full/Bloch raw/TR 的同一物理状态、同一阻尼 SR 测试中，方向最大误差
+小于 7e-16（16 samples 的高精度小矩阵检验）。
+144-site、8192 samples、3 CPU 的原始态实际 SR 数据见
+`reference_results/slater_symmetry_speedups_20261231/slater_grassmann_144.json`：
+Bloch SR（含变换和设计矩阵）1.841→1.393 s，但 full 4.911→6.191 s，
+且 full z 和投影后的 z 暂时均驻留内存。该模块因此仅作可复现的研究
+备选，未接进默认 driver；避免为了少几个冗余参数损失整步性能。

@@ -1,0 +1,8 @@
+72 full TR False parameters 3183 2215 max SR direction diff 1.1102230246251565e-16
+72 full TR True parameters 3183 2217 max SR direction diff 1.5265566588595902e-16
+72 bloch TR False parameters 3183 2215 max SR direction diff 1.734723475976807e-16
+72 bloch TR True parameters 3183 2217 max SR direction diff 1.3183898417423734e-16
+144 full TR False parameters 12687 8815 max SR direction diff 6.938893903907228e-17
+144 full TR True parameters 12687 8817 max SR direction diff 1.3877787807814457e-16
+144 bloch TR False parameters 6351 4415 max SR direction diff 6.938893903907228e-17
+144 bloch TR True parameters 6351 4417 max SR direction diff 6.938893903907228e-16
