@@ -1,0 +1,88 @@
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_transitions.py b/ed_benchmark/vmc_zeroT/fullpf_transitions.py
+index e5d559c..a8cdd22 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_transitions.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_transitions.py
+@@ -130,6 +130,74 @@ def small_pf_value(a,n):
+     return value,abs(value.real)+abs(value.imag) >= 1.e-4*scale
+ 
+ 
++
++@jit
++def _single_hop_minor(work, inv, gt, h, rank):
++    """One replaced slot plus up to two affected-column vectors.
++
++    V_0 is sparse, and each later V is a single endpoint unit vector.
++    Keep exactly the same U,V contractions and guarded polynomial, but
++    avoid looping over the known one-element supports for every matrix
++    entry. Two-hop estimators keep the general path.
++    """
++    ui,uc,un,vi,vc,vn,small=work
++    if rank == 1:
++        value=0j
++        slot=ui[0,0]
++        for q in range(vn[0]):
++            value += gt[slot,vi[0,q]]*vc[0,q]
++        return 1.+value
++    s1=vi[1,0]
++    s2=vi[2,0] if rank==3 else 0
++    for a in range(rank):
++        m0=-1.+0j if a==0 else 0j
++        m1=-1.+0j if a==1 else 0j
++        m2=-1.+0j if a==2 else 0j
++        for p in range(un[a]):
++            value=0j
++            row=ui[a,p]
++            for q in range(vn[0]):
++                value += gt[row,vi[0,q]]*vc[0,q]
++            z=uc[a,p]
++            m0 -= value*z
++            m1 -= gt[row,s1]*z
++            if rank==3:
++                m2 -= gt[row,s2]*z
++        small[a,rank]=m0
++        small[a,rank+1]=m1
++        if rank==3:
++            small[a,rank+2]=m2
++    # U_0 is precisely one particle slot with coefficient +1.
++    slot=ui[0,0]
++    value=0j
++    for q in range(un[1]):
++        value += inv[slot,ui[1,q]]*uc[1,q]
++    small[0,1]=value
++    value=0j
++    for q in range(vn[0]):
++        row=vi[0,q]
++        value += vc[0,q]*(h[row,s1]-h[s1,row])
++    small[rank,rank+1]=.5*value
++    if rank==2:
++        return small[0,2]*small[1,3]-small[0,3]*small[1,2]-small[0,1]*small[2,3]
++    value=0j
++    for q in range(un[2]):
++        value += inv[slot,ui[2,q]]*uc[2,q]
++    small[0,2]=value
++    value=0j
++    for p in range(un[1]):
++        for q in range(un[2]):
++            value += uc[1,p]*inv[ui[1,p],ui[2,q]]*uc[2,q]
++    small[1,2]=value
++    value=0j
++    for q in range(vn[0]):
++        row=vi[0,q]
++        value += vc[0,q]*(h[row,s2]-h[s2,row])
++    small[rank,rank+2]=.5*value
++    small[rank+1,rank+2]=.5*(h[s1,s2]-h[s2,s1])
++    value,safe=small_pf_value(small,6)
++    return value if safe else _pf_inplace(small,6)
++
+ @jit
+ def transition_minor(s, reverse, work, index, r, inv, gt, h, i, k, j, l):
+     """Ratio in particle-slot order for i->k and optionally j->l.
+@@ -180,6 +248,8 @@ def transition_minor(s, reverse, work, index, r, inv, gt, h, i, k, j, l):
+             un[rank],vn[rank] = q,1
+             vi[rank,0],vc[rank,0] = u,1.
+             rank += 1
++    if moves == 1:
++        return _single_hop_minor(work,inv,gt,h,rank)
+     for a in range(rank):
+         # Fill the upper triangle. U and V are complex, with no conjugation.
+         for b in range(rank):

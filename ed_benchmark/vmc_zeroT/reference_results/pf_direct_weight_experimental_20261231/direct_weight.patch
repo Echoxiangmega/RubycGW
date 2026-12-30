@@ -1,0 +1,140 @@
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_joint.py b/ed_benchmark/vmc_zeroT/fullpf_joint.py
+index 663dce6..99d5ec8 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_joint.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_joint.py
+@@ -30,7 +30,7 @@ def jastrow_features(x,jmat,jrows,jc,nu,out):
+ 
+ 
+ @njit(cache=True, nogil=True, fastmath=False)
+-def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=None):
++def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=None, projection=None):
+     """Use C=A^{-T}, gt=C@(F R.T).T. Transposes are algebraic.
+ 
+     Supply gt for a joint evaluation. If from_right, supply only (F R.T).T
+@@ -48,7 +48,13 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
+     ns = len(targets)
+     width = targets.shape[1]
+     row = np.empty(ns,np.complex128)
+-    z[b,:] = 0.
++    # For a well-conditioned exact projected sum, accumulate the
++    # weighted pairing derivative directly in its final output row.
++    # This avoids a separate full pairing row zero, write and reduction
++    # per image. Other consumers retain the original isolated row.
++    zrow = z[b] if projection is None else projection[1][:z.shape[1]]
++    if projection is None:
++        zrow[:] = 0.
+     eta[b,:] = 0.
+     # An initially vanishing eta does not remove its derivative. r may
+     # therefore be narrower than targets. Keep the two loops separate.
+@@ -72,11 +78,15 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
+             for j, v in enumerate(x):
+                 if v > site:
+                     if orbit is None:
+-                        z[b,base+v] = inv[j,i]
++                        if projection is None:
++                            zrow[base+v] = inv[j,i]
++                        else:
++                            zrow[base+v] += projection[0]*inv[j,i]
+                     else:
+                         code=orbit[site,v]
+                         if code:
+-                            z[b,abs(code)-1] += (1 if code>0 else -1)*inv[j,i]
++                            value=(1 if code>0 else -1)*inv[j,i]
++                            zrow[abs(code)-1] += value if projection is None else projection[0]*value
+             continue
+         # One row of C R, followed by a sparse-row outer product. Avoid
+         # materializing R or differentiating each pair of backflow legs.
+@@ -97,16 +107,22 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
+             if r[i,t] != 0.:
+                 u = targets[site,t]
+                 base = u*(2*ns-u-1)//2-u-1
+-                v = r[i,t]
++                v = r[i,t] if projection is None else projection[0]*r[i,t]
+                 if orbit is None:
+-                    _add_tail(z[b,base+u+1:base+ns],row[u+1:],v)
++                    _add_tail(zrow[base+u+1:base+ns],row[u+1:],v)
+                 else:
+                     for j in range(u+1,ns):
+                         code=orbit[u,j]
+                         if code:
+-                            z[b,abs(code)-1] += (1 if code>0 else -1)*v*row[j]
++                            zrow[abs(code)-1] += (1 if code>0 else -1)*v*row[j]
+     if len(jmat):
+         jastrow_features(x,jmat,jrows,jc,nu,features[b])
++    if projection is not None:
++        weight,dest,jdest=projection
++        for k in range(eta.shape[1]):
++            dest[z.shape[1]+k] += weight*eta[b,k]
++        for k in range(features.shape[1]):
++            jdest[k] += weight*features[b,k]
+     valid[b] = True
+ 
+ 
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_kernels.py b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+index e353c9b..304313c 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_kernels.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+@@ -1152,13 +1152,16 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
+                     hops[b, k, int(i != src)] = ratio
+         if joint is not None and need_grad and safe and (projection is None or np.isfinite(out[b])):
+             row = b if projection is None else 0
+-            write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit)
+-            if projection is not None:
+-                # Reduce this complete image derivative while its single
+-                # scratch row is hot. Keep the serial image summation order.
+-                weights,z,jac = projection
++            if projection is not None and projection[3] and orbit is None and r.shape[1]>1:
++                weights,z,jac,_ = projection
+                 if weights[b] != 0.:
+-                    add_projected_row(joint,0,weights[b],z,jac,joint[0].shape[1])
++                    write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit,(weights[b],z,jac))
++            else:
++                write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit)
++                if projection is not None:
++                    weights,z,jac,_ = projection
++                    if weights[b] != 0.:
++                        add_projected_row(joint,0,weights[b],z,jac,joint[0].shape[1])
+     return out, hops
+ 
+ 
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_projected.py b/ed_benchmark/vmc_zeroT/fullpf_projected.py
+index 6f49a6a..0e46926 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_projected.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_projected.py
+@@ -182,7 +182,7 @@ def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
+         for start in range(0,len(finite),batch):
+             idx = finite[start:start+batch]
+             el,_ = _energy(s,roots[idx],edge_i,edge_j,edge_t,v,False,data,None,work,
+-                           None if fold else orbit,None,(a[idx],dest,j[i]))
++                           None if fold else orbit,None,(a[idx],dest,j[i],False))
+             invalid = ~np.isfinite(el)
+             bad[idx] = invalid
+             # Same complex dot product on the finite image subset.
+@@ -217,7 +217,7 @@ def _invariant_jastrow(trial, sector):
+ 
+ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
+              max_mib=3072, probes=0, offsets=None, scratch=None, paired=False, restriction=None, image_energy=None,
+-             share_jastrow=True, fused_exact=None):
++             share_jastrow=True, fused_exact=None,direct_weight=None):
+     """Return E_loc and uncentered projected derivatives compressed as Z,J.
+ 
+     For a real projection, Re(Z) and -Im(Z) are d log Phi/d Re and
+@@ -234,6 +234,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
+     # and the existing image loop was slightly faster on the test CPU.
+     if fused_exact is None:
+         fused_exact = ng==1
++    if direct_weight is None:
++        direct_weight = grad and ng>=8 and not probes
+     if image_energy is not None and (image_energy.shape!=(m,ng) or grad or probes or paired):
+         raise ValueError('Precomputed roots require a complete energy-only evaluation')
+     if paired and (grad or not probes):
+@@ -320,7 +322,8 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
+                 if image_energy is None:
+                     el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
+                                     False,data,mask,work,None if fold else orbit,None,
+-                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None)
++                                    (wd[idx],expanded if fold else z[i],j[i],
++                                     bool(direct_weight and not probes and abs(den)>=1.e-3*np.sum(abs(a)))) if grad else None)
+                 else:
+                     el = image_energy[i,idx]
+                 invalid = ~np.isfinite(el)

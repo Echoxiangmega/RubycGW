@@ -1,0 +1,207 @@
+diff --git a/ed_benchmark/vmc_zeroT/benchmark_competition_kernel_replay.py b/ed_benchmark/vmc_zeroT/benchmark_competition_kernel_replay.py
+index b47fdc2..d0edc09 100644
+--- a/ed_benchmark/vmc_zeroT/benchmark_competition_kernel_replay.py
++++ b/ed_benchmark/vmc_zeroT/benchmark_competition_kernel_replay.py
+@@ -28,7 +28,7 @@ def main():
+     p.add_argument('--baseline-slater',type=Path,required=True);p.add_argument('--output',type=Path,required=True)
+     p.add_argument('--samples',type=int,default=256);p.add_argument('--chains',type=int,default=8)
+     p.add_argument('--micro',type=int,default=124);p.add_argument('--repeats',type=int,default=2)
+-    p.add_argument('--project-raw',action='store_true');p.add_argument('--screen-samples',type=int,default=1024);p.add_argument('--no-subgroup',action='store_true',help='Benchmark the full raw Gram without an available exact subgroup reduction')
++    p.add_argument('--project-raw',action='store_true');p.add_argument('--shared-tests',action='store_true');p.add_argument('--screen-samples',type=int,default=1024);p.add_argument('--no-subgroup',action='store_true',help='Benchmark the full raw Gram without an available exact subgroup reduction')
+     a=p.parse_args()
+     if a.samples%a.chains or a.screen_samples%a.chains:p.error('Complete frames')
+     report=json.loads((a.source/'summary.json').read_text());cfg=json.loads((a.source/'config.json').read_text())
+@@ -59,16 +59,19 @@ def main():
+         sites,op,anchors,_=plans(model,OrderAccumulator(model,np.ones(len(x))/len(x)),sec.q is not None,subgroup)
+         edges=np.asarray([(e.i,e.j) for e in model.g.edges],np.int64);empty=np.empty((0,2),np.int64)
+         def run(method,xx,lv,w):
+-            fast=method=='fast';kernel=baseline[kind] if method=='old' else current[kind]
++            fast=method in ('fast','fast_shared');shared=method in ('shared','fast_shared');kernel=baseline[kind] if method=='old' else current[kind]
+             args=(s,xx,lv,sec.inverse,sec.coeff,sec.real,prep.jconstant,sites,op,anchors,empty if fast else edges,w)
+             if kind=='pfaffian':
+                 args+= (0,np.zeros(len(xx)),None,None)
+-            return kernel(*args,True) if fast else kernel(*args)
++            if fast:return kernel(*args,True,shared) if shared else kernel(*args,True)
++            if shared:return kernel(*args,shared_j=True)
++            return kernel(*args)
++        methods=('old','new','fast','shared','fast_shared') if a.shared_tests else ('old','new','fast')
+         # Exclude compile/warmup, including both specializations.
+-        for method in ('old','new','fast'):run(method,xx[:2],lv[:2],np.ones(min(2,len(xx)))/min(2,len(xx)))
++        for method in methods:run(method,xx[:2],lv[:2],np.ones(min(2,len(xx)))/min(2,len(xx)))
+         for r in range(a.repeats):
+             out={};timing={}
+-            for method in (('old','new','fast') if r%2==0 else ('fast','new','old')):
++            for method in (methods if r%2==0 else methods[::-1]):
+                 start,cpu=time.perf_counter(),time.thread_time()
+                 out[method]=run(method,xx,lv,weights);timing[method]=time.thread_time()-cpu
+                 rec=dict(ansatz=kind,Ns=t.g.Ns,Nf=t.nf,V=V,seed=c['seed'],images=len(sec.coeff),
+@@ -80,8 +83,12 @@ def main():
+             np.testing.assert_allclose(a0[:,:,0],b0[:,:,0],rtol=1e-9,atol=1e-10)
+             np.testing.assert_allclose(a2[:,0,:,0],b2[:,0,:,0],rtol=1e-9,atol=1e-10)
+             np.testing.assert_allclose(a3,b3,rtol=1e-9,atol=1e-10)
++            if a.shared_tests:
++                for x0,x1 in zip(out['new'],out['shared']):np.testing.assert_allclose(x0,x1,rtol=1e-11,atol=1e-11)
++                for x0,x1 in zip(out['fast'],out['fast_shared']):np.testing.assert_allclose(x0,x1,rtol=1e-11,atol=1e-11)
+             rec=dict(ansatz=kind,repeat=r,full_regression_speedup=timing['old']/timing['new'],
+                 competition_speedup=timing['new']/timing['fast'],max_LC_gram_error=float(np.max(abs(a2[:,0,:,0]-b2[:,0,:,0]))))
++            if a.shared_tests:rec.update(shared_full_speedup=timing['new']/timing['shared'],shared_fast_speedup=timing['fast']/timing['fast_shared'])
+             rows.append(rec);print(json.dumps(rec),flush=True)
+             a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(rows,indent=2)+'\n')
+ if __name__=='__main__':main()
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_projected_correlations.py b/ed_benchmark/vmc_zeroT/fullpf_projected_correlations.py
+index 0434e64..44417db 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_projected_correlations.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_projected_correlations.py
+@@ -153,7 +153,7 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
+ 
+ @jit
+ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
+-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False):
++                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False, shared_j=False):
+     m, nt, ne = len(roots),len(sites),len(edges)
+     nc=1 if lc_only else 4
+     mirror=lc_only and len(anchors)==nt
+@@ -168,11 +168,13 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
+     reverse = incoming(s)
+     work = workspace(s,reverse)
+     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
++    field_buffer=np.empty(len(s[0]),np.float64)
+     local = None
+     if (order is None and len(s[0])>=144 and 40<=roots.shape[1]<=192
+             and 4*len(anchors)<=nt):
+         local = _anchor_support(s,sites,edges,inverse)
+     for b,physical in enumerate(roots):
++        field0=jastrow_field(s,physical) if shared_j else field_buffer
+         amp,den,scale,_ = _parts(logs[b],coeff,real)
+         if den == 0:
+             raise ValueError('Projected node in correlations')
+@@ -196,7 +198,10 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
+                 inv,safe,gt,h = _pair_products(s,x,r,a,pt)
+             else:
+                 inv,safe,gt,h = _anchor_products(s,x,r,a,pt,local,sites,anchors,p)
+-            field = jastrow_field(s,x)
++            if shared_j:
++                field_buffer[p]=field0
++                field=field_buffer
++            else:field=jastrow_field(s,x)
+             if order is not None:
+                 origins,bonds,differences,spatial,pair,rho = order
+                 ids = origins[b] if visits is None else origins[visits[b]:visits[b+1]].reshape(-1)
+@@ -302,7 +307,7 @@ def expand_gram(gram, anchors, perms, nt):
+     return out
+ 
+ 
+-def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order,lc_only=False):
++def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order,lc_only=False,shared_j=False):
+     """Reuse deterministic contractions within a chain, preserving all visits.
+ 
+     LC/CO moments and bond estimates are linear in the number of visits.
+@@ -327,7 +332,8 @@ def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offs
+                 order = (order[0][np.argsort(restore,kind='stable')],)+order[1:]
+                 visits = np.r_[0,counts.cumsum()]
+     args=(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,sites,op,anchors,edges,weights,probes,offsets,order,visits)
+-    if lc_only:means,hop,gram,seconds=_corr_kernel(*args,True)
++    if lc_only:means,hop,gram,seconds=_corr_kernel(*args,True,shared_j)
++    elif shared_j:means,hop,gram,seconds=_corr_kernel(*args,shared_j=True)
+     else:means,hop,gram,seconds=_corr_kernel(*args)
+     if restore is not None:
+         means,seconds = means[restore],seconds[restore]
+@@ -350,11 +356,13 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
+     s = parameters(prep)
+     edges = (np.empty((0,2),np.int64) if competition_only else np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64))
+     offsets = np.random.default_rng(seed).random(len(x))
++    from fullpf_projected import _invariant_jastrow
++    shared_j=len(sec.coeff)>1 and _invariant_jastrow(trial,sec)
+     def run(i):
+         order = None if joint is None else joint.buffers(i)
+         return _chain_correlations(s,x[i::chains].copy(),logs[i::chains].copy(),sec,
+                                    prep.jconstant,sites,op,anchors,edges,probes,
+-                                   offsets[i::chains].copy(),order,competition_only)
++                                   offsets[i::chains].copy(),order,competition_only,shared_j)
+     results = _map(run,list(range(chains)),trial.pf_threads)
+     if joint is not None:
+         joint.finish()
+@@ -397,5 +405,5 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
+                                  accumulated=acc)
+     summary.update(correlation_measurement_seconds=perf_counter()-start,
+                    correlation_reference_triangles=len(anchors),
+-                   correlation_image_probes=probes)
++                   correlation_image_probes=probes,correlation_shared_jastrow_field=shared_j)
+     return summary
+diff --git a/ed_benchmark/vmc_zeroT/slater_correlations_native.py b/ed_benchmark/vmc_zeroT/slater_correlations_native.py
+index b8c1254..36b59f8 100644
+--- a/ed_benchmark/vmc_zeroT/slater_correlations_native.py
++++ b/ed_benchmark/vmc_zeroT/slater_correlations_native.py
+@@ -65,7 +65,7 @@ def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,wo
+     return np.conj(coeff*np.exp(_root(s,y,constant)-scale)/den)
+ 
+ @jit
+-def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False):
++def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False,shared_j=False):
+     m,nt,ne=len(roots),len(sites),len(edges)
+     nc=1 if lc_only else 4
+     mirror=lc_only and len(anchors)==nt
+@@ -75,7 +75,9 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
+     means=np.zeros((m,nt,nc),np.complex128);hops=np.zeros((ne,2),np.complex128)
+     gram=np.zeros((len(anchors),nc,nt,nc),np.complex128);js=np.zeros((m,3),np.complex128)
+     reverse=incoming(s);work=work_arrays(reverse)
++    field_buffer=np.empty(len(s[0]),np.float64)
+     for b,physical in enumerate(roots):
++        field0=jastrow_field(s,physical) if shared_j else field_buffer
+         amp,den,scale,_=_parts(logs[b],coeff,real)
+         if den==0:raise ValueError('Projected node in Slater correlations')
+         for im,p in enumerate(inverse):
+@@ -85,7 +87,9 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
+             a=_matrix(s,x,n);inv,safe=_checked(a)
+             green=s[0]@inv if safe else np.empty((0,0),np.complex128)
+             if not np.isfinite(logs[b,im].real):safe=False
+-            field=jastrow_field(s,x)
++            if shared_j:
++                field_buffer[p]=field0;field=field_buffer
++            else:field=jastrow_field(s,x)
+             contact=np.conj(amp[im]/den)
+             single=np.zeros((nt,3,3),np.complex128);active=np.zeros((nt,3,3),np.bool_)
+             for ti in range(nt):
+@@ -150,13 +154,17 @@ def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_o
+     w=np.ones(len(x))/len(x);acc=OrderAccumulator(t,w)
+     sites,op,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
+     edges=np.empty((0,2),np.int64) if competition_only else np.asarray([(e.i,e.j) for e in t.g.edges],np.int64)
++    from fullpf_projected import _invariant_jastrow
++    shared_j=len(sec.coeff)>1 and _invariant_jastrow(t,sec)
+     def run(i):
+         occ=x[i::chains].copy();ll=logs[i::chains].copy()
+         uniq,first,idx,count=np.unique(occ,axis=0,return_index=True,return_inverse=True,return_counts=True)
+         idx=idx.reshape(-1)
+         def kernel(xx,logs,weights):
+             args=(s,xx,logs,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,weights)
+-            return _corr(*args,True) if competition_only else _corr(*args)
++            if competition_only:return _corr(*args,True,shared_j)
++            if shared_j:return _corr(*args,shared_j=True)
++            return _corr(*args)
+         if np.array_equal(ll,ll[first][idx]):
+             a,b,c,d=kernel(uniq,ll[first],count/len(occ))
+             return a[idx],b,c,d[idx]
+@@ -185,5 +193,5 @@ def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_o
+         acc.bm=np.sum((acc.rho[:,0]+acc.rho[:,1])*t.star)/len(edges);acc.b2=None
+         acc.measurement_name='slater_native_coherent_direct_operator_products'
+         result=measure_orders(t,theta,ev,Path(out),chains=chains,pair_samples=0,accumulated=acc,pair_basis='off')
+-    result.update(correlation_measurement_seconds=perf_counter()-st,correlation_reference_triangles=len(anchors),correlation_image_probes=0)
++    result.update(correlation_measurement_seconds=perf_counter()-st,correlation_reference_triangles=len(anchors),correlation_image_probes=0,correlation_shared_jastrow_field=shared_j)
+     return result
+diff --git a/ed_benchmark/vmc_zeroT/test_fullpf_projected_correlations.py b/ed_benchmark/vmc_zeroT/test_fullpf_projected_correlations.py
+index c6f3300..4235440 100644
+--- a/ed_benchmark/vmc_zeroT/test_fullpf_projected_correlations.py
++++ b/ed_benchmark/vmc_zeroT/test_fullpf_projected_correlations.py
+@@ -38,6 +38,12 @@ def check(momentum,point,tr,backflow,nf=2,seed=61,sparse=False):
+     edges=np.array([(e.i,e.j) for e in g.edges],np.int64)
+     local,rho,gram,js=_corr_kernel(parameters(prep),x,logs,sec.inverse,sec.coeff,
+                    sec.real,prep.jconstant,sites,op,anchors,edges,p[ids],0,np.zeros(len(x)))
++    from fullpf_projected import _invariant_jastrow
++    if _invariant_jastrow(t,sec):
++        sl,srho,sg,sjs=_corr_kernel(parameters(prep),x,logs,sec.inverse,sec.coeff,
++            sec.real,prep.jconstant,sites,op,anchors,edges,p[ids],0,np.zeros(len(x)),shared_j=True)
++        for a,b in ((sl,local),(srho,rho),(sg,gram),(sjs,js)):
++            np.testing.assert_allclose(a,b,rtol=1e-12,atol=1e-12)
+     gram=expand_gram(gram,anchors,perms,len(sites))
+     l0,_,g0,j0=_corr_kernel(parameters(prep),x,logs,sec.inverse,sec.coeff,
+                    sec.real,prep.jconstant,sites,op,anchors,np.empty((0,2),np.int64),p[ids],0,np.zeros(len(x)),None,None,True)

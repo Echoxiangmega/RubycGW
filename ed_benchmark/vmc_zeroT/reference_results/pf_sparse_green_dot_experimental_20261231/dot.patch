@@ -1,0 +1,22 @@
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_kernels.py b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+index e353c9b..33d45b8 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_kernels.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+@@ -857,9 +857,14 @@ def _hop_support(s, edge_i, edge_j):
+ def _fill_local(f,g,p,rows,cols,h):
+     for a in range(len(rows)):
+         i,j = rows[a],cols[a]
+-        v = f[i,j]
+-        for k in range(g.shape[1]):
+-            v += g[i,k]*p[j,k]
++        if g.shape[1] >= 64:
++            # Long contiguous bilinear contractions benefit from the
++            # optimized complex dot kernel; no Hermitian conjugation.
++            v = f[i,j]+np.dot(g[i],p[j])
++        else:
++            v = f[i,j]
++            for k in range(g.shape[1]):
++                v += g[i,k]*p[j,k]
+         h[i,j],h[j,i] = v,-v
+ 
+ 

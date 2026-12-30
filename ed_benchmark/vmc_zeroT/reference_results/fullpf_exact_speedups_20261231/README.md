@@ -1,0 +1,6 @@
+
+## Exact order mixing on mature 144-site LC and CO states
+
+The same Slater checkpoint and its exact Pfaffian embedding were separately sampled in the screened physical Q sector (24 actual images, 48 physical images). 144_lc_exact_mixing.json and 144_co_exact_mixing.json record 2048 samples, 32 chains, sweep 124 versus 248, including exact frame-resolved LC intertriangle estimator and diagonal CO/CDW statistics. LC state Slater LC ESS 1374→1861 (Rhat 1.012→1.002); its CO ESS 272→417. For CO state the Slater CO ESS 133→247 (Rhat 1.263→1.151), Pfaffian CO ESS 366→519 (Rhat 1.092→1.032). These are short independent-chain evaluations, not physical phase rankings. Keep the training sweep independent; use 248 for final correlation measurements when mixing is poor and examine the ESS/Rhat, rather than assuming that 2048 or even 16384 correlated samples are sufficient.
+
+The separate PF replay evidence in ../pf_sr_blas_threads_20261231/ quantifies 1/2/3/6-thread wall and CPU cost. Additional exact kernel prototypes in ../pf_single_hop_specialization_20261231/, ../pf_direct_weight_experimental_20261231/, ../pf_sparse_green_dot_experimental_20261231/ and shared_order_jastrow_experimental/ produced mixed or negative speedups and are intentionally not enabled in production.
