@@ -69,6 +69,7 @@ if [[ -n "${IRREP_START_TRIALS:-}" ]]; then args+=(--irrep-start-trials "$IRREP_
 if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi
 if [[ "${GAUGE_SECTORS:-0}" == 1 ]]; then args+=(--gauge-sectors);fi
 if [[ -n "${CONTROL_SUBSET_SAMPLES:-}" ]]; then args+=(--control-subset-samples "$CONTROL_SUBSET_SAMPLES" --control-subset-sigma "${CONTROL_SUBSET_SIGMA:-4}"); fi
+if [[ -n "${TR_PHASE_BUDGET:-}" ]]; then args+=(--tr-phase-budget "$TR_PHASE_BUDGET"); fi
 if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi

@@ -33,7 +33,9 @@ def plan(g,seed,gauge=False,nf=None):
     if not m:return None
     i=int(m[1]);rows=_roster(g,gauge,nf);r=rows[i%len(rows)]
     original=target_plan(g,seed)
-    return dict(original,target_momentum=r['momentum'],target_q=r['q'].copy(),
+    supercell=np.array([[2,2],[-2,4]])
+    v=supercell.T@np.asarray(r['q'])
+    return dict(original,compatible_periodic72=bool(np.allclose(v,np.rint(v),atol=1e-10)),target_momentum=r['momentum'],target_q=r['q'].copy(),
                 target_point=r['point'],target_sector_id=r['id'],
                 tr_distinct_sectors=len(rows),background=BACKGROUNDS[(i+i//len(rows))%len(BACKGROUNDS)],
                 **({'gauge_sectors':True} if gauge else {}))
@@ -51,6 +53,19 @@ def pf_plan(g,seed,gauge=False,nf=None):
     v=supercell.T@np.asarray(p['target_q'])
     return dict(p,compatible_periodic72=bool(np.allclose(v,np.rint(v),atol=1e-10)))
 
+
+def preserve_legacy_chart_diagnostic(saved,proposed):
+    """Older Slater metadata copied a momentum-only invariant-PF flag.
+
+    The flag never constrained determinant initialization/chart. Reuse the
+    saved flag solely for old stage identity, provided ALL other seed
+    diagnostics are exactly unchanged. New runs report the actual target.
+    """
+    if saved is None or proposed is None:return proposed
+    key='compatible_periodic72'
+    if key in saved and key in proposed and {k:v for k,v in saved.items() if k!=key}=={k:v for k,v in proposed.items() if k!=key}:
+        return dict(proposed,compatible_periodic72=saved[key])
+    return proposed
 
 def shortlist(rows,budget,target):
     from fullpf_sector_search import select_shortlist,conjugate_sector_pairs

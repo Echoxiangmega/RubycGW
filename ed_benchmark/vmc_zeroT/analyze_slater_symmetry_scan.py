@@ -34,7 +34,8 @@ def collect(root):
             for name,cc in [('raw',raw),('best_vap',vap)]:
                 if cc:best.append(dict(min(cc,key=lambda r:r['E_per_site']),selection=name))
         write_csv(dest/'best_per_seed.csv',best)
-        coverage=[];final_paths=set()
+        from vmc_symmetry_selection import completed_selection
+        coverage=[];final_paths=set();strict_paths=set()
         for p in sorted(root.rglob('raw_sector_screen.json')):
             try:
                 d=json.loads(p.read_text());c=json.loads((p.parent/'sector_coverage.json').read_text())
@@ -46,7 +47,9 @@ def collect(root):
                 except (OSError,ValueError):finished={}
                 if finished.get('complete') and (finished.get('best') or {}).get('state'):
                     final_paths.add(str(Path(finished['best']['state']).resolve()))
-                coverage.append(dict(V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,
+                strict,status=completed_selection(finished)
+                if strict:strict_paths.add(str(Path(strict['state']).resolve()))
+                coverage.append(dict(full_symmetry_status=status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,
                     complete=finished.get('complete',False),best_E_per_site=(finished.get('best') or {}).get('E_per_site'),**r))
         if coverage:write_csv(dest/'sector_search_coverage.csv',coverage)
         final=[r for r in rows if str(Path(r['run_dir']).resolve()) in final_paths]
@@ -58,6 +61,15 @@ def collect(root):
             write_csv(dest/'best_completed_per_seed.csv',final_byseed)
             wins=[min([r for r in final_byseed if r['V']==v],key=lambda r:r['E_per_site']) for v in sorted({r['V'] for r in final_byseed})]
             write_csv(dest/'final_winners.csv',wins)
+        strict=[r for r in rows if str(Path(r['run_dir']).resolve()) in strict_paths]
+        strict_byseed=[]
+        for v,s in groups:
+            cc=[r for r in strict if r['V']==v and r['seed']==s]
+            if cc:strict_byseed.append(min(cc,key=lambda r:r['E_per_site']))
+        strict_wins=[min([r for r in strict_byseed if r['V']==v],key=lambda r:r['E_per_site']) for v in sorted({r['V'] for r in strict_byseed})]
+        if strict_byseed:
+            write_csv(dest/'strict_full_symmetry_per_seed.csv',strict_byseed)
+            write_csv(dest/'strict_full_symmetry_winners.csv',strict_wins)
         import matplotlib
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
@@ -77,6 +89,16 @@ def collect(root):
                 if pts:axis.plot(*zip(*pts),'o-',label=name)
             axis.set(xlabel='V/t',ylabel=label+' (intertriangle)');axis.grid(alpha=.2);axis.legend()
         fig.tight_layout();fig.savefig(dest/'correlation_vs_V.png',dpi=170);plt.close(fig)
+        if strict_wins:
+            fig,ax=plt.subplots(1,3,figsize=(12,4))
+            for axis,(k,label) in zip(ax,fields):
+                pts=[]
+                for win in strict_wins:
+                    try:pts.append((win['V'],float(win[k])))
+                    except (KeyError,ValueError):pass
+                if pts:axis.plot(*zip(*pts),'o-',label='fully symmetry-resolved winner')
+                axis.set(xlabel='V/t',ylabel=label+' (intertriangle)');axis.grid(alpha=.2);axis.legend()
+            fig.tight_layout();fig.savefig(dest/'strict_full_symmetry_vs_V.png',dpi=170);plt.close(fig)
         for V in vs:
             rr=[r for r in best if r['V']==V]
             emin=min(r['E_per_site'] for r in rr)

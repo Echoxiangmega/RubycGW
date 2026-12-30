@@ -1,0 +1,108 @@
+{
+  "phase": 0.10903577832125988,
+  "metric_eigenvalues": [
+    0.000758955652402464,
+    0.9992410443475974
+  ],
+  "metric": [
+    [
+      0.9874172580444979,
+      -0.1080094297812146
+    ],
+    [
+      -0.1080094297812146,
+      0.012582741955502028
+    ]
+  ],
+  "hamiltonian_per_site": [
+    [
+      -0.3475828841074649,
+      0.03801226694119899
+    ],
+    [
+      0.03801226694119899,
+      -0.004419113402370693
+    ]
+  ],
+  "estimated_min_E_per_site": -0.3520102305176054,
+  "min_weight": 0.02,
+  "selected": {
+    "phase": 0.10903577832125988,
+    "weight": 0.9992410443475976,
+    "weight_error": 7.587459083600904e-05,
+    "numerator_per_site": -0.3517430703634507,
+    "pav_E_per_site": -0.3520102305176055,
+    "pav_E_per_site_error": 0.00037310462770998016,
+    "status": "resolved"
+  },
+  "phase0": {
+    "phase": 0.0,
+    "weight": 0.987417258044498,
+    "weight_error": 0.00016204325541417007,
+    "numerator_per_site": -0.34758288410746513,
+    "pav_E_per_site": -0.352012162311023,
+    "pav_E_per_site_error": 0.0003736954087736654,
+    "status": "resolved"
+  },
+  "phase_pi2": {
+    "phase": 1.5707963267948966,
+    "weight": 0.012582741955502042,
+    "weight_error": 0.00016204325541417465,
+    "numerator_per_site": -0.004419113402370698,
+    "pav_E_per_site": -0.3512043255753455,
+    "pav_E_per_site_error": 0.00040633543459401433,
+    "status": "resolved"
+  },
+  "resolved": true,
+  "method": "complex_pool_real_subspace_gen_eigen",
+  "source": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_B1/state",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "parameter_sha256": "ed42fa460e5c31f09fb8b38fd1ebe86846b99408c7d2c33350735d3d9b48f574",
+    "prior_E_per_site": -0.3525729567495842,
+    "prior_error_per_site": 0.00017695557692312927,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_B1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 96,
+    "gauge_compensated": true,
+    "gauge_signed_images": 48
+  },
+  "computed_images": 48,
+  "samples": 2048,
+  "complex_E_per_site": -0.3520019975098358,
+  "seconds": 47.568231709999964
+}

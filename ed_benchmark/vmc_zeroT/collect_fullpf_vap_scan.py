@@ -249,6 +249,7 @@ def compact(row):
     keys=('stage','sector','branch','direction','optimizer','run_dir','measurement_dir','raw_run_dir',
           'parameter_sha256','observable_samples','E_per_site','E_per_site_error',*MODEL_KEYS,'V')
     return {**{k:row.get(k) for k in keys},
+            **({'full_symmetry_status':row['full_symmetry_status']} if 'full_symmetry_status' in row else {}),
             **{k:v for k,v in row.items() if k.startswith(('S_LC_','S_CO_','CO_','S_ps_',
                 'competition_','sc_')) and (finite(v) or v is None or isinstance(v,str) or (k.endswith('_q') and isinstance(v,list)))}}
 
@@ -313,7 +314,8 @@ def plot(path, rows, panels, all_branches=False):
 
 def write_sector_coverage(root,dest):
     import csv
-    rows=[]
+    from vmc_symmetry_selection import completed_selection
+    rows=[];strict_rows=[]
     for screen in sorted(root.rglob('raw_sector_screen.json')):
         data=read(screen)
         raw=Path(data.get('raw',''))
@@ -338,7 +340,23 @@ def write_sector_coverage(root,dest):
                         best=dict(E_per_site=tr_info.get('E_per_site'),E_per_site_error=tr_info.get('E_per_site_error'),
                             state=str(partner_path.parent),kind='exact_TR_partner')
                     else:status='TR_partner_pending'
+            strict,strict_status=completed_selection(result)
+            if strict:
+                state=Path(strict['state']);measurement=Path(strict.get('measurement',strict['state']))
+                sc=read(state/'config.json');ss=read(state/'summary.json');mc=read(measurement/'config.json');ms=read(measurement/'summary.json')
+                h=digest(state,ss)
+                if (h and ss and ms and (measurement.resolve()==state.resolve() or
+                    (ms.get('source_theta_sha256',mc.get('source_theta_sha256'))==h and
+                     same_model(model(sc,ss),model(mc,ms))))):
+                    strict_rows.append({**ms,**model(sc,ss),'stage':'VAP','sector':projection_label(sc.get('projection')),
+                        'branch':str(sc.get('seed',cfg.get('seed',data.get('seed','unknown')))),
+                        'direction':cfg.get('direction','unknown'),'optimizer':cfg.get('optimizer','unknown'),
+                        'parameter_sha256':h,'raw_run_dir':str(raw),'run_dir':str(state),'measurement_dir':str(measurement),
+                        'E_per_site':ss.get('E_per_site'),'E_per_site_error':ss.get('chain_error_per_site'),
+                        'full_symmetry_status':strict_status})
             rows.append(dict(V=cfg.get('V',data.get('V')),seed=cfg.get('seed',data.get('seed')),raw=str(raw),
+                       full_symmetry_status=strict_status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),
+                       best_full_symmetry_state=(strict or {}).get('state'),
                        momentum=sector['momentum'],point=sector['point'],
                        raw_weight=sector['weight'],raw_weight_error=sector['weight_error'],
                        raw_PAV_E_per_site=sector.get('pav_E_per_site'),
@@ -347,6 +365,22 @@ def write_sector_coverage(root,dest):
                        selection_reason=selected.get(sid,{}).get('selection_reason'),tr_equivalent_to=partner,
                        best_E_per_site=best.get('E_per_site'),best_E_per_site_error=best.get('E_per_site_error'),
                        best_state=best.get('state'),best_kind=best.get('kind')))
+    if strict_rows:
+        write_table(dest/'strict_full_symmetry_candidates.csv',strict_rows)
+        groups=defaultdict(list)
+        for row in strict_rows:groups[model_key(row)].append(row)
+        for key,group in groups.items():
+            out=dest if len(groups)==1 else dest/f'model_{hashlib.sha256(json.dumps(key).encode()).hexdigest()[:10]}'
+            out.mkdir(parents=True,exist_ok=True)
+            byseed={}
+            for row in group:
+                if not finite(row.get('E_per_site')):continue
+                k=(row['V'],row['branch'])
+                if k not in byseed or row['E_per_site']<byseed[k]['E_per_site']:byseed[k]=row
+            write_table(out/'strict_full_symmetry_per_seed.csv',list(byseed.values()))
+            wins=curve_points(list(byseed.values()))
+            write_table(out/'strict_full_symmetry_winners.csv',wins)
+            if wins:plot(out/'strict_full_symmetry_vs_V.png',wins,COMPETITION)
     if rows:
         path=dest/'sector_search_coverage.csv';tmp=path.with_suffix('.tmp')
         with tmp.open('w',newline='') as f:

@@ -665,3 +665,19 @@ reweighted_E_is_subset_estimate 标记；最终独立能量和 LC/CO/CDW 测量�
 215.25→188.50 s (1.14x)。本次两种 ansatz 各自的最终 theta 均逐位相同，
 独立 E 分别 −0.35354514(284) 和 −0.35335831(219)；这不是相互比较两种
 ansatz 的最低能量，也不是所有实际运行的加速保证。
+
+### 严格全对称性最低能和真实 TR 分支
+
+分析额外输出 strict_full_symmetry_per_seed.csv、strict_full_symmetry_winners.csv
+和 strict_full_symmetry_vs_V.png；旧 best/final 仍是实际观察的最低变分
+上界（包括未取实的复态），不会将其误标为全 TR 恢复。
+对于新 Bloch-release run，若存在实际已优化的实 TR 分支，优先由该分支
+释放到 full-space，原有 completed/partial release 则保留实际保存的父波函数。
+非 self-conjugate Q 不强行取实。若启用 OPTIMAL_TR_PHASE=1，可用
+TR_PHASE_BUDGET=2 训练最优实分量及其正交分量；默认未启最优时仍两条。
+PF signed 相位审计及原因见 README_GAUGE_SECTORS_zh.md。
+
+补充：seed metadata 里的 compatible_periodic72 指目标 Q 能否属于
+不变 pair-matrix 的 PF chart，Slater 的 Bloch chart 并不要求它为 true。
+新版按实际 (Q, irrep) roster 重算该诊断；旧 Slater 仅保存错此诊断标志
+而其他 seed 信息与物理态均一致时，仍允许原目录严格续算。

@@ -160,6 +160,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     if not opts.get('competition_only',False):opts.pop('competition_only',None)
     if not opts.get('gauge_sectors',False):opts.pop('gauge_sectors',None)
     if not opts.get('optimal_tr_phase',False) or level=='raw':opts.pop('optimal_tr_phase',None)
+    opts.pop('tr_phase_budget',None) # only controls which stages are scheduled
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
@@ -305,6 +306,9 @@ def scan(a,seed):
             counts=chart.counts if chart is not None else None
             prev_dir=None
         elif counts is not None:chart=Chart(t,a.L1,a.L2,counts)
+        if not a.start_raw_root and not a.start_legacy_root and (raw/'config.json').exists():
+            from slater_sector_seeds import preserve_legacy_chart_diagnostic
+            diag=preserve_legacy_chart_diagnostic(read(raw/'config.json').get('momentum_seed'),diag)
         cfg['momentum_seed']=diag
         if chart is not None:cfg.update(bloch_counts=chart.counts,bloch_supercell_q=chart.total_q.tolist())
         raw_plan=raw_schedule.plan(a,prev_dir is None,a.chains)
@@ -389,14 +393,15 @@ def scan(a,seed):
             if a.tr and r['real_sector']:
                 phase_screen=rep.get('tr_phase_screen') if getattr(a,'optimal_tr_phase',False) else None
                 chosen_phase=phase_screen['phase'] if phase_screen and phase_screen['resolved'] else None
-                phases=[0.,np.pi/2] if chosen_phase is None else [chosen_phase,0.,np.pi/2]
+                both=getattr(a,'tr_phase_budget',1)==2
+                phases=[0.,np.pi/2] if chosen_phase is None else ([chosen_phase,float((chosen_phase+np.pi/2)%np.pi)] if both else [chosen_phase,0.,np.pi/2])
                 for i,phase in enumerate(phases):
                     trsec=projectors(t.g,r['momentum'],r['point'],True,float(phase));state=candidate/f'real_{i}'
                     try:
                         _,rep=stage(a,t,cfg,best,trsec,state,a.tr_steps,'time_reversal',complex_state,chart=active)
                         paths.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
                         rows.append(row(rep,state,r['id'],rank));write_scan(a,seed,rows)
-                        if chosen_phase is not None:break
+                        if chosen_phase is not None and not both:break
                     except ValueError as e:
                         if 'No nonzero projected starts' not in str(e):raise
                         failed.append(str(e))
@@ -405,11 +410,20 @@ def scan(a,seed):
                 # small orthogonal orbital kick permits symmetry-broken intrinsic
                 # coordinates while the exact physical projector is unchanged.
                 selected=min(paths,key=lambda x:x['E_per_site'])
+                from vmc_symmetry_selection import full_symmetry_selection
+                strict_before_release,_=full_symmetry_selection(r,paths)
+                if a.tr and strict_before_release is not None:selected=strict_before_release
+                state=candidate/'release'
+                # Resume the actual saved parent of a legacy completed or
+                # partial release; never rewrite its physical identity.
+                if (state/'config.json').exists():
+                    prior=read(state/'config.json').get('source_run')
+                    matches=[x for x in paths if prior and Path(x['state']).resolve()==Path(prior).resolve()]
+                    if matches:selected=matches[0]
                 parent=Path(selected['state']);old=read(parent/'config.json')['projection']
                 chosen=projectors(t.g,r['momentum'],r['point'],old['time_reversal'],old['phase'])
                 reduced=np.load(parent/'reduced_params.npz')['theta']
                 lifted=release(active,reduced,a.release_jitter,stable(a.rng_seed,seed,V,r['id'],'release'))
-                state=candidate/'release'
                 try:
                     _,rep=stage(a,t,cfg,lifted,chosen,state,a.release_steps,'release',parent)
                     paths.append(dict(kind='release',state=str(state),measurement=str(state),E_per_site=rep['E_per_site'],E_per_site_error=rep['chain_error_per_site']))
@@ -423,8 +437,17 @@ def scan(a,seed):
             for rr in rows:
                 if rr['run_dir']==selected['state']:
                     rr.update(obs,measurement_dir=str(measurement),order_is_final=True)
+            from vmc_symmetry_selection import full_symmetry_selection
+            strict,strict_status=full_symmetry_selection(r,paths)
+            if strict is not None and strict['state']!=selected['state']:
+                strict_measurement,strict_obs=final_order(a,t,cfg,strict)
+                strict['measurement']=str(strict_measurement)
+                for rr in rows:
+                    if rr['run_dir']==strict['state']:
+                        rr.update(strict_obs,measurement_dir=str(strict_measurement),order_is_final=True)
             runner.write_json(candidate/'sector_result.json',dict(complete=True,sector=r,results=paths,
-                              best=selected,failed_starts=failed,raw=str(raw),
+                              best=selected,best_full_symmetry=strict,full_symmetry_status=strict_status,
+                              failed_starts=failed,raw=str(raw),
                               chart_path='full' if chart is None else ('early_release' if active is None else 'bloch_then_release')))
         write_scan(a,seed,rows)
     if a.auto_scan:
@@ -481,6 +504,7 @@ def parser():
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
     p.add_argument('--max-backtracks',type=int,default=5);p.add_argument('--control',choices=('energy','overlap'),default='energy')
+    p.add_argument('--tr-phase-budget',choices=(1,2),type=int,default=1,help='With optimal TR phase screen, budget 2 optimizes it and orthogonal real phase; otherwise both default')
     p.add_argument('--control-subset-samples',type=int,default=0,help='Optional paired candidate-energy gate; 0 uses full exact control')
     p.add_argument('--control-subset-sigma',type=float,default=4.)
     p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')

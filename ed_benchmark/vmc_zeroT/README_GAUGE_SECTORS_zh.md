@@ -143,3 +143,54 @@ energy bridge 同样未分辨 Δ(B1−A1)=+0.0002405±0.0003080。
 已扣局域项的 intertriangle 数值作严格 sum rule）。这支持存在一对
 LC opposite 对称恢复竞争态，但不是热力学极限长程序、全局基态或
 SC 序的证明。分开 direct/reverse 的有限抽样值连同误差和相位都存档。
+
+### TR 实分量的相位不能跨 signed 扇区固定
+
+对 self-conjugate 的空间投影，若系数可取实，Re(e^{iφ}Pψ) 与
+其正交实分量可以作为不同的初始态；它们不是两个独立的 TR 量子数。
+在 144-site LC 成熟 PF checkpoint 同一底层参数上，直接投影
+Q=(0,1/2) 的 A1/B1，再用独立 2048 samples/sector 的复态池计算
+实/虚两分量的广义 Rayleigh 商：
+
+| signed sector | φ=0 权重 / PAV E/site | φ=π/2 权重 / PAV E/site |
+|---|---|---|
+| sg_A1 | 0.02766 / −0.347656 | 0.97234 / −0.353853 |
+| sg_B1 | 0.97119 / −0.354010 | 0.02881 / −0.345444 |
+
+最优实分量相位分别约 1.720 和 0.153；这对 A1、B1 恰好互补。
+Slater 独立 complex VAP 也有相同现象：A1 的 π/2 权重 98.79%，
+B1 的 0 权重 98.74%。若对所有 signed 扇区直接强制 φ=0，有限步
+VAP 将非常容易造成虚假的 A1/B1 能量排序。
+可独立用 `audit_vmc_real_phase.py SOURCE --momentum 0,1/2 --point sg_A1 --output phase.json`
+检查任意已存的波函数。对于非 self-conjugate Q/irrep，TR 将其变到
+不同共轭 sector，不能强制取实。
+
+PF 兼容受限 VAP 默认仍是两次 phase PAV 后训练较优的一个，
+`TR_PHASE_BUDGET=2` 可让两个 real phases 从**同一个复态 checkpoint**
+分别独立 VAP，之后对实际较低实态做 full-space release；两条
+轨迹分别保存真实的源参数哈希。若 `OPTIMAL_TR_PHASE=1` 同时设置，
+则训练最优相位及其正交实分量。Slater 默认本来训练两个实分量，
+在使用最优相位选项时也可用 TR_PHASE_BUDGET=2 恢复双分量训练。
+旧参数默认不变，改变分支数建议新的 OUT_ROOT，或从已有 raw 启动。
+增加一条 TR VAP 不是精度免费的加速；适合关键竞争 sectors。
+
+新增严格输出 `strict_full_symmetry_winners.csv` /
+`strict_full_symmetry_per_seed.csv` / `strict_full_symmetry_vs_V.png`，
+分别列出实际完成全适用空间/TR 恢复的最低测量值。self-conjugate
+sector 必须有真实的 TR 投影 checkpoint；非 self-conjugate 取实际
+复态及其等能的 TR 共轭伙伴。普通 lowest/final/best 文件仍保存全部
+实际观察的变分上界，如复态有限步优化比 real 更低，不把它假称
+为已恢复 TR，也不删除它。没有完成实分量时标为 unresolved_real_TR。
+72-site signed PF 两 phase / release 实际 smoke 中，复态比 real
+低，strict CSV 正确选择了最低 real；两条实际参数祖先轨迹校验无误。
+
+### LC 双态诊断的独立重复
+
+不同随机流 8192 samples/态重复：|<A1|L_-|B1>|²=0.39696±0.00135，
+与前一次 0.39848±0.00225 一致，LC same 仍与 0 相符。
+同一归一化下 CO even 矢量模²=(1.56±3.91)×10^-6；
+CO odd=(7.35±3.10)×10^-6；CDW odd=(0.010±0.092)×10^-6。
+LC opposite 转变在这一对有限签名态中占绝对优势，非对角元比只看
+恢复对称性后的每态一阶电流更有意义。两个 Hermitian 方向的
+实部差约 0.01157±0.01168，与统计误差相符。它并不排除其他 seed/
+扇区拥有更低能量或不同序，也不替代尺寸标度。

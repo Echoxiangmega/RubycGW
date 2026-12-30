@@ -1,0 +1,318 @@
+{
+  "spec": {
+    "raw": "/tmp/pf_dual_real_smoke/V_4/random_0001/raw",
+    "raw_sha": "c96ed41bf6607ecd2d1ca5519a1da7f2d0d53159bea06c2847daa7ae9e1220ea",
+    "sector": {
+      "id": "g006",
+      "momentum": "0,1/2",
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "real_sector": true,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      },
+      "tr_partner": "g006",
+      "tr_partner_momentum": "0,1/2",
+      "tr_partner_point": "sg_A1",
+      "selection_reason": "targeted_random_q_irrep"
+    },
+    "steps": 3,
+    "tr_steps": 1,
+    "opts": {
+      "defer_release": true,
+      "release_steps": 1,
+      "intermediate_order_samples": 32,
+      "momentum": "gamma",
+      "point": "c3",
+      "tr": true,
+      "phase": 0.0,
+      "translation_steps": 24,
+      "point_steps": 24,
+      "tr_steps": 1,
+      "samples": 128,
+      "eval_samples": 32,
+      "order_samples": 32,
+      "chains": 8,
+      "threads": 1,
+      "burn": 2,
+      "eval_burn": 2,
+      "raw_burn": 2,
+      "thin": 1,
+      "eval_thin": 1,
+      "lr": 0.01,
+      "shift": 0.05,
+      "global_probability": 0.01,
+      "balanced_probability": 0.4,
+      "correction_span": 1,
+      "probes": 0,
+      "eval_probes": 0,
+      "correlation_probes": 0,
+      "order_probes": 0,
+      "full_from": 0,
+      "origins": 2,
+      "basis": "off",
+      "intermediate_basis": "off",
+      "seed": 30800,
+      "micro": 8,
+      "max_mib": 8192,
+      "batch": 64,
+      "sr_blas_threads": 1,
+      "sr_precondition_rank": 64,
+      "sr_scratch_dir": null,
+      "global_filter": false,
+      "local_filter": false,
+      "x_order": "S_LC_opposite",
+      "y_order": "CO_ps_xy_qmax",
+      "auto_scan": false,
+      "scan_root": null,
+      "tag": "default",
+      "tr_phase_budget": 2,
+      "gauge_sectors": true,
+      "order_competition_only": true,
+      "release_jitter": 0.005
+    },
+    "execution": "late_release_exact_quotient",
+    "restricted_steps": 2,
+    "release_steps": 1
+  },
+  "complete": true,
+  "tr_restored": false,
+  "best_full_symmetry": {
+    "kind": "restricted_real_phase_0",
+    "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_0/state",
+    "E_per_site": -0.21522541146316718,
+    "E_per_site_error": 0.02497562000313174,
+    "initial_pav": null,
+    "spec": {
+      "level": "time_reversal",
+      "momentum": "0,1/2",
+      "point": "sg_A1",
+      "steps": 1,
+      "tr": true,
+      "phase": 0.0,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      }
+    },
+    "computed_projection_images": 48,
+    "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_0/order"
+  },
+  "full_symmetry_status": "real_TR",
+  "tr_phase_screen": [
+    {
+      "phase": 0.0,
+      "E_per_site": -0.21522541146316718,
+      "E_per_site_error": 0.02497562000313174,
+      "method": "independent_VAP_from_shared_complex",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_0/state"
+    },
+    {
+      "phase": 1.5707963267948966,
+      "E_per_site": -0.19606271997733268,
+      "E_per_site_error": 0.027639379668537533,
+      "method": "independent_VAP_from_shared_complex",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_1/state"
+    }
+  ],
+  "results": [
+    {
+      "kind": "restricted_complex",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_complex/state",
+      "E_per_site": -0.21750946604583324,
+      "E_per_site_error": 0.01712057573156442,
+      "initial_pav": null,
+      "spec": {
+        "level": "sector_vap",
+        "momentum": "0,1/2",
+        "point": "sg_A1",
+        "steps": 2,
+        "tr": false,
+        "phase": 0.0,
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": false,
+          "phase": 0.0,
+          "images": 48,
+          "gauge_compensated": true,
+          "gauge_signed_images": 24
+        }
+      },
+      "computed_projection_images": 48,
+      "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_complex/order"
+    },
+    {
+      "kind": "restricted_real_phase_0",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_0/state",
+      "E_per_site": -0.21522541146316718,
+      "E_per_site_error": 0.02497562000313174,
+      "initial_pav": null,
+      "spec": {
+        "level": "time_reversal",
+        "momentum": "0,1/2",
+        "point": "sg_A1",
+        "steps": 1,
+        "tr": true,
+        "phase": 0.0,
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": true,
+          "phase": 0.0,
+          "images": 48,
+          "gauge_compensated": true,
+          "gauge_signed_images": 24
+        }
+      },
+      "computed_projection_images": 48,
+      "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_0/order"
+    },
+    {
+      "kind": "restricted_real_phase_1",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_1/state",
+      "E_per_site": -0.19606271997733268,
+      "E_per_site_error": 0.027639379668537533,
+      "initial_pav": null,
+      "spec": {
+        "level": "time_reversal",
+        "momentum": "0,1/2",
+        "point": "sg_A1",
+        "steps": 1,
+        "tr": true,
+        "phase": 1.5707963267948966,
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": true,
+          "phase": 1.5707963267948966,
+          "images": 48,
+          "gauge_compensated": true,
+          "gauge_signed_images": 24
+        }
+      },
+      "computed_projection_images": 48,
+      "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_real_1/order"
+    },
+    {
+      "kind": "released",
+      "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/release/state",
+      "E_per_site": -0.20031381175059457,
+      "E_per_site_error": 0.016314046201536158,
+      "initial_pav": {
+        "energy_chain_frames": 4,
+        "energy_independent_chains": 8,
+        "energy_chain_error": 2.0601800032985014,
+        "energy_ess_estimate": 7.515133243735552,
+        "energy_split_rhat": 11.832871076180794,
+        "variance_per_site": 0.4291669197258283,
+        "E": -14.401502992701406,
+        "E_imag": 0.0,
+        "E_per_site": -0.20002087489863063,
+        "unique": 17,
+        "eval_probes": 0,
+        "energy_method": "complete",
+        "probe_error_per_site": 0.0,
+        "block_error_per_site": 0.02861361115692363,
+        "samples": 32,
+        "sampler": {
+          "raw_hops": 384,
+          "correction_span": 1,
+          "outer_steps": 48,
+          "local_screened": 0,
+          "acceptance": 0.4583333333333333,
+          "moved": 0.4375,
+          "raw_identity_fast": false,
+          "proposed_nodes": 0,
+          "projected_endpoints": 47,
+          "inner_acceptance": 0.4166666666666667
+        },
+        "sampling_seconds": 0.7520126060007897,
+        "evaluation_seconds": 0.25176121199910995,
+        "seed_stream": 1,
+        "chain_error_per_site": 0.02861361115692363
+      },
+      "spec": {
+        "level": "release",
+        "momentum": "0,1/2",
+        "point": "sg_A1",
+        "steps": 1,
+        "tr": true,
+        "phase": 0.0,
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": true,
+          "phase": 0.0,
+          "images": 48,
+          "gauge_compensated": true,
+          "gauge_signed_images": 24
+        }
+      },
+      "computed_projection_images": 48,
+      "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/release/order"
+    }
+  ],
+  "failed_starts": [],
+  "best": {
+    "kind": "restricted_complex",
+    "state": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_complex/state",
+    "E_per_site": -0.21750946604583324,
+    "E_per_site_error": 0.01712057573156442,
+    "initial_pav": null,
+    "spec": {
+      "level": "sector_vap",
+      "momentum": "0,1/2",
+      "point": "sg_A1",
+      "steps": 2,
+      "tr": false,
+      "phase": 0.0,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 48,
+        "gauge_compensated": true,
+        "gauge_signed_images": 24
+      }
+    },
+    "computed_projection_images": 48,
+    "measurement": "/tmp/pf_dual_real_smoke/V_4/random_0001/sector_search/g006/restricted_complex/order"
+  }
+}

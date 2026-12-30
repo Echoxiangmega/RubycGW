@@ -45,6 +45,7 @@ def add_options(p,prefix=''):
         if key in ('basis','intermediate_basis'):
             kw['choices']=('off','ab','extended')
         p.add_argument(flag,**kw)
+    p.add_argument('--'+prefix+'tr-phase-budget',type=int,choices=(1,2),default=None,dest='tr_phase_budget')
     p.add_argument('--'+prefix+'control-subset-samples',type=int,default=None,dest='control_subset_samples')
     p.add_argument('--'+prefix+'control-subset-sigma',type=float,default=None,dest='control_subset_sigma')
     return p
@@ -77,6 +78,11 @@ def resolved(options,inherited=None):
           'tag','must contain letters/numbers and optionally hyphens/underscores')
     if errors:
         raise ValueError('Invalid staged settings:\n  '+ '\n  '.join(errors))
+    phase_budget=options.get('tr_phase_budget')
+    if phase_budget is None:phase_budget=a.get('tr_phase_budget',1)
+    if phase_budget not in (1,2):raise ValueError('TR phase budget must be 1 or 2')
+    if phase_budget==2:a['tr_phase_budget']=2
+    else:a.pop('tr_phase_budget',None)
     subset=options.get('control_subset_samples')
     if subset is None:subset=a.get('control_subset_samples',0)
     sigma=options.get('control_subset_sigma')

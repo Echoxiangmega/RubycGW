@@ -192,7 +192,9 @@ def run_direct_candidate(raw,root,a,row,steps):
         if complex_state is not None and a['tr'] and row['real_sector']:
             probe=report.get('tr_phase_screen') if a.get('optimal_tr_phase') else None
             best_phase=probe['phase'] if probe and probe['resolved'] else None
-            alternatives=[0.,float(np.pi/2)] if best_phase is None else [best_phase,0.,float(np.pi/2)]
+            both=a.get('tr_phase_budget',1)==2
+            alternatives=([0.,float(np.pi/2)] if best_phase is None else
+                          ([best_phase,float((best_phase+np.pi/2)%np.pi)] if both else [best_phase,0.,float(np.pi/2)]))
             for i,phase in enumerate(alternatives):
                 rs=dict(s,tr=True,phase=phase,steps=a['tr_steps'],level='real_vap',
                         projection=projectors(g,row['momentum'],row['point'],True,phase).description())
@@ -203,12 +205,14 @@ def run_direct_candidate(raw,root,a,row,steps):
                     outcomes.append(dict(kind=f'real_phase_{i}',state=str(state),measurement=str(order),
                       E_per_site=report['E_per_site'],E_per_site_error=report.get('chain_error_per_site'),
                       initial_pav=report.get('before')))
-                    if best_phase is not None:break
+                    if best_phase is not None and not both:break
                 except staged.SectorUnavailable as e:
                     failed.append(dict(kind=f'real_phase_{i}',reason=str(e)))
         # Failed complex starts are UNRESOLVED, never evidence of higher E.
         best=min(outcomes,key=lambda x:x['E_per_site']) if outcomes else None
-        result=dict(spec=spec,complete=complex_state is not None,
+        from vmc_symmetry_selection import full_symmetry_selection
+        strict,strict_status=full_symmetry_selection(row,outcomes)
+        result=dict(spec=spec,complete=complex_state is not None,best_full_symmetry=strict,full_symmetry_status=strict_status,
                     tr_restored=bool(any(x['kind'].startswith('real_') for x in outcomes)),results=outcomes,
                     failed_starts=failed,best=best)
         write_trajectory(raw,dest,outcomes)
@@ -274,7 +278,27 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
             write_json(dest/'restricted_unavailable.json',dict(reason=str(e),raw_sha=sha))
             return None
         remember(source,report,s,'restricted_complex')
-        if a['tr'] and row['real_sector']:
+        if a['tr'] and row['real_sector'] and a.get('tr_phase_budget',1)==2:
+            # Optimize two orthogonal real starts from the SAME complex
+            # checkpoint; a PAV ranking alone is not a VAP ranking.
+            probe=report.get('tr_phase_screen') if a.get('optimal_tr_phase') else None
+            first=float(probe['phase']) if probe and probe['resolved'] else 0.
+            alternatives=(first,float((first+np.pi/2)%np.pi))
+            real_states=[]
+            for i,phase in enumerate(alternatives):
+                rs=projectors(g,row['momentum'],row['point'],True,phase)
+                try:
+                    unew,ps,pr,ss=restricted(source,tp,rs,'time_reversal',a['tr_steps'],20+i,f'restricted_real_{i}')
+                    remember(ps,pr,ss,f'restricted_real_phase_{i}')
+                    phases.append(dict(phase=phase,E_per_site=pr['E_per_site'],
+                        E_per_site_error=pr.get('chain_error_per_site'),method='independent_VAP_from_shared_complex',state=str(ps)))
+                    real_states.append((unew,ps,pr,ss,rs))
+                except staged.SectorUnavailable as e:
+                    fail.append(dict(kind=f'restricted_real_phase_{i}',reason=str(e)))
+            if real_states:
+                tp,source,report,s,phys=min(real_states,key=lambda x:x[2]['E_per_site'])
+            else:fail.append(dict(kind='TR',reason='both real starts unavailable; retain complex reference'))
+        elif a['tr'] and row['real_sector']:
             trained=False
             probe=report.get('tr_phase_screen') if a.get('optimal_tr_phase') else None
             if probe and probe['resolved']:
@@ -310,6 +334,8 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
         released,report=train(a,source,dest/'release'/'state',s,seed+50,release=True)
         remember(released,report,s,'released')
         best=min(outcomes,key=lambda x:x['E_per_site'])
+        from vmc_symmetry_selection import full_symmetry_selection
+        strict,strict_status=full_symmetry_selection(row,outcomes)
         # Every real intermediate gets a smaller correlation measurement
         # with original normalization. Full measurement for the selected
         # best, and keep both the last tied parent and released candidate.
@@ -319,23 +345,48 @@ def run_compatible_candidate(raw,root,a,row,steps,full,p,tp,rawcfg,sha):
         for i,o in enumerate(outcomes,1):
             state=Path(o['state']);s=o['spec'];is_release=(i==len(outcomes))
             is_best=(o is best)
-            measured_final=is_release or is_best
-            meas_a=dict(a,order_samples=a['order_samples'] if is_best else min(a['order_samples'],a['intermediate_order_samples']))
-            if not is_best:
+            is_strict=o is strict
+            measured_final=is_release or is_best or is_strict
+            meas_a=dict(a,order_samples=a['order_samples'] if is_best or is_strict else min(a['order_samples'],a['intermediate_order_samples']))
+            if not is_best and not is_strict:
                 meas_a.pop('order_micro',None);meas_a.pop('order_thin',None)
-            basis=a['basis'] if is_best else a['intermediate_basis']
+            basis=a['basis'] if is_best or is_strict else a['intermediate_basis']
             write_json(state/'symmetry_stage_meta.json',dict(level=s['level'],is_final=measured_final,
                          workflow_kind='all_sector_vap',workflow=str(dest),
-                         chosen_best=is_best,restricted_reference=not is_release))
+                         chosen_best=is_best,fully_symmetry_resolved_best=is_strict,restricted_reference=not is_release))
             order=staged.measure_stage(meas_a,s,state,state.parent,seed+100+i,basis)
             o['measurement']=str(order)
             h=staged.param_sha(state)
             records.append(dict(level=s['level'],index=i,run_dir=str(state),measurement_dir=str(order),
-                        parameter_sha256=h,parent_parameter_sha256=parent,projection=s['projection'],is_final=is_release))
+                        parameter_sha256=h,parent_parameter_sha256=staged.read(state/'config.json').get('source_theta_sha256',parent),projection=s['projection'],is_final=is_release))
             plans.append(dict(s,index=i,is_final=is_release));parent=h
-        write_json(dest/'symmetry_stages.json',dict(raw_dir=str(raw),raw_parameter_sha256=sha,
-                   plan=plans,records=records,workflow_kind='all_sector_vap',complete=True))
+        # Build actual parent-linked paths. With two real branches, a
+        # linear list would incorrectly claim real1 descended from real0.
+        # Equal hashes are possible for a zero-step or rejected update.
+        # Explicit source paths disambiguate them; the typical path uses
+        # stage identities below rather than hash uniqueness.
+        bypath={str(Path(r['run_dir']).resolve()):(r,p) for r,p in zip(records[1:],plans)}
+        def path_lineage(terminal):
+            path=[];seen=set();current=str(Path(terminal).resolve());base=str(raw.resolve())
+            while current!=base:
+                if current in seen or current not in bypath:raise ValueError('Broken restricted source path')
+                seen.add(current);rr,pp=bypath[current];path.append((rr,pp))
+                src=staged.read(Path(current)/'config.json').get('source_run')
+                if not src:raise ValueError('Missing actual parent path')
+                current=str(Path(src).resolve())
+            path.reverse();rs=[raw_record];ps=[]
+            for i,(rr,pp) in enumerate(path,1):
+                final=i==len(path);rs.append(dict(rr,index=i,is_final=final));ps.append(dict(pp,index=i,is_final=final))
+            return dict(raw_dir=str(raw),raw_parameter_sha256=sha,plan=ps,records=rs,workflow_kind='all_sector_vap',complete=True)
+        main_path=path_lineage(outcomes[-1]['state'])
+        write_json(dest/'symmetry_stages.json',main_path)
+        chosen_paths={r['run_dir'] for r in main_path['records']}
+        for i,o in enumerate(outcomes):
+            if o['state'] in chosen_paths:continue
+            folder=dest/f'tr_trajectory_{i}';folder.mkdir(exist_ok=True)
+            write_json(folder/'symmetry_stages.json',path_lineage(o['state']))
         result=dict(spec=spec,complete=True,tr_restored=bool(best['spec']['tr']),
+                    best_full_symmetry=strict,full_symmetry_status=strict_status,
                     tr_phase_screen=phases,results=outcomes,failed_starts=fail,best=best)
         write_json(result_path,result)
         print('[late-release sector result]',row['id'],row['momentum'],row['point'],best,flush=True)

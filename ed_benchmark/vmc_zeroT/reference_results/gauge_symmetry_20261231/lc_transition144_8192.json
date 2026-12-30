@@ -1,0 +1,272 @@
+{
+  "overlap": {
+    "real": -0.0007272805443219298,
+    "imag": -0.0005550762559839734,
+    "abs": 0.0009149025303858265,
+    "abs_squared": 8.370466401063882e-07,
+    "real_error": 0.0004505250860982377,
+    "imag_error": 0.007037017258279665,
+    "abs_error": 0.003387467800942584,
+    "abs_squared_error": 1.187596461464148e-05
+  },
+  "LC_same_direct": {
+    "real": -0.0001562966419530492,
+    "imag": 4.093580120946581e-06,
+    "abs": 0.00015635024043475683,
+    "abs_squared": 2.444539768400627e-08,
+    "real_error": 0.00016573942742596195,
+    "imag_error": 1.1378792912849115e-05,
+    "abs_error": 0.00016553460441788735,
+    "abs_squared_error": 5.164254774057189e-08
+  },
+  "LC_opposite_direct": {
+    "real": -0.6242608516114232,
+    "imag": 0.002349972412002959,
+    "abs": 0.6242652747229791,
+    "abs_squared": 0.3897071332249566,
+    "real_error": 0.005865730035910344,
+    "imag_error": 8.737814685512737e-05,
+    "abs_error": 0.005865839047520852,
+    "abs_squared_error": 0.007323630130697887
+  },
+  "LC_same_reverse": {
+    "real": 0.00032888862891373793,
+    "imag": -1.1395172327758775e-05,
+    "abs": 0.0003290859768831509,
+    "abs_squared": 1.0829758018113771e-07,
+    "real_error": 0.00016544574960753803,
+    "imag_error": 1.076017955681657e-05,
+    "abs_error": 0.00016526918948952472,
+    "abs_squared_error": 1.0618231968766138e-07
+  },
+  "LC_opposite_reverse": {
+    "real": -0.6358282009502327,
+    "imag": 0.0020916562864335803,
+    "abs": 0.6358316413561298,
+    "abs_squared": 0.40428187614963007,
+    "real_error": 0.006005965780834498,
+    "imag_error": 0.00011461535092184864,
+    "abs_error": 0.006006126501952262,
+    "abs_squared_error": 0.007639609718686805
+  },
+  "LC_same": {
+    "real": 8.629599348034436e-05,
+    "imag": -3.6507961034060966e-06,
+    "abs": 8.637318335541583e-05,
+    "abs_squared": 7.460326802948282e-09,
+    "real_error": 0.00012521599751228265,
+    "imag_error": 7.912985286326507e-06,
+    "abs_error": 0.000124949713203651,
+    "abs_squared_error": 2.0692588700957033e-08
+  },
+  "LC_opposite": {
+    "real": -0.630044526280828,
+    "imag": 0.0022208143492182695,
+    "abs": 0.6300484402907499,
+    "abs_squared": 0.39696103711280667,
+    "real_error": 0.0010750893223187238,
+    "imag_error": 5.427175919660569e-05,
+    "abs_error": 0.0010751285291827747,
+    "abs_squared_error": 0.0013548933360932507
+  },
+  "CO_even_x": {
+    "real": -0.00011481761057179754,
+    "imag": -2.5376825915244984e-05,
+    "abs": 0.00011758854957413841,
+    "abs_squared": 1.3827066990949605e-08,
+    "real_error": 7.863569275329252e-05,
+    "imag_error": 0.0014684106653465156,
+    "abs_error": 0.0005932974166021807,
+    "abs_squared_error": 3.683884384114781e-07
+  },
+  "CO_even_y": {
+    "real": -3.87968899376815e-05,
+    "imag": 0.0012418950453400271,
+    "abs": 0.0012425009063614177,
+    "abs_squared": 1.5438085023089443e-06,
+    "real_error": 0.00010293647075389143,
+    "imag_error": 0.0015527035964357267,
+    "abs_error": 0.0015527138076647665,
+    "abs_squared_error": 3.967138592130797e-06
+  },
+  "CO_odd_x": {
+    "real": -0.0017024702894454739,
+    "imag": 0.0013589991157001828,
+    "abs": 0.002178367205711295,
+    "abs_squared": 4.7452836829184344e-06,
+    "real_error": 7.764618784836533e-05,
+    "imag_error": 0.0009818328800860023,
+    "abs_error": 0.0005988261527719892,
+    "abs_squared_error": 2.601093254601533e-06
+  },
+  "CO_odd_y": {
+    "real": -0.0009756123429512134,
+    "imag": 0.001284799580416747,
+    "abs": 0.0016132356943601904,
+    "abs_squared": 2.602529405557806e-06,
+    "real_error": 6.613020400271025e-05,
+    "imag_error": 0.0006806154722597742,
+    "abs_error": 0.000536382474812104,
+    "abs_squared_error": 1.7279907452799298e-06
+  },
+  "CDW_even": {
+    "real": -4.037218028340619e-19,
+    "imag": -3.0812921990806356e-19,
+    "abs": 5.078729272610787e-19,
+    "abs_squared": 2.5793491024473695e-37,
+    "real_error": 2.5009166187874674e-19,
+    "imag_error": 3.906329292413334e-18,
+    "abs_error": 1.8804223738913905e-18,
+    "abs_squared_error": 3.659564139171368e-36
+  },
+  "CDW_odd": {
+    "real": 3.780167710441233e-05,
+    "imag": 9.04284493736137e-05,
+    "abs": 9.801158731508468e-05,
+    "abs_squared": 9.606271248022467e-09,
+    "real_error": 2.3531657940139852e-05,
+    "imag_error": 0.0004376153982759822,
+    "abs_error": 0.00031426837463518516,
+    "abs_squared_error": 9.216282512445807e-08
+  },
+  "hermiticity_discrepancy": [
+    0.00048543243455551554,
+    0.011570233271061854
+  ],
+  "hermiticity_diff_real_error": [
+    0.00021671991971525796,
+    0.011676196273856349
+  ],
+  "hermiticity_diff_imag_error": [
+    1.5493722597568274e-05,
+    0.00017251534147539463
+  ],
+  "CO_even": {
+    "abs": 0.0012480527109460938,
+    "abs_squared": 1.557635569299894e-06,
+    "abs_error": 0.0014831166735712726,
+    "abs_squared_error": 3.908941545146308e-06
+  },
+  "CO_odd": {
+    "abs": 0.0027106849851054695,
+    "abs_squared": 7.3478130884762394e-06,
+    "abs_error": 0.0005691784131835371,
+    "abs_squared_error": 3.0997920721392776e-06
+  },
+  "source_a": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_A1/state",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "parameter_sha256": "f30ae8a6d163952a6148c643cdf708ccd43d492390bdb34e8277dc38047de25a",
+    "prior_E_per_site": -0.3526298016961953,
+    "prior_error_per_site": 0.0002008664848757191,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "source_b": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_B1/state",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "parameter_sha256": "ed42fa460e5c31f09fb8b38fd1ebe86846b99408c7d2c33350735d3d9b48f574",
+    "prior_E_per_site": -0.3525729567495842,
+    "prior_error_per_site": 0.00017695557692312927,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "samples_per_state": 8192,
+  "chains": 32,
+  "unique_roots": 13503,
+  "nodes_A": 0,
+  "nodes_B": 0,
+  "bridge": {
+    "log_Z1_over_Z0": 0.14601861025796578,
+    "overlap": 0.4968766043631302,
+    "mixture_ESS0": 10899.97005406074,
+    "mixture_ESS1": 10899.970054060781
+  },
+  "operator_symmetry": {
+    "C2": {
+      "gauge_compensated": true,
+      "LC_same": {
+        "character": 1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": -1,
+        "residual": 0.0
+      }
+    },
+    "m60": {
+      "gauge_compensated": false,
+      "LC_same": {
+        "character": -1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": 1,
+        "residual": 0.0
+      }
+    },
+    "m150": {
+      "gauge_compensated": true,
+      "LC_same": {
+        "character": -1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": -1,
+        "residual": 0.0
+      }
+    }
+  },
+  "seconds": 497.5523645709991,
+  "normalization": "LC J/(abs(t)/sqrt(3)), sum signed triangles / Ntriangle, q=0; phase arbitrary, magnitude invariant"
+}

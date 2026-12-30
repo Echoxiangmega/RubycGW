@@ -44,7 +44,7 @@ def config(a,seed,V):
 
 def namespace(a,level,steps,seed):
     d=dict(a.opts)
-    for key in ('order_micro','order_thin','order_competition_only'):d.pop(key,None)
+    for key in ('order_micro','order_thin','order_competition_only','tr_phase_budget'):d.pop(key,None)
     d.update(steps=steps,seed=seed,cg_tol=1.e-6,cg_maxiter=100,dual_rows=2048,
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
              eval_probes=0,control=getattr(a,'projected_control','overlap'))

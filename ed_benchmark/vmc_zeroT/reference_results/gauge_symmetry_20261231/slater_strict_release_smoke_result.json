@@ -1,0 +1,85 @@
+{
+  "complete": true,
+  "sector": {
+    "id": "g008",
+    "momentum": "0,1/2",
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_B1",
+    "real_sector": true,
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "weight": 0.5179052708602354,
+    "weight_error": 0.03049933372338664,
+    "numerator_per_site": -0.10668818355379853,
+    "pav_E_per_site": -0.20599941641179,
+    "pav_E_per_site_error": 0.019520484353383043,
+    "status": "resolved",
+    "weight_imag": 0.005913766611815124,
+    "numerator_imag": -0.0003230146748894611,
+    "selection_reason": "targeted_random_q_irrep",
+    "tr_partner": "g008",
+    "tr_partner_point": "sg_B1",
+    "tr_partner_momentum": "0,1/2"
+  },
+  "results": [
+    {
+      "kind": "complex",
+      "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/complex_0",
+      "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/complex_0",
+      "E_per_site": -0.187875020417339,
+      "E_per_site_error": 0.017023922027510054
+    },
+    {
+      "kind": "real_phase_0",
+      "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/real_0",
+      "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/real_0",
+      "E_per_site": -0.16258087271292204,
+      "E_per_site_error": 0.026059650736498175
+    },
+    {
+      "kind": "real_phase_1",
+      "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/real_1",
+      "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/real_1",
+      "E_per_site": -0.19327375013699916,
+      "E_per_site_error": 0.016344383207033752
+    },
+    {
+      "kind": "release",
+      "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+      "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+      "E_per_site": -0.2115073011223706,
+      "E_per_site_error": 0.014171354660035614
+    }
+  ],
+  "best": {
+    "kind": "release",
+    "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+    "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+    "E_per_site": -0.2115073011223706,
+    "E_per_site_error": 0.014171354660035614
+  },
+  "best_full_symmetry": {
+    "kind": "release",
+    "state": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+    "measurement": "/tmp/slater_strict_release_smoke/V_4/random_0025/sector_search/g008/release",
+    "E_per_site": -0.2115073011223706,
+    "E_per_site_error": 0.014171354660035614
+  },
+  "full_symmetry_status": "real_TR",
+  "failed_starts": [],
+  "raw": "/tmp/slater_strict_release_smoke/V_4/random_0025/raw",
+  "chart_path": "bloch_then_release"
+}
