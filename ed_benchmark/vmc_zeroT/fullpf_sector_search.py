@@ -48,7 +48,7 @@ def conjugate_sector_pairs(rows):
     return out
 
 
-def select_shortlist(rows,budget=2,target_q=None):
+def select_shortlist(rows,budget=2,target_q=None,target_sector_id=None):
     """Conservative exploratory shortlist, always retaining dominant raw support.
 
     One choice is the largest combined TR-pair weight (using the better
@@ -86,7 +86,16 @@ def select_shortlist(rows,budget=2,target_q=None):
                              tr_group_weight=g['weight']))
         remaining.remove(g)
     dominant=max(remaining,key=lambda g:(g['weight'],g['rep']['id'])) if remaining else None
-    if target_q is not None:
+    if target_sector_id is not None:
+        if target_sector_id not in partners:raise ValueError("Targeted random sector not in sector table")
+        partner=partners[target_sector_id]
+        group=groups[tuple(sorted({target_sector_id,partner}))]
+        if target_q is not None:
+            target=np.asarray(target_q,dtype=float);q=np.asarray(byid[target_sector_id]["q"])
+            if not any(np.allclose(d,np.rint(d),atol=1e-9,rtol=0) for d in (q-target,q+target)):
+                raise ValueError("Targeted irrep and momentum disagree")
+        add(group,"targeted_random_q_irrep")
+    elif target_q is not None:
         target=np.asarray(target_q,dtype=float)
         def matches(group):
             q=np.asarray(group['rep']['q'])

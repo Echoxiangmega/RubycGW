@@ -139,3 +139,22 @@ test_slater_sparse_ratios.py、test_slater_symmetry.py。
 比较上一个版本的可复算入口 benchmark_slater_sparse_replay.py 和
 benchmark_slater_matched_steps.py。基准脚本中明确区分 raw、restricted
 quotient、full release，不把约束空间的速度冒充完整任务速度。
+
+后续精确优化：复用 sampler 已生成的每个有符号 image log；
+只有确认逐个 Jastrow 通道在所有实际置换下不变才复用物理 Jastrow
+局域场、振幅，并共享同一个 Q A^-1 用于 backflow 导数。节点仍走
+原有完整 Hψ 回退。288-site/256 样本/3 CPU/12-image quotient
+交替3次测量，同一 RNG 轨迹与全部关联/能量/切向通过数值检查，
+E+grad 中位数 2.477→1.832s（1.35×）。
+288-site/8192/32 chains/sweep124 生产预算，稀疏与缓存优化（早于
+此次 log 复用）匹配同一初态，raw 40.31→38.48s；
+12-image quotient 138.48→122.27s，采样末态哈希完全一致；
+后者 E/N、SR shift、更新方向均在浮点精度内一致。
+
+Slater 与 PF 的同一物理波函数比对：以 Pf(QJQᵀ)=det(Q) 精确嵌入
+为测试，不训练配对。72/144/288 的相同根、同完整平移投影，局部能量
+最大差约 1.4e-12。288 site 全空间 50703 个 Slater 实参数 vs 82671
+个 PF 实参数，但相同48图像上的能量核约3.29 vs3.06s（128 samples，
+3 CPU），E+grad 约3.69 vs3.94s：Slater 并非在所有尺寸都显著快，
+优势还取决于变分参数、SR、72 字符约简、实际扇区和采样接受率。
+原始数据在 reference_results/slater_symmetry_speedups_20261231/。

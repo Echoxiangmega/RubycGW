@@ -386,7 +386,8 @@ def run_all(raw,root,a,steps,screen_samples,budget=2):
     g,_=geometry(verified[0])
     rows=enumerate_sectors(g)
     screen=screen_raw(raw,root,a,rows,screen_samples,verified)
-    selected=select_shortlist(screen['sectors'],budget,verified[0].get('momentum_seed',{}).get('target_q'))
+    meta=verified[0].get('momentum_seed') or {}
+    selected=select_shortlist(screen['sectors'],budget,meta.get('target_q'),meta.get('target_sector_id'))
     scheduled={r['id'] for r in selected}
     write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=sorted(scheduled),selection=selected,
         screening_only=bool(budget and budget<len(rows)),not_scheduled=[r['id'] for r in rows if r['id'] not in scheduled]))
@@ -425,7 +426,8 @@ def build_shortlist_plan(source,output,budget):
         cfg,_,_=checked_raw(e)
         check_screen(dict(e,model=screen_model(cfg)),screen)
         all_rows=e.get('all_sectors',e['sectors'])
-        ranked=select_shortlist(screen['sectors'],budget,cfg.get('momentum_seed',{}).get('target_q'))
+        meta=cfg.get('momentum_seed') or {}
+        ranked=select_shortlist(screen['sectors'],budget,meta.get('target_q'),meta.get('target_sector_id'))
         byid={r['id']:r for r in all_rows}
         selected=[byid[r['id']] for r in ranked]
         out_entries.append(dict(e,model=screen_model(cfg),all_sectors=all_rows,sectors=selected,selection=ranked))

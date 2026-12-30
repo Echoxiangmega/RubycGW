@@ -287,7 +287,10 @@ def scan_seed(a,seed):
         cfg=config(a,seed,V)
         g,nf=runner.geometry(cfg)
         full=runner.make_trial(g,nf,cfg);p=periodic_trial(full,cfg)
-        seed_plan=target_plan(g,seed) if a.random_kind=='sector' else None
+        if a.random_kind=='sector_irrep':
+            from slater_sector_seeds import pf_plan
+            seed_plan=pf_plan(g,seed)
+        else:seed_plan=target_plan(g,seed) if a.random_kind=='sector' else None
         if seed_plan is not None and (a.sector_mode=='fixed' or a.start_periodic_run):
             raise ValueError('Targeted random seeds require sector-mode all/raw-only, no imported start')
         if seed_plan is not None and not seed_plan['compatible_periodic72']:
@@ -411,7 +414,7 @@ def main(argv=None):
     parser.add_argument('--seeds',nargs='+',default=PRESETS)
     parser.add_argument('--random-seeds',type=int,default=20)
     parser.add_argument('--seed-index',type=int);parser.add_argument('--list-seeds',action='store_true')
-    parser.add_argument('--random-kind',choices=['mixed','normal','pair','sector'],default='mixed')
+    parser.add_argument('--random-kind',choices=['mixed','normal','pair','sector','sector_irrep'],default='mixed')
     parser.add_argument('--random-amplitude',type=float,default=.5)
     parser.add_argument('--rng-seed',type=int,default=2026)
     parser.add_argument('--seed-amplitude',type=float,default=.09);parser.add_argument('--jitter',type=float,default=.01)
@@ -437,15 +440,25 @@ def main(argv=None):
     parser.add_argument('--resume',action='store_true',help='Completed compatible stages are always reused')
     staged.add_options(parser)
     a=parser.parse_args(argv)
+    g=None;planner=None
+    if a.random_kind in ('sector','sector_irrep'):
+        g,_=runner.geometry(dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,filling=a.filling,nf=a.nf))
+        if a.random_kind=='sector_irrep':
+            from slater_sector_seeds import pf_plan,roster
+            planner=pf_plan
+            if a.random_seeds==-1:a.random_seeds=len(roster(g))
+        else:
+            from momentum_stratified_seeds import target_plan
+            planner=target_plan
+    if a.random_seeds<0:parser.error('RANDOM_SEEDS=-1 requires RANDOM_KIND=sector_irrep')
     seeds=seed_candidates(a.seeds,a.random_seeds)
     if a.list_seeds:
-        g=None
-        if a.random_kind=='sector':
-            from momentum_stratified_seeds import target_plan
-            g,_=runner.geometry(dict(geometry='fullpf72',L1=a.L1,L2=a.L2,t=a.t,t1=a.t1,t2=a.t2,filling=a.filling,nf=a.nf))
         for i,seed in enumerate(seeds):
-            plan=target_plan(g,seed) if g is not None else None
-            detail='' if plan is None else f"\t{plan['target_momentum']}\t{plan['background']}\t{'periodic72' if plan['compatible_periodic72'] else 'full'}"
+            plan=planner(g,seed) if planner else None
+            detail='' if plan is None else f"\t{plan['target_momentum']}\t{plan.get('target_point','')}\t{plan['background']}\t{'periodic72' if plan['compatible_periodic72'] else 'full'}"
+            # Legacy sector plan retains its original four columns.
+            if a.random_kind=='sector' and plan is not None:
+                detail=f"\t{plan['target_momentum']}\t{plan['background']}\t{'periodic72' if plan['compatible_periodic72'] else 'full'}"
             print(f'{i}\t{seed}'+detail)
         return
     if a.output is None:

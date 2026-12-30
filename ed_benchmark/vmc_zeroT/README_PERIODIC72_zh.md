@@ -322,3 +322,24 @@ python -m pip install 'numba>=0.59'
 所有尝试仍失败会保留 checkpoint 并停止，不使用未达到容差的方向继续更新。
 
 完整精度回放和分项数据见[编译内核计时记录](reference_results/compiled_pfaffian_288_1024/README.md)。
+
+### 可选：按全部物理 (Q, little-group irrep) 分层的无配对 random
+
+旧 RANDOM_KIND=sector 的动量分层和旧结果完全保留。新
+RANDOM_KIND=sector_irrep + RANDOM_SEEDS=-1 自动安排全部 TR 非等价
+(Q,irrep) 目标：72/144/288 site 分别 18/21/45 个 random。初始仍是
+无额外配对源的 rank-N 行列式精确总动量；目标小群表示通过后续实际
+VAP shortlist 保留（raw 本身不一定是该点群本征态）。不相容的
+72-site 零超胞动量 chart 提前走 full-space，绝不静默丢掉目标扇区。
+
+```bash
+PRESET_SEEDS="normal sd isd ps_co_even ps_co_odd lc_same lc_opposite sdw" \
+RANDOM_KIND=sector_irrep RANDOM_SEEDS=-1 L1=2 L2=1 PLAN_ONLY=1 \
+bash ed_benchmark/vmc_zeroT/slurm_periodic72_hybrid_cpu.sh
+# 144 site: 8 presets + 21 random => --array=0-28
+```
+
+修改随机模式须使用新 OUT_ROOT。每个种子依然全扇区 PAV 筛查，默认
+2 个独立 TR 类 VAP，强制保留目标小群表示及 dominant/competitive
+候选；不代表穷举变分基态。test_pf_irrep_seeds.py 检查三个生产几何的
+全目标覆盖、TR 配对、真实 Fock 动量及零超胞字符条件。

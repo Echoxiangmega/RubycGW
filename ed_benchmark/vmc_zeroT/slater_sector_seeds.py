@@ -27,6 +27,20 @@ def plan(g,seed):
                 target_point=r['point'],target_sector_id=r['id'],
                 tr_distinct_sectors=len(rows),background=BACKGROUNDS[(i+i//len(rows))%len(BACKGROUNDS)])
 
+def pf_plan(g,seed):
+    """Same q/irrep roster, with the actual invariant-pair-chart test.
+
+    Keep the original Slater plan metadata/restart signature unchanged.
+    A full determinant can carry nonzero 72-cell character, whereas an
+    invariant Pf pair matrix cannot. Recompute for the roster's actual q.
+    """
+    p=plan(g,seed)
+    if p is None:return None
+    supercell=np.array([[2,2],[-2,4]])
+    v=supercell.T@np.asarray(p['target_q'])
+    return dict(p,compatible_periodic72=bool(np.allclose(v,np.rint(v),atol=1e-10)))
+
+
 def shortlist(rows,budget,target):
     from fullpf_sector_search import select_shortlist,conjugate_sector_pairs
     if budget==0 or target is None:return select_shortlist(rows,budget)

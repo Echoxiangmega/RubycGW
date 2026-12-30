@@ -52,21 +52,27 @@ def _root(s,x,constant):
     return _logdet(_matrix(s,x,_filled(len(s[0]),x)))+_jastrow(s,x,constant)
 
 @jit
-def _images(s,inverse,x,constant):
+def _images(s,inverse,x,constant,shared_j=False):
     logs=np.empty(len(inverse),np.complex128)
-    for h in range(len(inverse)):
-        logs[h]=_root(s,inverse[h,x],constant)
+    if shared_j:
+        j0=_jastrow(s,x,constant)
+        for h in range(len(inverse)):
+            y=inverse[h,x]
+            logs[h]=_logdet(_matrix(s,y,_filled(len(s[0]),y)))+j0
+    else:
+        for h in range(len(inverse)):logs[h]=_root(s,inverse[h,x],constant)
     return logs
 
 @jit
-def _image_batch(s,inverse,x,constant):
+def _image_batch(s,inverse,x,constant,shared_j=False):
     logs=np.empty((len(x),len(inverse)),np.complex128)
-    for k in range(len(x)):logs[k]=_images(s,inverse,x[k],constant)
+    for k in range(len(x)):logs[k]=_images(s,inverse,x[k],constant,shared_j)
     return logs
 
 def image_logs(prep,sector,occ):
     occ=np.ascontiguousarray(occ,np.int64)
-    return np.vstack(_map(lambda x:_image_batch(parameters(prep),sector.inverse,x,prep.jconstant),
+    shared=len(sector.coeff)>1 and _invariant_jastrow(prep.trial,sector)
+    return np.vstack(_map(lambda x:_image_batch(parameters(prep),sector.inverse,x,prep.jconstant,shared),
                           np.array_split(occ,min(prep.trial.pf_threads,len(occ))),prep.trial.pf_threads))
 
 @jit
@@ -269,7 +275,7 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
 
 @jit
 def _walk(s,constant,inverse,forward,coeff,real,start,logs,
-          slots,empties,glob,repl,logu,balance,pick,outer,bounds,warm,stride,frames,local_filter,global_filter):
+          slots,empties,glob,repl,logu,balance,pick,outer,bounds,warm,stride,frames,local_filter,global_filter,shared_j=False):
     x=start.copy();a,den,scale,corr=_parts(logs,coeff,real)
     saved=np.empty((frames,len(x)),np.int64)
     amplitudes=np.empty((frames,len(coeff)),np.complex128)
@@ -285,7 +291,7 @@ def _walk(s,constant,inverse,forward,coeff,real,start,logs,
         y=np.sort(forward[idx,z])
         if np.array_equal(x,y):accepted+=1
         else:
-            ly=_images(s,inverse,y,constant)
+            ly=_images(s,inverse,y,constant,shared_j)
             b,dy,sy,cy=_parts(ly,coeff,real)
             nodes+=int(dy==0)
             if outer[step]<cy-corr:
@@ -337,10 +343,11 @@ class SlaterSampler:
         slots,empty,glob,repl,logu=proposals(self.rng,self.chains,steps*self.micro,t.g.Ns,t.nf,self.global_probability)
         balance=balance_choices(self.rng,slots.shape,self.balanced_probability,self.global_probability)
         shape=(self.chains,len(bounds)-1)
+        shared_j=len(sec.coeff)>1 and _invariant_jastrow(t,sec)
         pick=self.rng.random(shape);outer=np.log(self.rng.random(shape))
         def run(i):
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,self.occ[i],logs[i],
-                         slots[i],empty[i],glob[i],repl,logu[i],balance[i],pick[i],outer[i],bounds,warm,stride,frames,self.local_filter,self.global_filter)
+                         slots[i],empty[i],glob[i],repl,logu[i],balance[i],pick[i],outer[i],bounds,warm,stride,frames,self.local_filter,self.global_filter,shared_j)
         res=_map(run,list(range(self.chains)),t.pf_threads)
         occ=np.stack([v[0] for v in res],axis=1).reshape(samples,-1)
         logs=np.stack([v[1] for v in res],axis=1).reshape(samples,-1)
@@ -352,14 +359,24 @@ class SlaterSampler:
             balanced_proposals=int(nbal),balanced_acceptance=float(abal/nbal) if nbal else None,filter_rejections=int(filtered))
 
 @jit
-def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work):
-    n=_filled(len(s[0]),x);a=_matrix(s,x,n)
-    log=_logdet(a)+_jastrow(s,x,constant);inv,safe=_checked(a)
+def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,known_log=0j,use_log=False,known_field=None,known_j=0.,use_j=False):
+    # The exact signed root log from the sampler is already available for
+    # the training/evaluation pool. Skip a second LU of the same determinant;
+    # if it is a node, leave Hpsi to the exact absolute fallback.
+    n=_filled(len(s[0]),x)
+    if use_log and not np.isfinite(known_log.real):
+        empty=np.empty((0,0),np.complex128)
+        return known_log,complex(np.nan,0),empty,empty,False
+    a=_matrix(s,x,n)
+    log=known_log if use_log else _logdet(a)+(known_j if use_j else _jastrow(s,x,constant))
+    if not np.isfinite(log.real):
+        empty=np.empty((0,0),np.complex128)
+        return log,complex(np.nan,0),empty,empty,False
+    inv,safe=_checked(a)
     green=s[0]@inv if safe else np.empty((0,0),np.complex128)
-    if not np.isfinite(log.real):return log,complex(np.nan,0),a,inv,False
     idx=np.full(len(n),-1,np.int64)
     for i,u in enumerate(x):idx[u]=i
-    field=jastrow_field(s,x)
+    field=jastrow_field(s,x) if known_field is None else known_field
     e=0j
     for i in range(0,len(n),3):
         k=(1 if n[i] else 0)+(1 if n[i+1] else 0)+(1 if n[i+2] else 0);e+=V*k*(k-1)/2
@@ -372,7 +389,7 @@ def _raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work):
         if not safe or not np.isfinite(ratio):
             y=x.copy();y[slot]=dst;ratio=np.exp(_root(s,y,constant)-log)
         e+=edge_t[k]*ratio
-    return log,e,a,inv,safe
+    return log,e,green,inv,safe
 
 @jit
 def _features(x,nu,jm,jr,jc):
@@ -397,12 +414,11 @@ def _invariant_jastrow(t,sec):
     return True
 
 @jit
-def _add_derivative(s,x,inv,bm,targets,nb,weight,z,index,factor,norb):
+def _add_derivative(s,x,inv,green,bm,targets,nb,weight,z,index,factor,norb):
     """Accumulate occupied/backflow rows directly, avoiding a dense
     Ns*Nf temporary and whole-vector add for every symmetry image."""
     ns,nf=s[0].shape;sites,b,nu=s[1],s[2],s[3]
     n=_filled(ns,x)
-    green=s[0]@inv if nb else np.empty((0,0),np.complex128)
     for i,u in enumerate(x):
         # Inverse is column-major after LAPACK, so this occupied column
         # is contiguous; the destination orbital row is also contiguous.
@@ -425,18 +441,24 @@ def _eval_chunk(s,constant,inverse,coeff,real,occ,logs,edges_i,edges_j,edge_t,V,
                 bm,targets,jm,jr,jc,nb,shared_j,index,factor,norb,out,z,j):
     bad=np.zeros((len(occ),len(coeff)),np.bool_)
     reverse=incoming(s);work=work_arrays(reverse)
+    field=np.empty(len(s[0]))
     for i in range(len(occ)):
+        field0=jastrow_field(s,occ[i]) if shared_j else field
         aa,den,scale,_=_parts(logs[i],coeff,real)
         if den==0:raise ValueError('Projected root is a node')
         for h in range(len(coeff)):
             if coeff[h]==0:continue
             x=inverse[h,occ[i]]
-            log,el,mat,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work)
+            if shared_j:
+                field[inverse[h]]=field0
+                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,logs[i,h],True,field)
+            else:
+                log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,logs[i,h],True)
             if not np.isfinite(el) or (grad and not safe):
                 bad[i,h]=True;continue
             out[i]+=aa[h]*el
             if grad:
-                _add_derivative(s,x,inv,bm,targets,nb,aa[h],z[i],index,factor,norb)
+                _add_derivative(s,x,inv,green,bm,targets,nb,aa[h],z[i],index,factor,norb)
                 if not shared_j:j[i]+=aa[h]*_features(x,s[3],jm,jr,jc)
         if grad and shared_j:j[i]=den*_features(occ[i],s[3],jm,jr,jc)
     return bad
@@ -455,7 +477,7 @@ def evaluate(trial,theta,sec,occ,logs,V,grad=False,max_mib=3072,chart=None,image
     z=np.zeros((m,norb+t.nb),complex) if grad else np.empty((m,0),complex)
     j=np.zeros((m,t.nj),complex) if grad else np.empty((m,0),complex)
     # Parallel healthy compiled roots; serial exact-cofactor fallback at nodes.
-    shared_j=grad and _invariant_jastrow(t,sec)
+    shared_j=_invariant_jastrow(t,sec)
     cuts=np.linspace(0,m,min(t.pf_threads,m)+1,dtype=int)
     def run(block):
         lo,hi=block;sl=slice(lo,hi)
@@ -496,21 +518,28 @@ def _cached_energy(coeff,real,logs,energy,out):
     return bad
 
 @jit
-def _screen_chunk(s,constant,inverse,occ,edges_i,edges_j,edge_t,V):
+def _screen_chunk(s,constant,inverse,occ,edges_i,edges_j,edge_t,V,shared_j=False):
     logs=np.empty((len(occ),len(inverse)),np.complex128)
     el=np.empty_like(logs);reverse=incoming(s);work=work_arrays(reverse)
+    field=np.empty(len(s[0]))
     for i in range(len(occ)):
+        j0=_jastrow(s,occ[i],constant) if shared_j else 0.
+        field0=jastrow_field(s,occ[i]) if shared_j else field
         for h in range(len(inverse)):
             x=inverse[h,occ[i]]
-            logs[i,h],el[i,h],_,_,_=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work)
+            if shared_j:
+                field[inverse[h]]=field0
+                logs[i,h],el[i,h],_,_,_=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,0j,False,field,j0,True)
+            else:
+                logs[i,h],el[i,h],_,_,_=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work)
     return logs,el
 
 
 def image_energy_logs(prep,sec,occ,V):
     """Candidate line-search signed image amplitudes and local energies
-    share one determinant factorization; exact nodes retain sentinels."""
-    t=prep.trial;s=parameters(prep)
-    rr=_map(lambda x:_screen_chunk(s,prep.jconstant,sec.inverse,x,t.edge_i,t.edge_j,t.edge_t,V),
+    share matrix construction and the signed image sweep; exact nodes retain sentinels."""
+    t=prep.trial;s=parameters(prep);shared_j=len(sec.coeff)>1 and _invariant_jastrow(t,sec)
+    rr=_map(lambda x:_screen_chunk(s,prep.jconstant,sec.inverse,x,t.edge_i,t.edge_j,t.edge_t,V,shared_j),
             np.array_split(occ,min(len(occ),t.pf_threads)),t.pf_threads)
     return np.vstack([r[0] for r in rr]),np.vstack([r[1] for r in rr])
 
@@ -540,12 +569,12 @@ def screen(trial,theta,rows,V,samples,chain,burn,thin,chart=None):
     fw=np.asarray(list(maps),np.int64)
     sec=Sector(fw,np.argsort(fw,axis=1),np.ones(len(fw),complex),False,None,'none',0.)
     W=np.zeros((len(pool.occ),len(rows)),complex);H=np.zeros_like(W)
-    raw=pool.logs[:,0]
+    raw=pool.logs[:,0];shared_j=len(sec.coeff)>1 and _invariant_jastrow(t,sec)
     from fullpf_projected import _fallback
     for start in range(0,len(pool.occ),64):
         stop=min(start+64,len(pool.occ));x=pool.occ[start:stop]
         res=_map(lambda part:_screen_chunk(s,p.jconstant,sec.inverse,part,
-            t.edge_i,t.edge_j,t.edge_t,V),np.array_split(x,min(len(x),t.pf_threads)),t.pf_threads)
+            t.edge_i,t.edge_j,t.edge_t,V,shared_j),np.array_split(x,min(len(x),t.pf_threads)),t.pf_threads)
         zi=np.vstack([r[0] for r in res]);el=np.vstack([r[1] for r in res])
         ratio=np.exp(zi-raw[start:stop,None])
         with np.errstate(invalid='ignore'):h=ratio*el
