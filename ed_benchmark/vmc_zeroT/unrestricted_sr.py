@@ -46,6 +46,15 @@ def diagonal_scaled_direction(design,gradient,shift,tol=1e-6,maxiter=100,
     return direction,info
 
 
+class SampleSRConvergenceError(np.linalg.LinAlgError):
+    """Exhausted sample-CG budget, preserving its checked parameter iterate."""
+    def __init__(self,residual,tol,direction,iterations=None):
+        super().__init__(f'Sample SR parameter residual {residual:g} exceeds {tol:g}')
+        self.residual = residual
+        self.direction = direction
+        self.iterations = iterations
+
+
 def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
                         maxiter=100, rank=64, progress=None):
     """Exact ridge SR through sample CG with a column-block preconditioner.
@@ -121,7 +130,11 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     first_info,first_residual = None,None
     target = tol*(1+1e-3)+1e-12
     residual = float('inf')
-    for iteration in range(1,4*maxiter+1):
+    base_budget = 4*maxiter
+    hard_budget = 6*maxiter
+    extended = False
+    extension_residual = None
+    for iteration in range(1,hard_budget+1):
         projected = design.T@search
         product = design@projected+shift*search
         denominator = float(search@product)
@@ -132,14 +145,15 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
         y += alpha*search
         residual_sample -= alpha*product
         if progress:progress(iteration,float('inf'),f'sample SR CG iterations={iteration}')
-        check = iteration%8==0 or iteration in (1,maxiter,4*maxiter)
+        checkpoint = iteration in (1,maxiter,base_budget,5*maxiter,hard_budget)
+        check = iteration%8==0 or checkpoint
         if check:
             # R.T times the maintained sample residual is a cheap
             # convergence candidate. Acceptance, periodic drift checks
             # and all retry boundaries still verify the full original SR
             # equation independently of the recursive sample residual.
             candidate = float(np.linalg.norm(design.T@residual_sample)/scale)
-            verify = (iteration%32==0 or iteration in (1,maxiter,4*maxiter)
+            verify = (iteration%32==0 or checkpoint
                       or not np.isfinite(candidate) or candidate <= 2*target)
             if verify:
                 residual = float(np.linalg.norm(design.T@(design@direction)+shift*direction-gradient)/scale)
@@ -151,12 +165,28 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
             return direction,dict(sr_solver_used='cg',sr_cg_space='sample',
                 sr_preconditioner='column_low_rank',sr_precondition_rank=k,
                 sr_precondition_solver=precondition_solver,
+                sr_sample_extended_near_tolerance=extended,
+                sr_sample_base_budget=base_budget,sr_sample_hard_budget=hard_budget,
                 sr_precondition_seconds=setup_seconds,sr_sample_force_mismatch=mismatch,
                 cg_iterations=iteration,cg_info=0,cg_solver_info=0,
                 cg_first_info=0 if iteration<=maxiter else first_info,cg_retried=iteration>maxiter,cg_relative_residual=residual,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=residual,
                 sr_regularization_retries=0,sr_shift_effective=shift,sr_relative_shift=0.,
                 sr_shift_requested=shift,sr_woodbury_fallback=None)
+        if iteration == base_budget:
+            # Preserve a nearly converged Krylov sequence for a bounded
+            # extra two blocks. In production the old hard cutoff could
+            # miss tolerance by 35%, discard 400 iterations, and force
+            # an expensive parameter solve plus larger physical damping.
+            # Never relax the residual test or prolong a hopeless solve.
+            if not np.isfinite(residual) or residual>16*target:
+                break
+            extended = True
+            extension_residual = residual
+        if iteration == 5*maxiter and extended and residual>=.9*extension_residual:
+            # If a complete extra block has stalled, hand the checked
+            # iterate to the warm-start parameter fallback instead.
+            break
         if iteration == maxiter:
             first_info,first_residual = maxiter,residual
             # Reliable restart at the requested shift before extending budget.
@@ -168,7 +198,10 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
         next_rz = float(residual_sample@z)
         search = z+(next_rz/rz)*search
         rz = next_rz
-    raise np.linalg.LinAlgError(f'Sample SR parameter residual {residual:g} exceeds {tol:g}')
+    # Do not throw away a nearly converged fixed-shift direction. The
+    # parameter-space fallback can finish the same equation from this
+    # iterate instead of restarting at zero and unnecessarily damping.
+    raise SampleSRConvergenceError(residual,tol,direction,iteration)
 
 
 def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force=None):

@@ -36,4 +36,68 @@ def test_solver():
         run_case(kind,16,6,0,0,600.,32,.5,'svd')
 
 
-if __name__=='__main__':test_solver()
+def test_sample_fallback_warm_start():
+    from unittest.mock import patch
+    from unrestricted_ansatz import sr_direction
+    from unrestricted_sr import SampleSRConvergenceError
+    rng=np.random.default_rng(92)
+    design=rng.normal(size=(20,48))/np.sqrt(20)
+    force=rng.normal(size=len(design))
+    g=design.T@force
+    shift,tol=.05,1.e-6
+    matrix=design.T@design+shift*np.eye(design.shape[1])
+    exact=np.linalg.solve(matrix,g)
+    perturb=rng.normal(size=len(g))
+    perturb*=1.3*tol*np.linalg.norm(g)/np.linalg.norm(matrix@perturb)
+    near=exact+perturb
+    residual=np.linalg.norm(matrix@near-g)/np.linalg.norm(g)
+    assert residual>tol
+    # Simulate a naturally near-converged exhausted sample solve. The
+    # fallback must retain its fixed-shift iterate and check the original
+    # equation rather than discard progress or silently damp the metric.
+    with patch('unrestricted_sr.sample_cg_direction',
+               side_effect=SampleSRConvergenceError(residual,tol,near)):
+        d,info=sr_direction(design,g,shift,tol,maxiter=100,solver='cg',
+                            sample_force=force,preconditioner='sample-lowrank')
+    assert info['sr_sample_warm_start']
+    assert info['sr_shift_effective']==shift and not info['sr_regularization_retries']
+    assert info['sr_sample_initial_relative_residual']==residual
+    assert np.linalg.norm(matrix@d-g)/np.linalg.norm(g)<=1.001*tol
+    assert info['cg_iterations']<20
+    print('warm sample fallback fixed shift, iterations',info['cg_iterations'],flush=True)
+
+
+def test_bad_condition_guard():
+    # A deliberately ill-conditioned metric must not run the extra
+    # near-tolerance block. Preserve and report the ordinary adaptive
+    # damping path when the requested shift cannot be solved.
+    from unrestricted_ansatz import sr_direction
+    from unrestricted_sr import SampleSRConvergenceError
+    rng=np.random.default_rng(122);m,n=24,60
+    u=np.linalg.qr(rng.normal(size=(m,m)))[0]
+    v=np.linalg.qr(rng.normal(size=(n,m)))[0]
+    design=(u*np.geomspace(1.,1.e5,m))@v.T
+    force=rng.normal(size=m);g=design.T@force
+    shift,tol=.05,1.e-8
+    try:
+        sample_cg_direction(design,g,force,shift,tol,maxiter=1,rank=1)
+    except SampleSRConvergenceError as error:
+        assert error.iterations==4 and error.residual>16*tol
+    else:
+        raise AssertionError('Ill-conditioned fixture unexpectedly solved')
+    d,info=sr_direction(design,g,shift,tol,maxiter=1,solver='cg',sample_force=force,
+                        preconditioner='sample-lowrank',precondition_rank=1)
+    assert info['sr_regularization_retries']>=1 and info['sr_shift_effective']>shift
+    assert info['sr_sample_iterations_before_fallback']==4
+    assert not info['sr_sample_warm_start']
+    reg=info['sr_shift_effective']+info['sr_relative_shift']*np.sum(design*design,axis=0)
+    residual=np.linalg.norm(design.T@(design@d)+reg*d-g)/np.linalg.norm(g)
+    assert residual<1.001*tol
+    print('ill-conditioned guard, sample iterations 4, adaptive shift',
+          info['sr_shift_effective'],'residual',residual,flush=True)
+
+
+if __name__=='__main__':
+    test_solver()
+    test_sample_fallback_warm_start()
+    test_bad_condition_guard()

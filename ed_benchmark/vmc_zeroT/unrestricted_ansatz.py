@@ -753,9 +753,12 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             fallback_reason = str(error)
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
     sample_fallback = None
+    sample_initial = None
+    sample_initial_residual = None
+    sample_iterations_before_fallback = None
     if (preconditioner != 'diagonal' and sample_force is not None and rows < p
             and (rows >= 4096 or preconditioner == 'sample-lowrank' or getattr(jac,'cg_only',False))):
-        from unrestricted_sr import sample_cg_direction
+        from unrestricted_sr import sample_cg_direction,SampleSRConvergenceError
         design = jac if real_design else np.concatenate([jac.real,jac.imag])
         try:
             direction,info = sample_cg_direction(design,gradient,sample_force,shift,tol,
@@ -764,7 +767,16 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             return direction,info
         except (ValueError,np.linalg.LinAlgError,FloatingPointError) as error:
             sample_fallback = str(error)
-            if progress:progress(0,1,'Sample CG accuracy guard: falling back to parameter CG')
+            if isinstance(error,SampleSRConvergenceError):
+                sample_iterations_before_fallback = error.iterations
+            if (isinstance(error,SampleSRConvergenceError)
+                    and np.isfinite(error.residual) and error.residual<1.
+                    and error.direction.shape==gradient.shape and np.isfinite(error.direction).all()):
+                sample_initial = error.direction
+                sample_initial_residual = error.residual
+            if progress:
+                progress(0,1,'Sample CG accuracy guard: continuing in parameter CG' if sample_initial is not None
+                         else 'Sample CG accuracy guard: falling back to parameter CG')
     count = [0]
     def callback(_):
         count[0] += 1
@@ -791,7 +803,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         op = LinearOperator((p,p),matvec=mv,dtype=float)
         pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
         # Reuse the original solve only when its regularization is unchanged.
-        x0 = direction if attempt == 1 else None
+        x0 = sample_initial if attempt == 0 else direction if attempt == 1 else None
         direction,info = cg(op,gradient,M=pre,x0=x0,rtol=tol,atol=0.,
                             maxiter=budget,callback=callback)
         if first_info is None:
@@ -807,6 +819,9 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             return direction,dict(cg_iterations=count[0],cg_info=0,cg_solver_info=int(info),
                 sr_solver_used='cg',sr_cg_space='parameter',sr_preconditioner='diagonal',
                 sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason,
+                sr_sample_warm_start=sample_initial is not None,
+                sr_sample_initial_relative_residual=sample_initial_residual,
+                sr_sample_iterations_before_fallback=sample_iterations_before_fallback,
                 cg_first_info=first_info,cg_retried=attempt>0,cg_relative_residual=residual,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
                 sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,
