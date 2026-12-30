@@ -82,6 +82,7 @@ def collect(root):
             if cc:strict_byseed.append(min(cc,key=lambda r:r['E_per_site']))
         strict_wins=[min([r for r in strict_byseed if r['V']==v],key=lambda r:r['E_per_site']) for v in sorted({r['V'] for r in strict_byseed})]
         if strict_byseed:
+            write_csv(dest/'strict_full_symmetry_candidates.csv',strict)
             write_csv(dest/'strict_full_symmetry_per_seed.csv',strict_byseed)
             write_csv(dest/'strict_full_symmetry_winners.csv',strict_wins)
         import matplotlib

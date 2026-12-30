@@ -146,7 +146,9 @@ OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf
 局域估计替代；LC/CO/CDW 均排除同一三角形贡献后给出常规竞争量。
 
 用 remeasure_vmc_competitors.py plan 冻结实际 checkpoint、物理 projector
-和哈希；选择能差小、强 LC/CO 或不同扇区的候选，再用
+和哈希；若只比较严格全适用对称性恢复的候选，直接使用
+scan/strict_full_symmetry_candidates.csv 作为输入（保留各已完成 sector，
+不只是每个 seed 的一个最低态）。选择能差小、强 LC/CO 或不同扇区的候选，再用
 slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
 分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
