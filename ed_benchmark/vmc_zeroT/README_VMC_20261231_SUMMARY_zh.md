@@ -1,0 +1,155 @@
+# Ruby VMC: Slater 与 PF 的对称性恢复和提速
+
+以下总结 2026-12-31 的代码更新。Slater 是原生 number-conserving
+Slater determinant + Jastrow + backflow，不含独立 pair matrix 或
+SC seed/测量；PF 仍保留完整配对变分自由度和可选 SC 测量。
+
+## 1. 提交 Slater 和 PF
+
+从仓库根目录 `git pull`，`mkdir -p logs`。以 t1/t=-0.5、t2/t=+0.5、
+144 sites、44 个 spinless fermion 为例。下面的 V 列表和步数可按需要替换。
+先用 PLAN_ONLY 列出实际初值和目标扇区，不要沿用旧的 array 范围。
+
+```bash
+# Slater，空间全自由度为默认；新签名扇区选择
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 PLAN_ONLY=1 \
+  bash ed_benchmark/vmc_zeroT/slurm_slater_symmetry_cpu.sh
+
+# 144 的 8 presets + 28 个涵盖全部 TR-distinct signed q/irrep 的随机种子
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 \
+  OUT_ROOT=results/slater_signed144 V_VALUES="4 3.9 3.6" \
+  AUTO_SCAN=0 sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_slater_symmetry_cpu.sh
+
+# 如果要采用先 72-site Bloch chart 后 release 的更快路线
+# 在以上 sbatch 前额外设 RAW_CHART=bloch72 RELEASE_STEPS=40
+# 重要：固定 Bloch chart 是 raw/中期约束，不是完整 full-space
+# 变分空间；最终解除限制，并同时保留实际较低的 restricted reference。
+
+# PF 独立全种子搜索（新入口；仍含 PF 配对变分参量）
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 PLAN_ONLY=1 \
+  bash ed_benchmark/vmc_zeroT/slurm_periodic72_sector_aware_cpu.sh
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 \
+  TR_PHASE_BUDGET=2 SECTOR_BUDGET=2 BASIS=ab INTERMEDIATE_BASIS=off \
+  ORDER_COMPETITION_ONLY=1 OUT_ROOT=results/pf_signed144 V_VALUES="4 3.9 3.6" \
+  AUTO_SCAN=0 sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_periodic72_sector_aware_cpu.sh
+```
+
+Slater 默认 RAW_CHART=full，即从一开始不限定 72-site 内在周期；
+RAW_CHART=bloch72 是可选提速。PF 新入口仍是原 periodic72 hybrid + release
+路线，并修正随机种子、对称性和测量。旧已运行的 sh/OUT_ROOT 不应混用
+新 roster，保留旧任务文件；新设置推荐新的 OUT_ROOT。仅算 raw：
+SECTOR_MODE=raw-only；从完成的 raw 续算对称性，保持相同原始参数、seed
+及 ROOT 再设 SECTOR_MODE=all，或在 Slater 新 ROOT 使用 START_RAW_ROOT。
+
+| Ns | Nf (11/36) | 普通 TR-distinct sectors | signed TR-distinct | signed 8+random |
+|---:|---:|---:|---:|---:|
+|72|22|18|27|35 (0–34)|
+|144|44|21|28|36 (0–35)|
+|288|88|45|57|65 (0–64)|
+
+RANDOM_SEEDS=-1 已自动覆盖上表的每个 TR-distinct momentum/little-group
+标签；增加数量会按 roster 循环并改变随机背景。实际 144 signed 的
+28 个随机初值中 14 LC opposite 背景，其余分别 normal、CO even/odd、
+LC same。IRREP_START_TRIALS 16（或64）搜索实际 determinant 的 irrep
+权重并精确校验总 Q；不是只给 seed 命名为某个扇区。小权重仍进入指定
+目标优化。SECTOR_BUDGET=2 默认优化两个 TR-distinct 候选，不能声称
+穷举基态；取0可穷举全部。
+
+## 2. 为什么增加 signed 点群和 TR 分量
+
+t1=-t2 的 Ruby 系统在普通点群之外还有规范补偿的真实空间操作：
+交换 A/B 三角形的某些空间操作需要附加 B 轨道乘 -1。固定偶数粒子数
+时可构造单值 signed Fock 表示，奇数则需双群；因此 GAUGE_SECTORS=1
+明确要求偶数 Nf（Slater 普通模式仍支持奇数）。72/144/288 的普通
+D3/Cs/D3 被细化为真实 signed D6/D2/D6；实际小群依赖 Q，K 的某些
+标签不改变。旧普通结果是有效变分上界，但不能把其当作已解析出所有
+signed labels。
+
+真实 144-site LC raw（V=4）在 Q=(0,1/2) 的普通 lg_A1 权重约 .935，
+其中 sg_A1 和 sg_B1 分别约 .453 和 .482。用同一复态计算两个 real
+TR 分量时，PF A1 对应 π/2 的权重 97.23%，B1 对应0的权重97.12%；
+不能给两个扇区都强制 φ=0。实际同源 PF 12步2048 train、8192 eval：
+
+| signed sector / phase | E/site | LC opposite (intertriangle) | CO full (intertriangle) |
+|---|---:|---:|---:|
+|A1 / 0|−0.350041 ± 0.000435|.35688|.02936|
+|A1 / π/2|−0.353427 ± 0.000218|.38743|.02779|
+|B1 / 0|−0.353736 ± 0.000210|.40580|.02235|
+
+纠正 A1 的初相位降低 0.003386 ± 0.000486 t/site，正确 A1/B1 的
+能差约 0.000309 ± 0.000302，不足以判断哪一个更低。上面是刻意
+固定不同初相位的匹配试验，并不表示旧 all-sector PF 代码一直固定
+phase0（此前已经用两次 PAV 选择一个实分量）。TR_PHASE_BUDGET=2
+新增真正从同一复态优化两个分量的路径，更严格但多一次 TR VAP。
+对非 self-conjugate 的 Q 或 irrep，保存直接复共轭 TR_partner；
+相等能量是严格的时间反演等价，标记 independent_mc=false，避免
+将同一个态当作独立采样或重复优化。
+
+进一步用两个 144-site signed Slater 态的独立混合样本测得
+量纲一致的 q=0 LC opposite 非对角元平方约 .397（8192 samples/state
+重复验证）；两态总 LC structure factors .426 和 .402，几乎由这一
+对态的转变解释。LC same 与0相容，CO/CDW 对应双态矩阵元极小。
+对于已严格取实 TR 的 PF A1(π/2)/B1(0)，独立混合测量也得纯虚 LC
+非对角元，模²=.38766±.00326，相对两个总结构因子 .40563 和 .42375
+约 95.6%/91.5%；CO even/odd 模²仅约 8.5e−5/1.3e−5。
+这是有限系统 LC 对称恢复双态的强证据，不是排除别的低能 seed/sector
+或证明热力学长程序。详细数值见 README_GAUGE_SECTORS_zh.md。
+
+## 3. 实测性能：哪些真的加速
+
+下表为同一云 CPU 配额 3 threads、8192 samples、32 chains、sweep124、
+成熟 Slater 波函数与其数学上完全相同的 PF 嵌入；初始能量与 MC
+粒子构型逐项相同，但之后 SR 切向方向不同。计时包含单步 sampling、
+能量/梯度、SR、line search，不含独立最终 order eval。具体超算时间
+依 seed、扇区、硬件和步长而变，不能简单乘以所有 V/seed。
+
+| Ns/route | Slater 秒/步 | PF 秒/步 | PF/Slater |
+|---|---:|---:|---:|
+|288 raw, chart|22.15|56.34|2.54|
+|288 K/lg_A1, chart, 72 computed images|581.85|778.23|1.34|
+
+在 144 的独立参数化对照，Slater raw 22.76→15.28s；同一非零
+Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
+这是 chart early-stage 2.12 倍，不含 full release。PF 以前在
+288 样本 SR 固定 shift 精度失败后错误地进入更大的自适应阻尼并
+重算，守住原 residual 的精确重试后实际 148.15→61.36s，阻尼 .05
+而非5.0。不能把两条不同阻尼更新称为逐项相同的优化轨迹。
+
+最大的 projected 成本是所有真实图像的局域能/梯度和能量验收。
+新增可选 CONTROL_SUBSET_SAMPLES=2048 (在 8192 train 下)：
+同链同构型的候选能量差、4SE+Armijo 通过才提前接受，否则完整精确
+回退且复用小批能量，最终独立测量仍完整。默认0保留原完全精确
+line search。实际144 LC 4步2048 train/512 gate，Slater1.23倍、
+PF1.14倍，并且本次分别与原路线最终 theta 逐位相同；这是可选随机
+优化路径，不保证每一步都和完整能量验收一样。
+其他提速包括 native determinant 稀疏更新、缓存与实际 symmetry quotient、
+共享 PAV 及 node-safe numerator、较小 intermediate order budget、
+仅竞争相关测量（Slater 默认 signed COMPETITION_ONLY=1），均在详细
+README 记录实际数值和反例。无需盲目加 CPU 或采样接受率。
+
+## 4. 如何挑最终态并高精度测量
+
+不应仅看训练 E 或挑最高 LC 的 seed。先临时或全部结束后分析：
+```bash
+OUT_ROOT=results/slater_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_slater_symmetry_cpu.sh
+OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf_symmetry_cpu.sh
+```
+新输出 strict_full_symmetry_winners.csv 和 strict_full_symmetry_per_seed.csv
+只列实际全部适用空间/TR 恢复结果；保留旧 observed/final best 作为
+有限步变分上界。energy_vs_order_all_V.png 以同一归一化比较 raw、最优
+观察 VAP 与 strict，标明它们若不一致。不参与测量的投影节点不做
+局域估计替代；LC/CO/CDW 均排除同一三角形贡献后给出常规竞争量。
+
+用 remeasure_vmc_competitors.py plan 冻结实际 checkpoint、物理 projector
+和哈希；选择能差小、强 LC/CO 或不同扇区的候选，再用
+slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
+分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
+相距较远的态不一定有好概率重叠，必须保留原独立结果。
+Slater 低能竞争者可成批精确提升为 PF（PROMOTION_PLAN），保持所有构型
+振幅且不添加 SC 源，随后独立 PF 优化；这是一条补充搜索、节省重复
+raw 训练的路线，不应替代独立 PF 随机初值。
+
+详细命令、参数及原始验证：README_SLATER_SYMMETRY_zh.md、
+README_GAUGE_SECTORS_zh.md、README_ALL_SECTORS_zh.md；
+reference_results/slater_symmetry_speedups_20261231 和
+reference_results/gauge_symmetry_20261231 含数值及 Fock 检查。

@@ -39,11 +39,13 @@ def read(path):
 
 def model(rows):
     fields=('geometry','Ns','Nf','L1','L2','t','t1','t2','backflow','jastrow_shells')
-    vals=set()
-    for r in rows:
-        vals.add(tuple(number(r.get(k)) if number(r.get(k)) is not None else r.get(k) for k in fields))
-    if len(vals)>1:raise ValueError('Mixed physical models in CSV; split them before plotting')
-    return next(iter(vals),())
+    result=[]
+    for k in fields:
+        vals={number(r.get(k)) if number(r.get(k)) is not None else r.get(k)
+              for r in rows if r.get(k) not in (None,'','None')}
+        if len(vals)>1:raise ValueError(f'Mixed physical models in CSV ({k}); split them before plotting')
+        result.append(next(iter(vals),None))
+    return tuple(result)
 
 def choose(rows):
     b={}
@@ -100,7 +102,8 @@ def make_plot(rows,strict,output,vs,highlight,x,y):
     for j,name in enumerate(highlight):handles.append(Line2D([],[],marker='D',ls='',color=highlight_color(j,name),label=name))
     handles.append(Line2D([],[],marker='*',ls='',color='goldenrod',markeredgecolor='#7026a0',markeredgewidth=1.6,label='Same observed/strict',markersize=10))
     fig.legend(handles=handles,loc='upper center',bbox_to_anchor=(.5,1-.22/height),ncol=min(4,len(handles)),fontsize=9)
-    if md:fig.suptitle(f'{int(md[1]) if isinstance(md[1],(float,int)) else md[1]} sites | Nf={int(md[2]) if isinstance(md[2],(float,int)) else md[2]}',y=1-.025/height)
+    title=(f'{int(md[1]) if isinstance(md[1],(float,int)) else md[1]} sites | Nf={int(md[2]) if isinstance(md[2],(float,int)) else md[2]}' if md[1] is not None and md[2] is not None else 'VMC energy vs normalized correlations')
+    fig.suptitle(title,y=1-.025/height)
     fig.tight_layout(rect=[0,0,1,1-.85/height])
     output=Path(output);output.parent.mkdir(parents=True,exist_ok=True)
     fig.savefig(output,dpi=180,bbox_inches='tight');plt.close(fig)
