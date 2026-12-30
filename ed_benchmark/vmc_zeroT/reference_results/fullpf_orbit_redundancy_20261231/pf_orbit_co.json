@@ -1,0 +1,98 @@
+[
+  {
+    "ns": 72,
+    "nf": 22,
+    "seed": "ps_co_even",
+    "phase": "quotient",
+    "point": "lg_A1",
+    "q": "gamma",
+    "tr": true,
+    "images": 72,
+    "samples": 8192,
+    "unique": 3559,
+    "orbit_unique": 3559,
+    "extra": 0,
+    "additional_fraction": 0.0,
+    "canon_time": 0.011337945000150285,
+    "unique_time": 0.022630944000184172,
+    "sample_time": 7.6173984729998665,
+    "invariance": {
+      "el": 2.4973297275752095e-15,
+      "z": 4.2991452875803726e-14,
+      "j": 1.1930754891494224e-15,
+      "logabs": 1.0658141036401503e-14
+    }
+  },
+  {
+    "ns": 72,
+    "nf": 22,
+    "seed": "ps_co_even",
+    "phase": "release",
+    "point": "lg_A1",
+    "q": "gamma",
+    "tr": true,
+    "images": 72,
+    "samples": 8192,
+    "unique": 3559,
+    "orbit_unique": 3559,
+    "extra": 0,
+    "additional_fraction": 0.0,
+    "canon_time": 0.011078514000018913,
+    "unique_time": 0.031811986000093384,
+    "sample_time": 7.490083316999971,
+    "invariance": {
+      "el": 2.4973297275752095e-15,
+      "z": 4.2991452875803726e-14,
+      "j": 1.1930754891494224e-15,
+      "logabs": 1.0658141036401503e-14
+    }
+  },
+  {
+    "ns": 144,
+    "nf": 44,
+    "seed": "ps_co_even",
+    "phase": "quotient",
+    "point": "lg_A1",
+    "q": "gamma",
+    "tr": true,
+    "images": 24,
+    "samples": 8192,
+    "unique": 7191,
+    "orbit_unique": 7191,
+    "extra": 0,
+    "additional_fraction": 0.0,
+    "canon_time": 0.02431600099998832,
+    "unique_time": 0.018658753999943656,
+    "sample_time": 12.31105205799986,
+    "invariance": {
+      "el": 5.117435224613577e-16,
+      "z": 1.6002738784051457e-14,
+      "j": 9.049365030906962e-16,
+      "logabs": 7.105427357601002e-15
+    }
+  },
+  {
+    "ns": 144,
+    "nf": 44,
+    "seed": "ps_co_even",
+    "phase": "release",
+    "point": "lg_A1",
+    "q": "gamma",
+    "tr": true,
+    "images": 48,
+    "samples": 8192,
+    "unique": 7152,
+    "orbit_unique": 7152,
+    "extra": 0,
+    "additional_fraction": 0.0,
+    "canon_time": 0.030943916000069294,
+    "unique_time": 0.03336875099989811,
+    "sample_time": 17.429653658000007,
+    "invariance": {
+      "el": 6.496260157298488e-16,
+      "z": 1.1908538380415485e-14,
+      "j": 8.629460782313754e-16,
+      "logabs": 7.105427357601002e-15
+    }
+  }
+]

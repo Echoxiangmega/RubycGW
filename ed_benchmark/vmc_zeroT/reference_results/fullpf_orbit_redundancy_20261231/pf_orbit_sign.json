@@ -1,0 +1,50 @@
+[
+  {
+    "ns": 72,
+    "phase": "quotient",
+    "images": 72,
+    "tr": false,
+    "max_amplitude_ratio_error": 1.4547323094649232e-15,
+    "odd_permutations": 10
+  },
+  {
+    "ns": 72,
+    "phase": "release",
+    "images": 72,
+    "tr": false,
+    "max_amplitude_ratio_error": 1.4547323094649232e-15,
+    "odd_permutations": 10
+  },
+  {
+    "ns": 144,
+    "phase": "quotient",
+    "images": 24,
+    "tr": true,
+    "max_amplitude_ratio_error": 1.4210854715202004e-14,
+    "odd_permutations": 9
+  },
+  {
+    "ns": 144,
+    "phase": "release",
+    "images": 48,
+    "tr": true,
+    "max_amplitude_ratio_error": 1.4210854715202004e-14,
+    "odd_permutations": 12
+  },
+  {
+    "ns": 288,
+    "phase": "quotient",
+    "images": 72,
+    "tr": false,
+    "max_amplitude_ratio_error": 1.745696057718844e-13,
+    "odd_permutations": 15
+  },
+  {
+    "ns": 288,
+    "phase": "release",
+    "images": 288,
+    "tr": false,
+    "max_amplitude_ratio_error": 5.49882155530825e-14,
+    "odd_permutations": 9
+  }
+]
