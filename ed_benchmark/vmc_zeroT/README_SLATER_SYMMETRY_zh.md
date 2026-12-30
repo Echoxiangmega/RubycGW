@@ -691,3 +691,26 @@ Slater 复共轭 Q、backflow 后始终保持 determinant，完全没有配对�
 72-site 实际 K/K' Slater partner 和 PF partner 各做了小样本独立测量
 入口核对；36-site 奇数 Nf 普通和 54-site 偶数 Nf signed 的非自共轭
 扇区直接验证复振幅共轭，不假定符号相同或强制取实。
+
+### 超算中途 / 结束后统一绘图
+
+大型 array 可设置 AUTO_SCAN=0，避免每个 seed 任务结束时重复生成全部
+图，训练参数及关联测量不变。中途任意时刻从仓库根目录：
+```bash
+OUT_ROOT=results/slater_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_slater_symmetry_cpu.sh
+OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf_symmetry_cpu.sh
+```
+也可以用 Slurm `--dependency=afterany:<array-job-id>`，即使部分 seed
+失败，也分析当时已完成的全部可验证结果。两者输出
+scan/energy_vs_order_all_V.png，纵轴同一 V 的每格点能差、横轴
+统一归一化的 intertriangle LC opposite / CO full。
+灰空心 raw、蓝最佳 observed VAP、紫方框 strict fully symmetry-resolved
+每 seed，金星为 observed 最低、紫十字为 strict 最低；若同一状态
+则金星紫边。物理 seed 用红绿箭头连接。同一 CSV 可下载到本地：
+```bash
+python ed_benchmark/vmc_zeroT/plot_vmc_energy_vs_order.py correlation_scan.csv \
+  --strict-csv strict_full_symmetry_per_seed.csv --V 3.9 3.6 \
+  --highlight lc_opposite ps_co_even random_0015
+```
+strict 文件与主 CSV 放同目录时自动读取；缺少 strict 证据则不猜测。
+不同物理模型需分开绘制。这个分析只读取 CSV，不重新 VMC。

@@ -149,3 +149,14 @@ opposite 背景；288-site 需至少26个 random 才覆盖全部26个 Q 类。
 
 对于 t1=-t2 的偶数 Nf，新可选 GAUGE_SECTORS=1 将普通小群进一步细分，
 见 [README_GAUGE_SECTORS_zh.md](README_GAUGE_SECTORS_zh.md)。
+
+## Slurm 分析与统一 LC/CO 数据图
+大型 array 训练可设 AUTO_SCAN=0，之后任意时间提交：
+```bash
+OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf_symmetry_cpu.sh
+```
+该新入口同时收集真实祖先的阶段轨迹和最低能态曲线、严格 TR 恢复赢家，
+默认是共同 intertriangle LC opposite 与 CO full 归一化，并画
+energy_vs_order_all_V.png；无需手动改旧 sh。普通和 signed little-group
+的阶段签名明确分组，不把 signed D2/D6 错标为 C3v。完整说明见
+README_SLATER_SYMMETRY_zh.md / README_GAUGE_SECTORS_zh.md。
