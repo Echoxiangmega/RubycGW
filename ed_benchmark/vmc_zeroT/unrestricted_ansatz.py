@@ -757,7 +757,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
     sample_initial_residual = None
     sample_iterations_before_fallback = None
     if (preconditioner != 'diagonal' and sample_force is not None and rows < p
-            and (rows >= 4096 or preconditioner == 'sample-lowrank' or getattr(jac,'cg_only',False))):
+            and (rows >= 4096 or (solver == 'auto' and rows > dual_max_rows)
+                 or preconditioner == 'sample-lowrank' or getattr(jac,'cg_only',False))):
         from unrestricted_sr import sample_cg_direction,SampleSRConvergenceError
         design = jac if real_design else np.concatenate([jac.real,jac.imag])
         try:

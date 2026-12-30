@@ -97,7 +97,36 @@ def test_bad_condition_guard():
           info['sr_shift_effective'],'residual',residual,flush=True)
 
 
+def test_auto_sample_gap():
+    """Auto must not switch to expensive parameter CG just above the dual limit."""
+    from unrestricted_ansatz import sr_direction
+    from unittest.mock import patch
+    rng=np.random.default_rng(2026)
+    for kind in ('complex','realTR'):
+        m,n,b,k=27,80,4,3
+        z=(rng.normal(size=(m,n+b))+1j*rng.normal(size=(m,n+b)))/np.sqrt(m)
+        j=rng.normal(size=(m,k))/np.sqrt(m)
+        design=PfDesign(z,j,n) if kind=='complex' else RealTRDesign(z,j.astype(complex),n)
+        force=rng.normal(size=len(design)); g=design.T@force
+        shift=.05; tol=1.e-7; limit=len(design)-1
+        assert limit<len(design)<min(4096,design.shape[1])
+        d,info=sr_direction(design,g,shift,tol,maxiter=100,solver='auto',
+                            dual_max_rows=limit,sample_force=force)
+        residual=np.linalg.norm(design.T@(design@d)+shift*d-g)/np.linalg.norm(g)
+        assert residual<=1.001*tol
+        assert info['sr_shift_effective']==shift
+        assert info['sr_precondition_solver'] in ('gram_cholesky','svd')
+        # An explicit diagonal preconditioner still bypasses sample space.
+        with patch('unrestricted_sr.sample_cg_direction',side_effect=AssertionError('unexpected sample solve')):
+            d2,info2=sr_direction(design,g,shift,tol,maxiter=100,solver='auto',
+                                  dual_max_rows=limit,sample_force=force,preconditioner='diagonal')
+        assert info2['sr_shift_effective']==shift
+        assert np.linalg.norm(d-d2)<=2.002*tol*np.linalg.norm(g)/shift
+        print('auto dual-gap',kind,design.shape,'residual',residual,flush=True)
+
+
 if __name__=='__main__':
     test_solver()
     test_sample_fallback_warm_start()
     test_bad_condition_guard()
+    test_auto_sample_gap()
