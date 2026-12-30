@@ -148,6 +148,7 @@ def prepare(candidate,threads):
 
 def run(a):
     plan=read(a.plan)
+    if a.max_chunks<0:raise ValueError('Negative chunk limit')
     if not 0<=a.index<len(plan['candidates']):raise ValueError('Candidate index outside frozen roster')
     c=plan['candidates'][a.index]
     t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
@@ -179,8 +180,12 @@ def run(a):
         with np.load(cp,allow_pickle=False) as z:
             if z['identity'].item()!=ident:raise ValueError('Invalid resume identity')
             values=z['values'];chain.occ=z['occ'];elapsed=float(z['elapsed'])
-            if len(values)%a.chains or len(values)>a.samples:raise ValueError('Invalid saved chain frames')
+            if (len(values)%a.chains or len(values)>a.samples or not np.isfinite(values).all()
+                    or chain.occ.shape!=(a.chains,t.nf) or np.any(chain.occ<0) or np.any(chain.occ>=t.g.Ns)
+                    or np.any(np.diff(chain.occ,axis=1)<=0)):
+                raise ValueError('Invalid saved chain frames or configurations')
             chain.rng.bit_generator.state=json.loads(z['rng'].item())
+    chunks_done=0
     while len(values)<a.samples:
         count=min(a.chunk_samples,a.samples-len(values));st=perf_counter()
         x,logs,_=chain.draw(theta,count,a.burn if not len(values) else 0,a.thin)
@@ -192,7 +197,15 @@ def run(a):
         values=np.concatenate([values,el]);elapsed+=perf_counter()-st
         vap.save_npz(cp,identity=ident,values=values,occ=chain.occ,
                      rng=json.dumps(chain.rng.bit_generator.state),elapsed=elapsed)
+        progress=energy_diagnostics(values,a.chains) if len(values)>=4*a.chains else {}
+        if 'energy_chain_error' in progress:progress['chain_error_per_site']=progress['energy_chain_error']/t.g.Ns
+        runner.write_json(dest/'progress.json',dict(samples_completed=len(values),samples_requested=a.samples,
+                          E_per_site=float(values.mean().real/t.g.Ns),elapsed_seconds=elapsed,
+                          partial=(len(values)<a.samples),**progress))
         print(f"[remeasure] {a.index} {c['seed']} V={V} {len(values)}/{a.samples} E/N={values.mean().real/t.g.Ns:.9f}",flush=True)
+        chunks_done+=1
+        if a.max_chunks and chunks_done>=a.max_chunks and len(values)<a.samples:
+            print('[paused] Complete checkpoint saved; rerun the identical command to resume.',flush=True);return
     d=energy_diagnostics(values,a.chains);mean=values.mean()
     result=dict(cfg,E_per_site=float(mean.real/t.g.Ns),E_imag_per_site=float(mean.imag/t.g.Ns),
         E_per_site_error=d['energy_chain_error']/t.g.Ns,block_error_per_site=block_error(values,a.chains)/t.g.Ns,
@@ -232,7 +245,7 @@ def main(argv=None):
     q.add_argument('--thin',type=int,default=2);q.add_argument('--burn',type=int,default=96);q.add_argument('--raw-burn',type=int,default=64)
     q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float)
     q.add_argument('--correction-span',type=int,default=1);q.add_argument('--rng-seed',type=int,default=921033)
-    q.add_argument('--batch',type=int,default=64)
+    q.add_argument('--batch',type=int,default=64);q.add_argument('--max-chunks',type=int,default=0,help='Pause after this many chunks; 0 runs all remaining')
     q=sub.add_parser('collect');q.add_argument('--output',type=Path,required=True)
     a=p.parse_args(argv)
     if a.command=='plan':make_plan(a)

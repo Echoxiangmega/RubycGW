@@ -158,3 +158,17 @@ Slater 与 PF 的同一物理波函数比对：以 Pf(QJQᵀ)=det(Q) 精确嵌�
 3 CPU），E+grad 约3.69 vs3.94s：Slater 并非在所有尺寸都显著快，
 优势还取决于变分参数、SR、72 字符约简、实际扇区和采样接受率。
 原始数据在 reference_results/slater_symmetry_speedups_20261231/。
+
+实际 288-site 8192/32 chains/sweep124/3CPU、12-image quotient 的匹配
+单步中，verified shared-log/Green 复用再将 133.55→110.76s
+（1.21×），其中能量+导数61.60→40.75s，采样末态及更新在浮点精度
+内完全一致。独立同一软件/硬件配置的最新 144-site 8192 样本
+full→72 chart：raw 12.47→10.27s、物理平移 VAP 24→12 images
+51.41→32.20s，均保持 shift=.05；不同变分空间与 (投影) Markov 提议
+不能称为同一优化轨迹。原始逐阶段计时、残差和 SHA 在 reference_results。
+
+remeasure 可设 MAX_CHUNKS=8 运行8块后主动暂停（仅改变本次执行长度，
+不改变冻结样本总数/随机流）；继续提交同一参数即可续算。每个块另写
+progress.json。实际同一冻结投影态，32 样本/块，暂停与连续执行的
+采样末态、完整局部能量序列及 RNG 状态逐位一致。高精度结果以完整
+summary.json 为准，中间 progress 不参与最终选态。
