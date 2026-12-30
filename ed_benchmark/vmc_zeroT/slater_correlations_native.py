@@ -4,6 +4,7 @@ from time import perf_counter
 import numpy as np
 from fullpf_kernels import jit,parameters,_map
 from fullpf_projected_sampler import _parts,_gauge_parity
+from fullpf_projected_order import _operator_gauge_sign
 from fullpf_projected_correlations import plans,expand_gram,_sequential
 from slater_projected import _root,_matrix,_checked,_filled
 from slater_sparse_ratios import incoming,jastrow_field,work_arrays,green_ratio
@@ -81,7 +82,8 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
         gp=_gauge_parity(physical) if gauge_mask is not None else 1
         for im,p in enumerate(inverse):
             if coeff[im]==0:continue
-            coef0=coeff[im]*(-1 if gp<0 and gauge_mask is not None and gauge_mask[im] else 1)
+            signed=gauge_mask is not None and gauge_mask[im]
+            coef0=coeff[im]*(-1 if gp<0 and signed else 1)
             x=p[physical];n=_filled(len(s[0]),x);index=np.full(len(n),-1,np.int64)
             for slot,i in enumerate(x):index[i]=slot
             a=_matrix(s,x,n);inv,safe=_checked(a)
@@ -108,6 +110,7 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                     k,i=p[edges[ee,d]],p[edges[ee,1-d]]
                     if index[i]>=0 and index[k]<0:
                         value=_weighted(s,constant,scale,den,coef0,amp[im],x,n,green,index,safe,reverse,field,work,i,k,-1,-1)
+                        if signed:value *= _operator_gauge_sign(i,k)
                         hops[ee,d]+=weights[b]*(complex(value.real,0.) if real else value)
             for ar,ti in enumerate(anchors):
                 for tj in range(nt):
@@ -148,8 +151,6 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
     return means,hops,gram,js
 
 def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_only=False):
-    if getattr(sec,'gauge_mask',None) is not None and np.any(sec.gauge_mask) and not competition_only:
-        raise ValueError('Gauge-compensated Slater correlations require competition-only LC/CO/CDW measurement')
     st=perf_counter();t=trial;p=t.prepare(theta);s=parameters(p)
     w=np.ones(len(x))/len(x);acc=OrderAccumulator(t,w)
     sites,op,anchors,perms=plans(t,acc,sec.q is not None,subgroup)
@@ -160,7 +161,7 @@ def measure_native(trial,theta,x,logs,sec,out,chains,subgroup=None,competition_o
         idx=idx.reshape(-1)
         def kernel(xx,logs,weights):
             args=(s,xx,logs,sec.inverse,sec.coeff,sec.real,p.jconstant,sites,op,anchors,edges,weights)
-            return _corr(*args,True,getattr(sec,'gauge_mask',None)) if competition_only else _corr(*args)
+            return _corr(*args,competition_only,getattr(sec,'gauge_mask',None))
         if np.array_equal(ll,ll[first][idx]):
             a,b,c,d=kernel(uniq,ll[first],count/len(occ))
             return a[idx],b,c,d[idx]

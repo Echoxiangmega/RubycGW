@@ -457,7 +457,7 @@ def parser():
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
     p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
     p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
-    p.add_argument('--gauge-sectors',action='store_true',help='Include verified gauge-compensated point irreps for fixed even Nf; LC/CO/CDW only')
+    p.add_argument('--gauge-sectors',action='store_true',help='Include verified gauge-compensated point irreps for fixed even Nf')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP after optimizing its phase on the complex-state energy pool')
     p.add_argument('--projected-overlap-fraction',type=float,default=0.,help='Optional fraction of each projected VAP stage using overlap-only trust region before energy control')
     p.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
@@ -478,7 +478,7 @@ def main(argv=None):
     p=parser();a=p.parse_args(argv)
     if any(s.startswith('pf_') or s=='random_pair' for s in a.seeds):p.error('Slater-only: no pairing seeds')
     t,cfg=make(a,'normal',0.)
-    if a.gauge_sectors and (t.nf%2 or not a.competition_only):p.error('Gauge sectors need even Nf and --competition-only')
+    if a.gauge_sectors and t.nf%2:p.error('Gauge sectors need even Nf')
     count=len(roster(t.g,a.gauge_sectors,t.nf)) if a.random_seeds==-1 else a.random_seeds
     names=seed_candidates(a.seeds,count)
     if a.list_seeds:

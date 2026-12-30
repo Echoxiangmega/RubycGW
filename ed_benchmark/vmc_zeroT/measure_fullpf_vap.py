@@ -64,8 +64,6 @@ def main(argv=None):
     t,theta,_,digest = read_start(a.run,a.threads)
     cfg = json.loads((a.run/'config.json').read_text())
     sec = measured_sector(t.g,cfg)
-    if getattr(sec,'gauge_mask',None) is not None and np.any(sec.gauge_mask) and (a.basis!='off' or (not a.skip_correlations and not a.competition_only)):
-        parser.error('Gauge-compensated states support --basis off --competition-only (or quantum-only)')
     if cfg.get('restricted_periodic72'):
         from fullpf_periodic_projection import periodic_trial,restrict,quotient
         p = periodic_trial(t,cfg)

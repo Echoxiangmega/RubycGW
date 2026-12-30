@@ -1,0 +1,3 @@
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 False False nodes 0 max pair 6.23068264578742e-17 AB-even cross 0.03049733852030273
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 True False nodes 0 max pair 1.5265566588595902e-16 AB-even cross 0.008927340335829988
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A2 False True nodes 528 max pair 5.102694996447305e-18 AB-even cross 0.0

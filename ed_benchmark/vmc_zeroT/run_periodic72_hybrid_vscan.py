@@ -476,8 +476,6 @@ def main(argv=None):
     a=parser.parse_args(argv)
     g=None;planner=None
     if a.gauge_sectors and a.sector_mode=='fixed':parser.error('Gauge sectors require all/raw-only mode, or use run_gauge_vmc_sector.py')
-    if a.gauge_sectors and a.sector_mode=='all' and (a.basis!='off' or not a.order_competition_only):
-        parser.error('Gauge all-sector measurements require --basis off and --order-competition-only')
     if a.gauge_sectors and a.random_kind!='sector_irrep' and a.random_seeds!=0:
         parser.error('Use RANDOM_KIND=sector_irrep for gauge-aware random seeds')
     if a.random_kind in ('sector','sector_irrep'):

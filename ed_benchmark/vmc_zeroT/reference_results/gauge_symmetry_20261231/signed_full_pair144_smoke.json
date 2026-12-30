@@ -1,0 +1,28 @@
+{
+  "description": "Same signed 144-site PF restricted checkpoint, same seed/samples/origins, extended pair basis. Exact joint vs separate contraction.",
+  "projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_B1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 96,
+    "gauge_compensated": true,
+    "gauge_signed_images": 48
+  },
+  "samples": 32,
+  "nk_sum_joint": 44.0,
+  "nk_sum_separate": 44.0,
+  "max_difference": {
+    "pair": 1.0695084443661335e-14,
+    "rho": 2.220446049250313e-15,
+    "spatial": 0.0,
+    "reps": 0.0,
+    "mode": 3.5847967242123827e-16,
+    "labels": 0.0,
+    "origins": 0.0,
+    "torus": 0.0
+  }
+}

@@ -252,8 +252,6 @@ class JointOrder:
 
 
 def measure(trial, theta, occ, out, chains, origins, rng_seed, basis, progress=None, mixed=None, projection=None, joint=None):
-    if projection is not None and getattr(projection.sector,'gauge_mask',None) is not None and np.any(projection.sector.gauge_mask):
-        raise ValueError('Gauge-compensated pair and intertriangle maps are not yet implemented; use LC/CO/CDW competition-only')
     """Each random origin is uniform. Every relative displacement is retained."""
     from run_unrestricted_vmc import write_csv, write_json
     tic = time.perf_counter()

@@ -50,10 +50,13 @@ L1=2 L2=1 NF=44 GAUGE_SECTORS=1 BASIS=off INTERMEDIATE_BASIS=off \
   OUT_ROOT=results/pf_signed144 V_VALUES="3.9 3.6" \
   sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_periodic72_sector_aware_cpu.sh
 ```
-这里 BASIS=off 是禁用仅针对普通空间操作的参数基限制，不是关闭投影。
-PF 的配对变分自由度仍在；signed 模式目前精确测量 LC/CO/CDW 竞争关联，
-尚不支持全部跨三角形 bond / pair 关联图的签名变换，因此显式禁用。
-普通模式仍可算原完整配对与 bond maps。Slater 没有配对参数及配对测量。
+上述 BASIS=off ORDER_COMPETITION_ONLY=1 仅省略昂贵的 pair/bond 测量，
+与 PF 的变分参数和投影无关。完整 signed 模式也支持精确跨三角形 hopping、
+一体密度矩阵和两体配对关联，算符变换包含其起止站点的规范奇偶差。
+若需 PF 配对分析，设 BASIS=ab（或 extended）；INTERMEDIATE_BASIS=off
+ ORDER_COMPETITION_ONLY=1 仍可减少中间阶段的测量量。Slater 不论设置均无
+配对参数及配对测量；GAUGE_SECTORS=1 时默认 COMPETITION_ONLY=1，
+若希望额外的 bond/pseudospin maps 可显式 COMPETITION_ONLY=0。
 
 ## 已完成 raw / 单一竞争态的继续计算
 可用 `run_fullpf_sector_search.py --raw-root ROOT --write-plan plan.json --gauge-sectors`
@@ -69,8 +72,9 @@ SOURCE_RUN=results/old_run/state OUT_ROOT=results/signed_B1 \
  sbatch ed_benchmark/vmc_zeroT/slurm_gauge_vmc_sector_cpu.sh
 ```
 
-独立能量确认沿用 remeasure_vmc_competitors.py；orders 子命令用
---competition-only。quantum_numbers 检查实际 Fock 签名而不是仅打印标签，
+独立能量确认沿用 remeasure_vmc_competitors.py；orders 子命令可用
+--competition-only 精确测量非局域 LC/CO/CDW，也可不加此参数获取完整非配对 maps。
+PF 完整 SC 测量沿用 measure_fullpf_vap.py --basis ab/extended。quantum_numbers 检查实际 Fock 签名而不是仅打印标签，
 自共轭 TR 在选定实/虚投影优化，非自共轭保留复态。
 
 ## 验证与现有数据的意义
@@ -84,3 +88,13 @@ SOURCE_RUN=results/old_run/state OUT_ROOT=results/signed_B1 \
 因此仅普通点群恢复可遗漏细分量子数；先前的普通扇区能量仍为有效
 变分上界，但不能据此断言哪一个 signed 扇区为最低。
 不同 trial、有限 MC 样本、有限优化步数仍需要独立精确能量复核。
+
+
+### Signed 全关联验证
+
+`test_gauge_vmc_full_orders.py` 从两粒子 Fock 空间独立构造投影后振幅和
+一体/二体算符作用；特意选取 非零 AB→AA/BB（规范奇偶改变）配对矩阵元，
+检验 signed complex/real TR 及含 528 个 intrinsic image nodes 的情况。
+独立 pair / rho 估计与 joint 路径匹配；Slater native bond 全关联与 PF
+determinant embedding 匹配。不能简单沿用普通投影下的 Hopping 比值，
+必须同时乘以目标与根配置的规范符号比。

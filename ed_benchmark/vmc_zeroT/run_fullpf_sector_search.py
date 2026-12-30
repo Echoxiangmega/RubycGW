@@ -405,7 +405,6 @@ def run_all(raw,root,a,steps,screen_samples,budget=2):
     g,nf=geometry(verified[0])
     if verified[0].get('gauge_sectors'):a['gauge_sectors']=True
     gauge=bool(a.get('gauge_sectors'))
-    if gauge and (a['basis']!='off' or not a.get('order_competition_only')):raise ValueError('Gauge sectors require competition-only and basis off')
     rows=enumerate_sectors(g,gauge,nf)
     screen=screen_raw(raw,root,a,rows,screen_samples,verified)
     meta=verified[0].get('momentum_seed') or {}
@@ -489,7 +488,7 @@ def main(argv=None):
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
     p.add_argument('--optimal-tr-phase',action='store_true')
-    p.add_argument('--gauge-sectors',action='store_true',help='Resolve gauge-compensated point group (even Nf, competition-only)')
+    p.add_argument('--gauge-sectors',action='store_true',help='Resolve gauge-compensated point group (even Nf)')
     p.add_argument('--projected-overlap-fraction',type=float,default=0.)
     p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
     p.add_argument('--order-competition-only',action='store_true')
@@ -521,7 +520,6 @@ def main(argv=None):
     if z.plan is not None:
         entries=staged.read(z.plan)['entries']
         if any(r['id'].startswith('g') for e in entries for r in e['sectors']):a['gauge_sectors']=True
-        if a.get('gauge_sectors') and not z.screen_only and (a['basis']!='off' or not a.get('order_competition_only')):p.error('Gauge sectors require --basis off and --order-competition-only')
         if z.output is not None and len(entries)>1:p.error('--output applies to a single raw only; use default separate directories for multi-raw plan')
         if z.list_plan:
             print('index\tV\tseed\tq\tirrep\tweight\tweight_error\tPAV_E/N\tPAV_error\tstatus')
