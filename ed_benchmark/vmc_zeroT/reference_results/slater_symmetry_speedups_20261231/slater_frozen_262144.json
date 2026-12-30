@@ -1,0 +1,75 @@
+{
+  "candidate": {
+    "run_dir": "72-site Slater smoke: random_0012 / s010 / complex_0",
+    "ansatz": "slater",
+    "seed": "random_0012",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "4cf96583befa2e4c00420106b331b00c426469ab56bcf05b04ffa31bffc3f4e7",
+    "prior_E_per_site": -0.2629269475194319,
+    "prior_error_per_site": 0.007321817149079188,
+    "LC": 0.19276964102744393,
+    "CO": 0.044905119055622146,
+    "restricted_chart": false,
+    "restricted_periodic72": false,
+    "reason": [
+      "lowest_seed_sector",
+      "strongest_LC",
+      "strongest_CO"
+    ],
+    "index": 0
+  },
+  "samples": 262144,
+  "chunk_samples": 8192,
+  "chains": 32,
+  "micro": 55,
+  "seed": 1422018222,
+  "thin": 2,
+  "burn": 96,
+  "raw_burn": 64,
+  "global_probability": 0.01,
+  "balanced_probability": 0.0,
+  "correction_span": 1,
+  "threads": 3,
+  "physical_projection": {
+    "q": [
+      0.3333333333333333,
+      0.3333333333333333
+    ],
+    "point": "lg_A2",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 72
+  },
+  "computed_images": 72,
+  "method": "independent_exact_energy",
+  "E_per_site": -0.2572449999555831,
+  "E_imag_per_site": -1.3964100911103206e-05,
+  "E_per_site_error": 9.429412492345097e-05,
+  "block_error_per_site": 0.0001311819758800204,
+  "variance_per_site": 0.29612718508434654,
+  "elapsed_seconds": 1086.1407365010011,
+  "energy_chain_frames": 8192,
+  "energy_independent_chains": 32,
+  "energy_chain_error": 0.00678917699448847,
+  "energy_ess_estimate": 262144,
+  "energy_split_rhat": 0.999973643241455
+}

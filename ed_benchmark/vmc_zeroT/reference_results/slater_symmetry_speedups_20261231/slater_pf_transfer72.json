@@ -1,0 +1,66 @@
+{
+  "identity": "49a34d11ab3c2b7bc55921b377b293cf6f2e182ea6a126964bcf0f72b0f93659",
+  "source_parameter_sha256": "4cf96583befa2e4c00420106b331b00c426469ab56bcf05b04ffa31bffc3f4e7",
+  "source_projection": {
+    "q": [
+      0.3333333333333333,
+      0.3333333333333333
+    ],
+    "point": "lg_A2",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 72
+  },
+  "source_model": {
+    "Ns": 72,
+    "Nf": 22,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5,
+    "V": 4.0,
+    "backflow": "bond",
+    "jastrow_shells": 4
+  },
+  "target_parameter_sha256": "3a8195b0fe4a93e6786888b911b07d4fcebf7a392ff8b7a03bf58964073addfc",
+  "check_samples": 32,
+  "check_seed": 2026,
+  "source_run": "72-site Slater smoke: random_0012 / s010 / complex_0",
+  "geometry": "fullpf72",
+  "ansatz": "pfaffian",
+  "target_full_nparam": 5127,
+  "source_full_nparam": 3183,
+  "physical_projection": {
+    "q": [
+      0.3333333333333333,
+      0.3333333333333333
+    ],
+    "point": "lg_A2",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 72
+  },
+  "source_restricted_chart": false,
+  "target_restricted_periodic72": false,
+  "maximum_amplitude_ratio_error": 3.972054645195639e-15,
+  "maximum_local_energy_error": 1.778056055693871e-14,
+  "source_E_per_site": -0.2629269475194319,
+  "source_E_per_site_error": 0.007321817149079188,
+  "validation_E_per_site": -0.2443049040603108,
+  "energy_note": "source energy inherited at exactly identical wavefunction; validation pool is only an identity check",
+  "continuation": {
+    "E_per_site": -0.2826605269664142,
+    "chain_error_per_site": 0.0019158452211977103,
+    "steps_completed": 2,
+    "final_parameter_sha256": "f8fe9b2f6312dae6e33b9adda4ee077c78b03998b6ea0eb7fc3d407dab9174b6",
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    }
+  }
+}

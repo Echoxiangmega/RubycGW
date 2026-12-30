@@ -192,3 +192,27 @@ Slater 的逆矩阵数值保护也改用更保守的 l1 majorant 和原精度残
 稀疏跳跃及 24-site 有限态详细平衡回归通过；实际 144/288 样本池
 同一批 E、导数与链轨迹完全匹配。复用完整 Green 矩阵做采样的
 实验反而慢，未加入生产代码。详细结果见上述 reference_results。
+
+### 可选：从已经优化的 Slater checkpoint 提升到 PF（不修改 Slater）
+
+对于偶数 Nf，通过 `F = Q J Q^T` 精确嵌入 Slater 波函数
+（包括 Jastrow、backflow 和整体相位）。这里不采用可能改变 TR 实部的
+任意复 QR 相位，也不添加配对种子。随后的 PF VAP 才独立在更大空间
+优化。它不是替代独立 seed/扇区扫描的默认规则，只是节省重复初始
+优化的备选。任何非平凡 72-cell Bloch character 也可以精确提升，
+目标总是 full-space PF，不会错误地强制周期约束或 Gamma。
+
+```bash
+SOURCE_RUN=results/slater_symmetry_2x1/task_0/V_4/normal/raw \
+OUT_ROOT=results/pf_from_slater_normal_v4 \
+STEPS=90 SAMPLES=8192 EVAL_SAMPLES=65536 \
+sbatch ed_benchmark/vmc_zeroT/slurm_promote_slater_to_pf_cpu.sh
+```
+
+SOURCE_RUN 也可指向完成的 `complex_0`、`real_0` 或 `release` 等
+Slater stage。脚本自动继承其真实 Q、little-group irrep、TR/phase；
+raw 仍然 raw，不自动投影 Gamma。输出 `exact_pf_start`（验证完全
+相同状态）及 `pf_vap`（独立优化），`EXPORT_ONLY=1` 只转换，
+相同配置重新提交时可用 `RESUME=1`。72 K/A2 实际 32 根幅度比
+误差 4e-15、逐点能量误差 1.8e-14，已续算两步；144 TR (φ=.31) 以及
+nonzero 72-cell Q=(1/2,0) 的真实 Bloch 输入均通过，误差 <5e-14。

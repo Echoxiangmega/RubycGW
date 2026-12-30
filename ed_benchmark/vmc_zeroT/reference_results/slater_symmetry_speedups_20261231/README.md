@@ -74,3 +74,22 @@ Reproduction: save each baseline source at commit `d2e9abfc` with
 `git show`, then use the corresponding `benchmark_fullpf_raw_rowcache.py`,
 `benchmark_slater_guard.py`, or `benchmark_slater_guard_micro.py`.
 All raw records retain the kernel label used during the experiment.
+
+The full 262144-sample frozen Slater energy remeasurement completed after
+an explicit pause at 65536 and resume, 32 chains, sweep55, thin2, 72
+physical images. The source is a two-step functional check, not a converged
+state. E/N=-0.25724499996, chain SE=9.43e-5, block SE=1.31e-4,
+split R-hat=0.999974, estimated ESS=262144; cumulative evaluation wall
+1086 s. See `slater_frozen_262144.json` and the smaller earlier PF test.
+
+The exact Slater -> full PF extension is independently validated for
+72 K/A2 and both 144 projected real-TR and nonzero supercell Q.
+The real phase is preserved, all local-energy difference <5e-14.
+The 72 case completed two PF optimization steps. It remains an optional
+new start, not a replacement for independent original PF competitors.
+
+Additional 288 production step with occupancy cache: sampling
+23.05→22.47 s, but overall 67.74→74.43 s on concurrent cloud workload
+(SR 31.95→37.71 s without any SR code change). The exact same endpoint,
+E, reweighted E and SR direction norm/residual were obtained. Therefore
+we do not claim this extra row cache guarantees a total-step speedup.

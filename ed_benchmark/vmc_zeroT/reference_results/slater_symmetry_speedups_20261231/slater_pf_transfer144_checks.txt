@@ -1,0 +1,2 @@
+random_0001 TR True supercell Q [0. 0.] verified 7.105427357601002e-15 4.263256414560601e-14
+random_0005 TR False supercell Q [0.5 0. ] verified 9.682877751611864e-15 2.8472422720773794e-14

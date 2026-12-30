@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Optional exact Slater -> unrestricted Pfaffian warm start.
+
+The source is a completed new Slater checkpoint. Export the same intrinsic
+wavefunction, including its global phase and correlators. Preserve its
+actual total momentum, little-group irrep and real-TR component. No SC
+source or random pairing perturbation at transfer; subsequent PF VAP may
+explore its larger variational space. No restrictions on other competitors.
+"""
+import argparse, json, hashlib
+from pathlib import Path
+import numpy as np
+from fullpf_sector_search import momentum_label
+from fullpf_symmetry import projectors
+from fullpf_projected_sampler import coherent_logs,image_logs as pf_logs
+from fullpf_projected import evaluate as pf_eval,ProjectedPool
+from slater_projected import SlaterSampler,image_logs as sl_logs,evaluate as sl_eval
+from slater_correlations import embedded
+from remeasure_vmc_competitors import source,prepare
+import run_fullpf_vap as vap
+import run_unrestricted_vmc as runner
+
+def read(p):return json.loads(Path(p).read_text())
+def digest(u):return hashlib.sha256(u.tobytes()).hexdigest()
+
+def promote(src,dest,threads=3,checks=64,check_seed=2026):
+    src=Path(src).resolve();dest=Path(dest).resolve()
+    if src==dest or src in dest.parents:raise ValueError('Choose an independent output, not within the source')
+    old=read(src/'summary.json')
+    cand=source(dict(run_dir=str(src),V=old['V'],E_per_site=old['E_per_site']))
+    if cand['ansatz']!='slater':raise ValueError('Source must be a completed Slater run')
+    if checks<8 or checks%4:raise ValueError('Verify complete 4-chain frames with >=8 samples')
+    t,theta,quotient_sec,physical=prepare(cand,threads)
+    if t.nf%2:raise ValueError('Even Nf required by the spinless Pfaffian chart')
+    cfg=read(src/'config.json')
+    pf,phi=embedded(t,theta)
+    p=cand['projection'];q='off' if not p or p['q'] is None else momentum_label(t.g,p['q'])
+    sec=projectors(t.g,q,'none' if not p else p['point'],False if not p else p['time_reversal'],0. if not p else p['phase'])
+    # Reuse original physical determinant exactly; do not perform an
+    # arbitrary complex QR, whose phase would change a real-TR projection.
+    key=dict(source_parameter_sha256=cand['parameter_sha256'],source_projection=p,source_model=cand['model'],
+             target_parameter_sha256=digest(phi),check_samples=checks,check_seed=check_seed)
+    ident=hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest()
+    if (dest/'transfer.json').is_file():
+        audit=read(dest/'transfer.json')
+        if audit.get('identity')!=ident or digest(np.load(dest/'final_params.npz',allow_pickle=False)['theta'])!=digest(phi):
+            raise ValueError('Warm-start export has different source identity or parameters')
+        return dest,audit
+    if dest.exists() and any(dest.iterdir()):
+        raise ValueError('Incomplete or unrelated export exists; use a fresh output')
+    # Draw from the source, then verify *full* physical group projection
+    # independently in both charts, not a guessed invariant PF subgroup.
+    c=SlaterSampler(t,quotient_sec,check_seed,4,55,raw_burn=4)
+    x,_,_=c.draw(theta,checks,4,1)
+    la=sl_logs(t.prepare(theta),sec,x);lb=pf_logs(pf.prepare(phi),sec,x)
+    a=coherent_logs(la,sec);b=coherent_logs(lb,sec)
+    if not np.isfinite(a.real).all() or not np.isfinite(b.real).all():
+        raise FloatingPointError('Transfer check encountered a projected node')
+    ratio=np.exp(b-a)
+    np.testing.assert_allclose(ratio,1.,atol=2e-8,rtol=2e-8)
+    ea=sl_eval(t,theta,sec,x,la,cand['model']['V'])[0]
+    eb=pf_eval(pf,phi,sec,x,lb,cand['model']['V'])[0]
+    np.testing.assert_allclose(eb,ea,atol=2e-7,rtol=2e-8)
+    audit=dict(identity=ident,**key,source_run=str(src),geometry=cfg['geometry'],ansatz='pfaffian',
+        target_full_nparam=pf.nparam,source_full_nparam=t.nparam,physical_projection=physical,
+        source_restricted_chart=cand['restricted_chart'],target_restricted_periodic72=False,
+        maximum_amplitude_ratio_error=float(np.max(abs(ratio-1))),
+        maximum_local_energy_error=float(np.max(abs(eb-ea))),
+        source_E_per_site=old['E_per_site'],source_E_per_site_error=old.get('chain_error_per_site'),
+        validation_E_per_site=float(eb.mean().real/t.g.Ns),
+        energy_note='source energy inherited at exactly identical wavefunction; validation pool is only an identity check')
+    dest.mkdir(parents=True,exist_ok=True)
+    # Do not copy Slater-specific run identity, reduced layout or checkpoint.
+    keep=('geometry','L1','L2','t','t1','t2','V','filling','nf','Ns','Nf','seed','backflow','jastrow_shells','rng_seed','momentum_seed')
+    model={k:cfg[k] for k in keep if k in cfg}
+    model.update(ansatz='pfaffian',trial_kind='fullpf_only',kernel_backend='numba',pf_engine='fused',
+        nparam=pf.nparam,pf_threads=threads,projection=p,restricted_periodic72=False,steps=0,
+        source_slater_hash=cand['parameter_sha256'],source_slater_projection=p,exact_slater_promotion=True)
+    report=dict(model,E_per_site=old['E_per_site'],chain_error_per_site=old.get('chain_error_per_site'),
+        steps_completed=0,final_parameter_sha256=digest(phi),initial_parameter_sha256=digest(phi),
+        energy_measurement='inherited_exact_slater',source_slater_run=str(src))
+    vap.save_npz(dest/'initial_params.npz',theta=phi);vap.save_npz(dest/'final_params.npz',theta=phi)
+    runner.write_json(dest/'config.json',model);runner.write_json(dest/'summary.json',report)
+    runner.write_json(dest/'transfer.json',audit)
+    return dest,audit
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source',type=Path);parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--threads',type=int,default=3);parser.add_argument('--checks',type=int,default=64)
+    parser.add_argument('--check-seed',type=int,default=2026)
+    parser.add_argument('--export-only',action='store_true')
+    parser.add_argument('--steps',type=int,default=60);parser.add_argument('--samples',type=int,default=8192)
+    parser.add_argument('--eval-samples',type=int,default=65536);parser.add_argument('--chains',type=int,default=32)
+    parser.add_argument('--micro',type=int,default=124);parser.add_argument('--thin',type=int,default=1)
+    parser.add_argument('--eval-thin',type=int,default=2);parser.add_argument('--burn',type=int,default=6)
+    parser.add_argument('--eval-burn',type=int,default=96);parser.add_argument('--raw-burn',type=int,default=64)
+    parser.add_argument('--lr',type=float,default=.01);parser.add_argument('--shift',type=float,default=.05)
+    parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--max-mib',type=int,default=8192)
+    parser.add_argument('--seed',type=int,default=929011);parser.add_argument('--resume',action='store_true')
+    a=parser.parse_args(argv)
+    root=a.output.resolve()
+    if root==a.source.resolve() or a.source.resolve() in root.parents:
+        parser.error('Choose a new output outside the immutable Slater source')
+    start,audit=promote(a.source,root/'exact_pf_start',a.threads,a.checks,a.check_seed)
+    print(json.dumps(audit,indent=2),flush=True)
+    if a.export_only:return
+    p=audit['source_projection'];q='off' if not p or p['q'] is None else ','.join(str(v) for v in p['q'])
+    args=[str(start),'--output',str(root/'pf_vap'),'--momentum',q,
+          '--point','none' if not p else p['point'],'--phase',str(0. if not p else p['phase']),
+          '--control','energy','--sr-blas-threads',str(a.threads)]
+    if p and p['time_reversal']:args+=['--tr']
+    for k in ('threads','steps','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','max_mib','seed'):
+        args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+    if a.resume:args+=['--resume','--reuse-complete']
+    return vap.main(args)
+if __name__=='__main__':main()
