@@ -353,6 +353,7 @@ def run(a):
              'fullpf_stats.py','fullpf_periodic_projection.py',
              'run_fullpf_vap.py','measure_fullpf_order.py','../native_ed/geometry.py')
     hashes = runner.source_hashes(cfg)
+    if getattr(a,'optimal_tr_phase',False):files+=('fullpf_tr_phase.py',)
     hashes.update({name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
                    for name in files})
     # The incoming theta is always an unrestricted base vector. The new

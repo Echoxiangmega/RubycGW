@@ -186,6 +186,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
         print(f'[slater] {cfg["seed"]} V={cfg["V"]} {level} {i+1}/{steps} E/N={row["E_per_site"]:.9f} dt={row["total_seconds"]:.3f}s',flush=True)
     full=lift(theta)
     report=sampled_energy(t,full,sec,cfg['V'],a,seed+1)
+    if 'tr_phase_screen' in report:report['tr_phase_code_sha256']=hashlib.sha256((Path(__file__).parent/'fullpf_tr_phase.py').read_bytes()).hexdigest()
     order=chain(t,sec,a,seed+2)
     x,logs,_=order.draw(full,order_budget,a.eval_burn,a.eval_thin)
     obs=measure(t,full,x,logs,sec,folder,a.chains,a.correlation_engine,

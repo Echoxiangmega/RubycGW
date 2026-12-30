@@ -1,0 +1,56 @@
+[
+  {
+    "route": "from_final",
+    "seed": "lc_opposite",
+    "V": 3.75,
+    "source_V": 4.0,
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "raw_steps": 0,
+    "VAP_steps": 1,
+    "E_before": -0.24732219508519945,
+    "E_before_error": 0.005803166793152199,
+    "E_per_site": -0.26898973076043187,
+    "E_error": 0.0059522257976531755,
+    "LC": 0.14220882062550994,
+    "CO": 0.05961370586419388,
+    "training_seconds": 1.5508104729997285,
+    "wall_seconds": 6.7505489569998645,
+    "run_dir": "/tmp/benchmark_crossV_routes_smoke/from_final"
+  },
+  {
+    "route": "from_raw",
+    "seed": "lc_opposite",
+    "V": 3.75,
+    "source_V": 4.0,
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "raw_steps": 1,
+    "VAP_steps": 1,
+    "E_before": -0.2633403625946351,
+    "E_before_error": 0.0039662771341395075,
+    "E_per_site": -0.2725647536415248,
+    "E_error": 0.004901505094544447,
+    "LC": 0.15575905268060383,
+    "CO": 0.04001844670111547,
+    "training_seconds": 1.8248502449996522,
+    "wall_seconds": 6.733040747999894,
+    "run_dir": "/tmp/benchmark_crossV_routes_smoke/from_raw"
+  }
+]
