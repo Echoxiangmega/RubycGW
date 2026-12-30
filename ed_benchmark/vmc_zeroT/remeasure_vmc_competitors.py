@@ -159,6 +159,16 @@ def run(a):
         except BlockingIOError as exc:raise RuntimeError(f'Candidate {a.index} already running in this output') from exc
         return _run_candidate(a,c,dest)
 
+def interaction_counts(x):
+    """Exact diagonal operator dH/dV = sum_triangle sum_{i<j} n_i n_j.
+    The model numbers each triangle's three adjacent sites consecutively.
+    With sorted occupied sites each pair lies at distance one or two in
+    the occupied list. No additional coherent image evaluation is needed.
+    """
+    tri=np.sort(np.asarray(x,dtype=np.int64),axis=1)//3
+    return ((tri[:,1:]==tri[:,:-1]).sum(axis=1)+(tri[:,2:]==tri[:,:-2]).sum(axis=1)).astype(np.int32)
+
+
 def _run_candidate(a,c,dest):
     t,theta,sec,physical=prepare(c,a.threads);V=c['model']['V']
     seed=int.from_bytes(hashlib.sha256(f'{a.rng_seed}:{c["parameter_sha256"]}:{c["projection"]}:{a.index}'.encode()).digest()[:4],'little')
@@ -179,15 +189,20 @@ def _run_candidate(a,c,dest):
       seed=seed,thin=a.thin,burn=a.burn,raw_burn=a.raw_burn,global_probability=a.global_probability,
       balanced_probability=balance,correction_span=a.correction_span,threads=a.threads,
       physical_projection=physical,computed_images=len(sec.coeff),method='independent_exact_energy')
+    with_v_slope=bool(getattr(a,'with_v_slope',False))
+    if with_v_slope:cfg['with_v_slope']=True
     ident=hashlib.sha256(json.dumps(cfg,sort_keys=True).encode()).hexdigest()
     if (dest/'config.json').exists() and read(dest/'config.json').get('identity')!=ident:
         raise ValueError('Remeasurement settings/source changed; use a new output')
     runner.write_json(dest/'config.json',dict(cfg,identity=ident))
-    cp=dest/'checkpoint.npz';values=np.empty(0,complex);elapsed=0.
+    cp=dest/'checkpoint.npz';values=np.empty(0,complex);counts=np.empty(0,np.int32);elapsed=0.
     if cp.exists():
         with np.load(cp,allow_pickle=False) as z:
             if z['identity'].item()!=ident:raise ValueError('Invalid resume identity')
             values=z['values'];chain.occ=z['occ'];elapsed=float(z['elapsed'])
+            if with_v_slope:
+                counts=z['interaction_counts']
+                if len(counts)!=len(values) or np.any(counts<0) or np.any(counts>t.nf):raise ValueError('Invalid saved interaction counts')
             if (len(values)%a.chains or len(values)>a.samples or not np.isfinite(values).all()
                     or chain.occ.shape!=(a.chains,t.nf) or np.any(chain.occ<0) or np.any(chain.occ>=t.g.Ns)
                     or np.any(np.diff(chain.occ,axis=1)<=0)):
@@ -203,8 +218,11 @@ def _run_candidate(a,c,dest):
             from slater_projected import evaluate
             pool=ProjectedPool(sec,x,logs);el=evaluate(t,theta,sec,pool.occ,pool.logs,V)[0][pool.index]
         values=np.concatenate([values,el]);elapsed+=perf_counter()-st
+        extra={}
+        if with_v_slope:
+            counts=np.concatenate([counts,interaction_counts(x)]);extra['interaction_counts']=counts
         vap.save_npz(cp,identity=ident,values=values,occ=chain.occ,
-                     rng=json.dumps(chain.rng.bit_generator.state),elapsed=elapsed)
+                     rng=json.dumps(chain.rng.bit_generator.state),elapsed=elapsed,**extra)
         progress=energy_diagnostics(values,a.chains) if len(values)>=4*a.chains else {}
         if 'energy_chain_error' in progress:progress['chain_error_per_site']=progress['energy_chain_error']/t.g.Ns
         runner.write_json(dest/'progress.json',dict(samples_completed=len(values),samples_requested=a.samples,
@@ -218,6 +236,10 @@ def _run_candidate(a,c,dest):
     result=dict(cfg,E_per_site=float(mean.real/t.g.Ns),E_imag_per_site=float(mean.imag/t.g.Ns),
         E_per_site_error=d['energy_chain_error']/t.g.Ns,block_error_per_site=block_error(values,a.chains)/t.g.Ns,
         variance_per_site=float(np.mean(abs(values-mean.real)**2)/t.g.Ns),elapsed_seconds=elapsed,**d)
+    if with_v_slope:
+        sd=energy_diagnostics(counts.astype(complex),a.chains)
+        result.update(dE_dV_per_site=float(counts.mean()/t.g.Ns),dE_dV_error_per_site=sd['energy_chain_error']/t.g.Ns,
+                      slope_ess=sd.get('energy_ess_estimate'),slope_rhat=sd.get('energy_split_rhat'))
     runner.write_json(dest/'summary.json',result)
 
 def orders(a):
@@ -328,7 +350,7 @@ def collect(a):
         rows.append(dict(**c['model'],ansatz=c['ansatz'],seed=c['seed'],index=c['index'],
             projection=str(c['projection']),source=c['run_dir'],prior_E_per_site=c['prior_E_per_site'],
             E_per_site=d['E_per_site'],E_per_site_error=d['E_per_site_error'],
-            samples=d['samples'],energy_ess_estimate=d.get('energy_ess_estimate'),energy_split_rhat=d.get('energy_split_rhat')))
+            samples=d['samples'],dE_dV_per_site=d.get('dE_dV_per_site'),dE_dV_error_per_site=d.get('dE_dV_error_per_site'),energy_ess_estimate=d.get('energy_ess_estimate'),energy_split_rhat=d.get('energy_split_rhat')))
     write=[]
     groups=defaultdict(list)
     for r in rows:groups[tuple(r[k] for k in MODEL)].append(r)
@@ -340,6 +362,47 @@ def collect(a):
                              gap_in_combined_SE=diff/err if err else None))
     if write:runner.write_csv(root/'remeasured_energies.csv',write)
     print(f'{len(write)} measured candidates')
+
+def frozen_v(a):
+    """Energy at new V for the same frozen source and exact sampled pool.
+    Propagate E-count covariance using the per-frame local energies rather
+    than independently adding errors from two averages.
+    """
+    root=Path(a.output).resolve();rows=[]
+    if not all(np.isfinite(a.V_values)):raise ValueError('Nonfinite V')
+    for f in sorted(root.glob('candidate_*/summary.json')):
+        d=read(f)
+        if not d.get('with_v_slope'):continue
+        c=d['candidate'];cfg=read(f.parent/'config.json')
+        with np.load(f.parent/'checkpoint.npz',allow_pickle=False) as z:
+            if z['identity'].item()!=cfg['identity']:raise ValueError('Frozen sample identity mismatch')
+            el=z['values'];n=z['interaction_counts']
+        if len(el)!=d['samples'] or len(n)!=len(el) or not np.isfinite(el).all() or not np.isfinite(n).all():
+            raise ValueError('Incomplete frozen sample pool')
+        V=c['model']['V'];Ns=c['model']['Ns'];ch=d['chains']
+        for new in a.V_values:
+            sample=el+(new-V)*n;diag=energy_diagnostics(sample,ch)
+            rows.append(dict(**dict(c['model'],V=new),source_V=V,seed=c['seed'],ansatz=c['ansatz'],
+                index=c['index'],projection=json.dumps(c['projection']),source=c['run_dir'],
+                parameter_sha256=c['parameter_sha256'],samples=len(el),
+                frozen_E_per_site=float(sample.mean().real/Ns),
+                frozen_E_per_site_error=diag['energy_chain_error']/Ns,
+                dE_dV_per_site=d['dE_dV_per_site'],dE_dV_error_per_site=d['dE_dV_error_per_site'],
+                frozen_energy_ess=diag.get('energy_ess_estimate'),frozen_energy_rhat=diag.get('energy_split_rhat')))
+    if not rows:raise ValueError('No complete candidates measured with --with-v-slope')
+    groups=defaultdict(list)
+    for x in rows:groups[tuple(x[k] for k in MODEL)].append(x)
+    ordered=[]
+    for _,rr in sorted(groups.items(),key=lambda x:repr(x[0])):
+        rr.sort(key=lambda x:x['frozen_E_per_site']);best=rr[0]
+        for x in rr:
+            gap=x['frozen_E_per_site']-best['frozen_E_per_site']
+            err=float(np.hypot(x['frozen_E_per_site_error'],best['frozen_E_per_site_error'])) if x is not best else 0.
+            ordered.append(dict(x,frozen_gap_per_site=gap,frozen_gap_combined_error=err,
+                                frozen_gap_in_SE=gap/err if err else None))
+    runner.write_csv(root/'frozen_V_energies.csv',ordered)
+    print(f'{len(ordered)} frozen-state target-V energies; not reoptimized energies',flush=True)
+    return ordered
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
@@ -354,8 +417,10 @@ def main(argv=None):
     q.add_argument('--thin',type=int,default=2);q.add_argument('--burn',type=int,default=96);q.add_argument('--raw-burn',type=int,default=64)
     q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float)
     q.add_argument('--correction-span',type=int,default=1);q.add_argument('--rng-seed',type=int,default=921033)
+    q.add_argument('--with-v-slope',action='store_true',help='Save exact per-sample interaction counts for cheap frozen cross-V energies')
     q.add_argument('--batch',type=int,default=64);q.add_argument('--max-chunks',type=int,default=0,help='Pause after this many chunks; 0 runs all remaining')
     q=sub.add_parser('collect');q.add_argument('--output',type=Path,required=True)
+    q=sub.add_parser('frozen-v');q.add_argument('--output',type=Path,required=True);q.add_argument('--V-values',nargs='+',type=float,required=True)
     q=sub.add_parser('orders');q.add_argument('--plan',type=Path,required=True);q.add_argument('--index',type=int,required=True)
     q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')
     q.add_argument('--samples',type=int,default=16384);q.add_argument('--chains',type=int,default=32)
@@ -373,5 +438,6 @@ def main(argv=None):
     elif a.command=='run':run(a)
     elif a.command=='orders':orders(a)
     elif a.command=='collect-orders':collect_orders(a)
+    elif a.command=='frozen-v':frozen_v(a)
     else:collect(a)
 if __name__=='__main__':main()

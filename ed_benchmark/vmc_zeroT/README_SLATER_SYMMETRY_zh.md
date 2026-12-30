@@ -347,3 +347,52 @@ LC/CO 种子、40 steps/1024 samples、前30步 overlap 的同初值
 K/A1 投影（72个实际图像）、同一512样本池/3CPU，Slater
 36.42→29.58s（1.23×），PF43.47→36.33s（1.20×）。
 同一检查点的共同关联量误差均不超过3e-17。
+
+额外的实测确认：Slater 288 raw /144 full projection 各8192
+samples、3CPU，实际自动 SR 选择 parameter-CG 而不是 sample-CG。
+因此设 SR_MIXED_ITERATIONS=300 也自动不用混合精度，两个 matched
+更新完全相同。Slater 的主要瓶颈此时是采样及投影能量与梯度，
+不建议仅为了提速增加 SR_MIXED_ITERATIONS。
+
+### 扇区内的跨 V continuation 与冻结态能量预筛选
+
+不要用前一个 V 的最终对称化态替代所有 raw seeds（可能丢失新
+竞争态）。现在可以独立沿前一个 V 已经优化好的竞争态的真实
+Q/irrep/TR 续算，不必在这一条分支重复 raw 训练或猜测扇区。
+Slater 和 PF 共用新脚本，实际 source projector 必须存在，默认
+保留 source 的 exact restricted chart（如果有），可用
+RELEASE_CHART=1 精确 lift 到 full-space 参数。此 release 不添加
+jitter；若需要打破 intrinsic 周期性，可另外从原本 release
+阶段续算。原 source 及已有原始 V scan 不被修改。
+
+    SOURCE_RUN=results/.../selected_state TARGET_V=3.75 \
+    OUT_ROOT=results/lc_V3p75_cont STEPS=40 SAMPLES=8192 \
+    CHECK_INITIAL_SAMPLES=16384 \
+    sbatch ed_benchmark/vmc_zeroT/slurm_continue_vmc_sector_cpu.sh
+
+也可用先前 high-precision remeasure 的冻结 roster PLAN_PATH，
+通过 --array=0-2 并行独立续算几个竞争态（array 范围以 plan 为准）。
+CHECK_INITIAL_SAMPLES 可选独立测量新 V 的初始能量，默认0；
+最终独立 LC/CO/CDW、能量及源 hash 均保存。
+python ed_benchmark/vmc_zeroT/collect_vmc_continuations.py results/lc_V3p75_cont
+输出 continuation_scan.csv，供和原来 raw-route 结果比较。
+同一设置断点自动恢复，改设置或源态需要新的 OUT_ROOT。
+
+高精度 frozen energy 测量还可追加 WITH_V_SLOPE=1：
+
+    PLAN_PATH=results/final_energy_plan.json OUT_ROOT=results/final_remeasure_slope \
+    WITH_V_SLOPE=1 EVAL_SAMPLES=262144 \
+    sbatch --array=0-2 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_competitors_cpu.sh
+
+    python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py frozen-v \
+      --output results/final_remeasure_slope --V-values 3.6 3.75 3.9 4
+
+对固定参数和同一 MC pool，H(V')=H(V)+(V'-V)Σ_{△,i<j}n_i n_j，
+所以存下每个样本的三角形内占据对数即可计算任意 V' 的冻结态
+能量；包含样本 E 与占据对数的协方差，误差不需独立拼凑。
+这提供很便宜的 cross-V 分支优先级筛选，不是对新 V 的优化基态
+或排除任一扇区的证明。旧的无 slope checkpoint 无法事后补出
+每个样本占据对数，需新 OUT_ROOT。
+72/144 raw/投影 Slater/PF 直接换 V 重算局域能量与冻结公式
+逐样本相符（误差<4e-14）；72 split/resume 及 144 exact quotient
+的实质 cross-V step 均通过验证。

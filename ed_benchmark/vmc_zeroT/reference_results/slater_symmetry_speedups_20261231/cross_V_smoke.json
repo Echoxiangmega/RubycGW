@@ -1,0 +1,134 @@
+[
+  {
+    "source_run": "/tmp/slater_fast_stage_smoke/V_4/lc_opposite/sector_search/s010/complex_0",
+    "source_V": 4.0,
+    "target_V": 3.75,
+    "source_parameter_sha256": "dc26cec1ed064c1e91db07323f2f5f46341fae01fa58b1712ff8c2b772854b02",
+    "final_parameter_sha256": "c860f8d22b5cea971156d917d59730215f8166677e2550b7cc869792a8b08eb7",
+    "run_dir": "/tmp/crossV_slater_smoke/state",
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "source_ansatz": "slater",
+    "E_per_site": -0.25449332763088084,
+    "chain_error_per_site": 0.0034924085418208614,
+    "competition_LC_opposite_intertriangle_qmax": 0.15137260640948766,
+    "competition_CO_full_intertriangle_qmax": 0.0394622366102548,
+    "released_chart": false,
+    "initial_target_E_per_site": -0.2430273246375561,
+    "initial_target_error_per_site": 0.00584423216732588,
+    "delta_E_per_site": -0.011466002993324731
+  },
+  {
+    "source_run": "/tmp/pf_fast_sector_smoke/s010/complex_0/state",
+    "source_V": 4.0,
+    "target_V": 3.75,
+    "source_parameter_sha256": "b0387ee40f6d16e4b06e5f5311f9db61c0875026ba0a68768625e66474a8be74",
+    "final_parameter_sha256": "9a33c6f4da7af530c9e97bdd1e89abeb0c2b5816446cc7dac76da594b966fa16",
+    "run_dir": "/tmp/crossV_pf_smoke/state",
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "source_ansatz": "pfaffian",
+    "E_per_site": -0.26352342436844517,
+    "chain_error_per_site": 0.006727174691105187,
+    "competition_LC_opposite_intertriangle_qmax": 0.13611817795351,
+    "competition_CO_full_intertriangle_qmax": 0.03164831542797149,
+    "released_chart": false,
+    "initial_target_E_per_site": -0.22401952358203855,
+    "initial_target_error_per_site": 0.007558236900893237,
+    "delta_E_per_site": -0.039503900786406615
+  },
+  {
+    "source_run": "/tmp/pf144_restricted_smoke2/V_4/lc_opposite/sector_search/s003/restricted_complex/state",
+    "source_V": 4.0,
+    "target_V": 3.75,
+    "source_parameter_sha256": "4b07c7c8cd7ed915a495f2e3c0908c7bb2ce44e5ce780ce7b0a38cc346a46eb0",
+    "final_parameter_sha256": "eddab5c0f68e7b8bb52cfd1d8a9a6c222ec5631963c99529cba68ffa719cc1b3",
+    "run_dir": "/tmp/crossV_pf144_tied_smoke/state",
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "source_ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 3.75,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "E_per_site": -0.24483610257847138,
+    "chain_error_per_site": 0.009058091284763335,
+    "competition_LC_opposite_intertriangle_qmax": 0.10468338428987095,
+    "competition_CO_full_intertriangle_qmax": 0.029538788872932556,
+    "released_chart": false,
+    "initial_target_E_per_site": -0.23630248145589952,
+    "initial_target_error_per_site": 0.006197490710454418,
+    "delta_E_per_site": -0.00853362112257186,
+    "delta_E_combined_error": 0.010975331832308047
+  },
+  {
+    "source_run": "/tmp/pf144_restricted_smoke2/V_4/lc_opposite/sector_search/s003/restricted_complex/state",
+    "source_V": 4.0,
+    "target_V": 3.75,
+    "source_parameter_sha256": "4b07c7c8cd7ed915a495f2e3c0908c7bb2ce44e5ce780ce7b0a38cc346a46eb0",
+    "final_parameter_sha256": "434c07e599f4ca9fc063e95a99065575f7a9e9fef979a35814419c8fabf8f0ed",
+    "run_dir": "/tmp/crossV_pf144_full_smoke/state",
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "source_ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 3.75,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "E_per_site": -0.2274662953834435,
+    "chain_error_per_site": 0.005203157405412274,
+    "competition_LC_opposite_intertriangle_qmax": 0.12134498109324825,
+    "competition_CO_full_intertriangle_qmax": 0.031100784063266232,
+    "released_chart": true,
+    "initial_target_E_per_site": -0.22160954367811037,
+    "initial_target_error_per_site": 0.0038793326690096017,
+    "delta_E_per_site": -0.005856751705333146,
+    "delta_E_combined_error": 0.006490151688700484
+  }
+]

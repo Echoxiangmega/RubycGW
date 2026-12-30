@@ -377,3 +377,12 @@ RAW_OVERLAP_FRACTION=0.5 是可选的早期 raw overlap trust region，
 默认0；72-site 小规模严格配对试验中早期更新恰好全部被两种
 方法接受，终态逐位一致，PF raw 训练用时约减少15%–20%。
 这不是一般等价优化器，实际使用仍需独立检验能量。
+
+全扇区 scan 原本保留 raw-to-raw continuation。另可针对已得到的
+低能竞争态（非固定 Gamma）在新 V 做独立 final-to-final continuation：
+使用 slurm_continue_vmc_sector_cpu.sh 指定 SOURCE_RUN、TARGET_V、
+OUT_ROOT，直接读取真实 Q/irrep/TR 和保存的 restricted/full chart。
+还可在 high-precision remeasure 时设置 WITH_V_SLOPE=1，以同一个
+冻结样本池得到任意 V 的能量估计与统计误差，用于挑选要续算的
+分支。两种方法都不替代所有 seed 的 raw 探索；使用方式与测试
+见 README_SLATER_SYMMETRY_zh.md。

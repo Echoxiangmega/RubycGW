@@ -35,4 +35,5 @@ args=(--plan "$PLAN_PATH" --index "${SLURM_ARRAY_TASK_ID:-0}" --output "$OUT_ROO
      --global-probability "${GLOBAL_PROBABILITY:-0.01}" --correction-span "${CORRECTION_SPAN:-1}"
      --rng-seed "${EVAL_RNG_SEED:-921033}" --max-chunks "${MAX_CHUNKS:-0}")
 if [[ -n "${BALANCED_PROBABILITY:-}" ]]; then args+=(--balanced-probability "$BALANCED_PROBABILITY"); fi
+if [[ "${WITH_V_SLOPE:-0}" == 1 ]]; then args+=(--with-v-slope);fi
 python -u ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py run "${args[@]}"
