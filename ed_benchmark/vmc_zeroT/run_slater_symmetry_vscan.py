@@ -134,7 +134,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','irrep_start_trials','order_micro','order_thin')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
@@ -144,8 +144,10 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     if level=='raw':
         for k in ('tr','tr_steps','samples'):
             opts.pop(k,None)
-    overlap_steps=int(steps*getattr(a,'raw_overlap_fraction',0.)) if level=='raw' else 0
-    if overlap_steps:opts['raw_overlap_steps']=overlap_steps
+    overlap_label='raw_overlap_steps' if level=='raw' else 'projected_overlap_steps'
+    fraction=getattr(a,'raw_overlap_fraction',0.) if level=='raw' else getattr(a,'projected_overlap_fraction',0.)
+    overlap_steps=int(steps*fraction)
+    if overlap_steps:opts[overlap_label]=overlap_steps
     order_budget=(a.raw_order_samples or a.order_samples) if level=='raw' else (min(a.intermediate_order_samples,a.order_samples) if a.intermediate_order_samples else a.order_samples)
     spec=dict(model=cfg,projector=physical.description(),parent=parent,steps=steps,level=level,schedule=schedule,options=opts)
     if order_budget!=a.order_samples:spec['order_stage_samples']=order_budget
@@ -162,7 +164,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
                           source_run=None if source is None else str(source),
                           source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
                           initial_theta_sha256=parent,
-                          raw_schedule=schedule,level=level,**({'raw_overlap_steps':overlap_steps} if overlap_steps else {})))
+                          raw_schedule=schedule,level=level,**({overlap_label:overlap_steps} if overlap_steps else {})))
     if summary.exists():
         report=read(summary);u=np.load(folder/'final_params.npz')['theta']
         if io.digest(u)!=report['final_parameter_sha256'] or report['steps_completed']!=steps:
@@ -450,6 +452,7 @@ def parser():
     p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
     p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP after optimizing its phase on the complex-state energy pool')
+    p.add_argument('--projected-overlap-fraction',type=float,default=0.,help='Optional fraction of each projected VAP stage using overlap-only trust region before energy control')
     p.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
     p.add_argument('--cg-tol',type=float,default=1e-5);p.add_argument('--cg-maxiter',type=int,default=100);p.add_argument('--dual-rows',type=int,default=1024)
     p.add_argument('--max-norm',type=float,default=1.);p.add_argument('--radius',type=float,default=.1);p.add_argument('--min-ess',type=float,default=.5)
@@ -483,6 +486,7 @@ def main(argv=None):
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
     if not 0<=a.irrep_start_trials<=128:p.error('Invalid irrep start trials (0..128)')
+    if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('VAP_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if not 0<=a.raw_overlap_fraction<1 or (a.raw_overlap_fraction and a.control!='energy'):p.error('RAW_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if any(v is not None and not 0<=v<=3*a.cg_maxiter for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):p.error('Invalid mixed SR iterations (0..3*CG_MAXITER)')
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):p.error('Invalid raw sampling override')

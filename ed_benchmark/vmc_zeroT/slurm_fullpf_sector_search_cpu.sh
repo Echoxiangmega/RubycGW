@@ -36,4 +36,5 @@ if [[ -n "${ORDER_SWEEP_SIZE:-}" ]]; then args+=(--order-micro "$ORDER_SWEEP_SIZ
 if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi
 if [[ "${ORDER_COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--order-competition-only);fi
 if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi
+if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
 python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"

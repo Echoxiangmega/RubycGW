@@ -1,0 +1,24 @@
+==== test_vmc_stage_sampling_controls.py
+Raw and VAP sampling controls independent; unset legacy behaviour unchanged
+==== test_fullpf_symmetry_stages.py
+[symmetry scan] 2 V/model groups; 0 warnings; /tmp/tmp1mbfdugt/scan/symmetry_paths
+PASS: stage-wise seed switching, fixed final seed, two V, TR incompatibility, hash validation
+==== test_fullpf_sector_search.py
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 -0.5 0.5 9
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 0.5 0.5 12
+PASS real raw MC all-sector shared screen 1.2560739669470201e-15 2.5018537765542007e-16
+PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0 9
+PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained
+==== test_periodic72_hybrid_schedule.py
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.062s
+
+OK
+==== test_promote_slater_to_pf.py
+random_0001 TR True supercell Q [0. 0.] verified 7.105427357601002e-15 4.263256414560601e-14
+random_0005 TR False supercell Q [0.5 0. ] verified 9.682877751611864e-15 2.8472422720773794e-14
+==== test_vmc_pair_bridge.py
+PASS exact finite Fock bridge energies, unknown relative norm, nodes, jackknife and disjoint support
+==== test_vmc_competitor_plan_selection.py
+PASS optional gap/combined SE/actual-order/physical-sector selectors and numeric model grouping

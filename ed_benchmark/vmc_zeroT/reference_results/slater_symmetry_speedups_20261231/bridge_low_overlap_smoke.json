@@ -1,0 +1,106 @@
+{
+  "candidate_0": {
+    "run_dir": "/tmp/slater_fast_stage_smoke/V_4/lc_opposite/sector_search/s010/complex_0",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "dc26cec1ed064c1e91db07323f2f5f46341fae01fa58b1712ff8c2b772854b02",
+    "prior_E_per_site": -0.20682303462966603,
+    "prior_error_per_site": 0.008552358888162439,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false,
+    "index": 0
+  },
+  "candidate_1": {
+    "run_dir": "/tmp/pf_fast_sector_smoke/s010/complex_0/state",
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "b0387ee40f6d16e4b06e5f5311f9db61c0875026ba0a68768625e66474a8be74",
+    "prior_E_per_site": -0.13015458672354027,
+    "prior_error_per_site": 0.016762170511144116,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": false,
+    "restricted_periodic72": false,
+    "index": 1
+  },
+  "settings": {
+    "samples": 128,
+    "chains": 8,
+    "threads": 1,
+    "micro": 55,
+    "thin": 1,
+    "burn": 4,
+    "raw_burn": 0,
+    "correction_span": 1,
+    "seed": 923716,
+    "global_probability": 0.01,
+    "pf_balanced_probability": 0.4,
+    "min_overlap": 0.9999999999
+  },
+  "independent": {
+    "E0": -0.22686111474380305,
+    "E1": -0.22228791302201228,
+    "SE0": 0.006812471908613258,
+    "SE1": 0.010828442332881083,
+    "delta": 0.004573201721790765,
+    "SE_delta": 0.012793159768492532,
+    "ESS0": 128,
+    "ESS1": 52.403249409705076,
+    "Rhat0": 1.0008517106243704,
+    "Rhat1": 1.0611973987493908
+  },
+  "sampling_seconds": 0.8486975900004836,
+  "evaluation_seconds": 2.259321567999905,
+  "cross_evaluated": false,
+  "overlap_screen": {
+    "log_Z1_over_Z0": -0.05204881387887126,
+    "overlap": 0.9989547569625157,
+    "mixture_ESS0": 255.7326971788168,
+    "mixture_ESS1": 255.73269717881675,
+    "reason": "Low probability overlap: skip cross-state local energies"
+  },
+  "status": "independent_only_low_overlap",
+  "reason": "Low probability overlap: skip cross-state local energies"
+}

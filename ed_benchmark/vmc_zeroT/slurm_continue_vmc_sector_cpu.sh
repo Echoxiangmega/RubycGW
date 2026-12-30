@@ -33,4 +33,5 @@ else
     args+=(--plan "$PLAN_PATH" --index "${SLURM_ARRAY_TASK_ID:-0}")
 fi
 if [[ "${RELEASE_CHART:-0}" == 1 ]]; then args+=(--release-chart); fi
+if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
 python -u ed_benchmark/vmc_zeroT/continue_vmc_sector.py "${args[@]}"

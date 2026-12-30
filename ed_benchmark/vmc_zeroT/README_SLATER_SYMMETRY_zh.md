@@ -446,3 +446,79 @@ order-window=0.7 另外在每个实际关联量达到该 V 最大观测值
 不存在基态。冻结 plan 的旧默认选择顺序保持不变。
 实际 144-site 两 seed V=4 的 smoke scan 产生三个复测候选，
 包括低能 LC、低能 CO 以及另一 strong-CO 中间 checkpoint。
+
+### 真实投影 VAP 的可选早期 overlap 加速
+
+VAP_OVERLAP_FRACTION=0.5（默认0）可分别给每一个 sector VAP /
+TR / release 优化阶段最初一半省去候选态的重加权局域能量，仅
+使用原来的 SR 梯度、shift 和 overlap/ESS 控制。后半段恢复
+energy control，最终独立能量和关联量测量保持完全不变。
+不改变 raw 调度，也不减少投影图像数或采样数。Slater、全扇区
+PF hybrid、独立 PF VAP、Slater→PF promotion 和 cross-V
+continuation 的相关脚本均可选。旧设置默认0并保留 resume key。
+改变选项需新的输出目录；不能理解为严格同一优化轨迹。
+
+实际成熟144 LC，Q=(0,1/2)/A1、real TR、2048 samples、
+6步VAP中前4步 overlap 与全程energy相比，原先全部更新都被接受，
+最终参数和独立4096样本能量逐位相同，训练117.18→96.61s
+（1.21×，1CPU同时有其他计算负载）；候选控制耗时
+45.65→21.71s。72 PF 的2步 CLI 小测试同样得到完全相同终态。
+但近收敛态可能在有限样本中产生非单调能量，缺乏独立检查时
+优先保持 energy control，尤其关键竞争态。
+
+### Slater/PF 的变分包含与 promotion 后的严格比较
+
+固定物理扇区的 Slater→PF promotion 完成时，自动保存
+promotion_comparison.json 以及 promotion_compare_plan_*.json，
+保留精确嵌入的 Slater 基线和优化后的 PF 两个参数 checkpoint，
+不会因 PF 有限步训练而丢掉更低的 Slater 候选。原来的
+source 能量在嵌入时严格保留；同时比较 PF VAP 前/后的独立
+测量，不把训练能量当最终证据。已有旧 promotion 可设置
+AUDIT_ONLY=1（同 SOURCE_RUN、OUT_ROOT）只生成这两个文件，
+不重新采样、不优化。计划可直接用于 262144 样本复测与 order
+测量。如果两个参数完全相同，仅保留一个待复测候选。
+
+实际144、V/t=4、Nf=44、相同物理投影和源 Slater determinant，
+从源嵌入继续 PF 20步2048 samples、前后独立8192样本：
+LC: -.353687292(126) → -.353630862(164)，差0.000056(207)，
+没有显著改善；CO: -.349541333(287) → -.348607062(286)，
+差0.000934(405)，这条短程 PF 优化反而略高。两者不是 PF
+全局最优的证据，20步2048的优化预算尤其可能在大小约2万的
+变分参数空间中拟合采样噪声。PF 变分空间包含 Slater 的数学
+事实仍成立。保留精确嵌入作为 PF 合法候选；用更多训练样本、
+更保守的学习率和独立测量再 refinement。
+
+### 可选的双方采样 bridge 高精度能量差
+
+如果两个已优化的波函数很相近，独立测量能量的误差会掩盖很小
+的差值。新脚本同时从两者各自的真实概率分布独立取样，使用
+双方样本的并集进行 bridge normalization（不假定二者归一化常数
+相同），在同一批配置上计算双方完整投影局域能量。
+通过 leave-one-independent-chain-out jackknife 同时传播相对
+归一化和能量协方差。某一态的节点在其加权能量中贡献严格为0，
+双方取样避免单向重加权遗漏另一态 support 的问题。
+如果样本的概率重叠不足，先用投影幅度筛查并跳过昂贵的双方
+交叉能量，自动只报告独立估计。这不是无误差的归一化估计；
+仍应查看 overlap、ESS、Rhat 和独立/bridge 结果。
+
+    PLAN_PATH=results/promotion/promotion_compare_plan_xxx.json \
+    INDEX_A=0 INDEX_B=1 OUT_ROOT=results/pair_bridge \
+    EVAL_SAMPLES=8192 SWEEP_SIZE=124 EVAL_THIN=2 \
+    sbatch ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_pair_bridge_cpu.sh
+
+也可直接指定 SOURCE_A 和 SOURCE_B。两个源必须是同一 Ns/Nf、
+t,t1,t2,V 的模型，物理 Q/irrep 可不同，独立源不修改。
+summary.json 输出两态的独立 E、差值/SE、bridge E、差值/SE、
+概率 overlap 和 mixing diagnostics；EVAL_SAMPLES 是每个态的
+样本数。
+
+实际144 PF LC 精确 Slater 嵌入 vs 20步 PF 后：2048样本/态，
+概率 overlap=.989，独立差值 SE=4.609e-4t/site，bridge
+SE=1.298e-4，约3.55倍标准误改善（方差约12.6倍）。
+bridge 差值为 +1.203e-4±1.298e-4，仍未分辨能量胜负。
+对于本次相距较远的 Slater LC/CO 两态，概率 overlap=.273，
+标准误仅从5.175e-4降到4.283e-4，未必抵消双份能量计算成本；
+此时独立复测仍合理。不要普遍宣称 bridge 会提速多少倍。
+带节点的有限 Fock exact overlap/能量校验、未知相对归一化、
+不交叠 support 的诊断、72 真实投影 checkpoint 以及144 实际
+数据均有测试和 reference results。

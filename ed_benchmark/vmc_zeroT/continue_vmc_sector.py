@@ -28,7 +28,7 @@ def opts(a):
               'burn','eval_burn','raw_burn','lr','shift','sr_mixed_iterations','sr_precondition_rank',
               'max_mib','correction_span'):
         argv+=['--'+k.replace('_','-'),str(getattr(a,k))]
-    argv+=['--sr-blas-threads',str(a.threads),'--control',a.control,'--output',str(a.output),
+    argv+=['--sr-blas-threads',str(a.threads),'--control',a.control,'--projected-overlap-fraction',str(getattr(a,'projected_overlap_fraction',0.)),'--output',str(a.output),
            '--competition-only','--intermediate-order-samples',str(a.order_samples),'--rng-seed',str(a.seed)]
     return d.parser().parse_args(argv)
 
@@ -69,8 +69,9 @@ def locked(a,c,dest):
         chart=Chart(t,s_cfg['L1'],s_cfg['L2'],s_cfg['bloch_counts']);u=chart.restrict(theta)
     elif c['restricted_periodic72'] and not release:
         chart=periodic_trial(t,s_cfg);u=restrict(t,chart,theta)
-    identity=dict(source=c,target_V=a.target_v,release_chart=release,
-                  steps=a.steps,options={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output')})
+    settings={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output')}
+    if not settings.get('projected_overlap_fraction'):settings.pop('projected_overlap_fraction',None)
+    identity=dict(source=c,target_V=a.target_v,release_chart=release,steps=a.steps,options=settings)
     meta=dest/'continuation.json'
     if meta.exists() and read(meta)!=identity:raise ValueError('Existing continuation has different source or options')
     r.write_json(meta,identity)
@@ -93,8 +94,9 @@ def locked(a,c,dest):
                   'eval_thin','burn','eval_burn','raw_burn','lr','shift','max_mib','sr_precondition_rank','correction_span')}
         values.update(sr_blas_threads=a.threads,balanced_probability=0.,probes=0,origins=2,batch=64,
                       basis='off',intermediate_basis='off')
-        o=SimpleNamespace(opts=dict(staged.resolved(values),sr_mixed_iterations=a.sr_mixed_iterations),
-                          projected_control=a.control,raw_order_samples=None,raw_competition_only=False)
+        stageopts=dict(staged.resolved(values),sr_mixed_iterations=a.sr_mixed_iterations)
+        if a.projected_overlap_fraction:stageopts['projected_overlap_fraction']=a.projected_overlap_fraction
+        o=SimpleNamespace(opts=stageopts,projected_control=a.control,raw_order_samples=None,raw_competition_only=False)
         v=hybrid.namespace(o,'cross_V_continuation',a.steps,a.seed)
         if a.check_initial_samples:
             f=dest/'initial_target_energy.json'
@@ -141,7 +143,9 @@ def main():
         p.add_argument('--'+k.replace('_','-'),type=int,default=v)
     p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     p.add_argument('--control',choices=('energy','overlap'),default='energy')
+    p.add_argument('--projected-overlap-fraction',type=float,default=0.)
     a=p.parse_args()
+    if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('Projected overlap fraction needs 0<=fraction<1 and energy control')
     if (not np.isfinite(a.target_v) or a.steps<0 or min(a.threads,a.chains,a.micro,a.thin,a.eval_thin)<1
             or a.chains<4 or min(a.samples,a.order_samples)<a.chains or a.eval_samples<4*a.chains
             or any(n%a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.check_initial_samples))

@@ -50,6 +50,7 @@ def namespace(a,level,steps,seed):
              eval_probes=0,control=getattr(a,'projected_control','overlap'))
     if level=='raw':
         d.pop('optimal_tr_phase',None)
+        d.pop('projected_overlap_fraction',None)
         d.update(samples=a.raw_samples,lr=.02 if a.raw_lr is None else a.raw_lr,
                  shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
@@ -81,8 +82,10 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     if level=='raw':
         if raw_order_count!=a.opts['order_samples']:identity['raw_order_samples']=raw_order_count
         if raw_fast:identity['raw_competition_only']=True
-    overlap_steps=int(steps*getattr(a,'raw_overlap_fraction',0.)) if level=='raw' else 0
-    if overlap_steps:identity['raw_overlap_steps']=overlap_steps
+    overlap_label='raw_overlap_steps' if level=='raw' else 'projected_overlap_steps'
+    fraction=getattr(a,'raw_overlap_fraction',0.) if level=='raw' else getattr(v,'projected_overlap_fraction',0.)
+    overlap_steps=int(steps*fraction)
+    if overlap_steps:identity[overlap_label]=overlap_steps
     if raw_plan is not None and raw_plan['schedule']!='constant':
         identity['raw_schedule']=raw_plan
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
@@ -98,7 +101,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     elif raw_plan is not None:
         header.update(raw_schedule=raw_plan,warm_start_V=source_cfg.get('V'),raw_order_samples=raw_order_count,
                       raw_competition_only=raw_fast)
-    if overlap_steps:header['raw_overlap_steps']=overlap_steps
+    if overlap_steps:header[overlap_label]=overlap_steps
     conf=stage/'config.json'
     if conf.exists() and read(conf).get('stage_key')!=key:
         raise ValueError(f'Saved restricted stage does not match input/options: {stage}')
@@ -455,6 +458,7 @@ def main(argv=None):
     parser.add_argument('--final-continuation',action='store_true',
                         help='Also continue the previous unrestricted fully projected state, independently of raw')
     parser.add_argument('--final-continuation-steps',type=int,help='Defaults to release steps')
+    parser.add_argument('--projected-overlap-fraction',type=float,default=0.,help='Optional initial overlap-only fraction per all-sector VAP stage')
     parser.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP using optimal phase from the complex energy pool')
     parser.add_argument('--raw-control',choices=['energy','overlap'],default='energy')
     parser.add_argument('--raw-overlap-fraction',type=float,default=0.,help='Optional fraction of each V raw stage using overlap-only trust region before energy control (experimental)')
@@ -499,6 +503,8 @@ def main(argv=None):
     if any(v is not None and not 0<=v<=300 for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):parser.error('Mixed SR iterations must be in 0..300')
     if a.sr_mixed_iterations:a.opts['sr_mixed_iterations']=a.sr_mixed_iterations
     if a.optimal_tr_phase:a.opts['optimal_tr_phase']=True
+    if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.sector_mode!='all'):parser.error('Projected overlap fraction needs 0<=fraction<1 in all-sector mode')
+    if a.projected_overlap_fraction:a.opts['projected_overlap_fraction']=a.projected_overlap_fraction
     for k in ('order_micro','order_thin'):
         val=getattr(a,k)
         if val is not None:

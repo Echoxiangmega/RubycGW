@@ -393,3 +393,13 @@ energy pool 的 2×2 real-subspace 广义本征问题选择实部的相位，
 最佳估计初值。不改变实际 Q/irrep，不用于 K/K' 等复扇区；
 默认0不改变历史行为，独立能量验证及复态参考仍保留。
 这是可选的优化路径加速，不保证有限迭代下达到两相位中最低能。
+
+另新增 VAP_OVERLAP_FRACTION（默认0）为可选 early-overlap
+优化控制；最后恢复 energy control，并保持最终独立完整投影。
+它不改变每个物理扇区的变分空间或采样预算，但可能改变有限
+迭代轨迹。对 Slater→PF promotion，精确嵌入和优化态都会进入
+新产生的 frozen remeasure plan，防止短程 PF 优化丢失较低
+Slater 候选。相近两态还可以用新的
+slurm_remeasure_vmc_pair_bridge_cpu.sh 的双方概率采样 bridge
+方法估计能量差；若 overlap 不足则返回独立结果。
+完整命令和144-site实测见 README_SLATER_SYMMETRY_zh.md。

@@ -337,6 +337,9 @@ def run(a):
     if signature.get('sr_precondition_rank',64)==64:
         signature.pop('sr_precondition_rank',None)
     if not signature.get('optimal_tr_phase',False):signature.pop('optimal_tr_phase',None)
+    overlap_steps=int(a.steps*getattr(a,'overlap_fraction',0.))
+    signature.pop('overlap_fraction',None)
+    if overlap_steps:signature['projected_overlap_steps']=overlap_steps
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -395,9 +398,11 @@ def run(a):
         first = energy_report(t,initial,sector,v,a,1)
         runner.write_json(out/'before.json',first)
         print('PAV E/N',first['E_per_site'],flush=True)
+    from types import SimpleNamespace
     for i in range(len(history),a.steps):
-        theta,row = step(t,theta,chain,v,a,a.burn if i else a.eval_burn,i+1)
-        history.append(dict(step=i+1,**row))
+        use=SimpleNamespace(**dict(vars(a),control='overlap')) if i<overlap_steps else a
+        theta,row = step(t,theta,chain,v,use,a.burn if i else a.eval_burn,i+1)
+        history.append(dict(step=i+1,control=use.control,**row))
         save(out,theta,chain,history,key)
         print(f"{i+1}/{a.steps} E/N={row['E_per_site']:.9f} moved={row['moved']:.3f} "
               f"ESS={row['ess_fraction']:.3f} update={row['accepted']} "
@@ -455,6 +460,7 @@ def main(argv=None):
     p.add_argument('--full-from',type=int,default=0,
                    help='Use complete image sums for training starting at this 1-based step (0 disables)')
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
+    p.add_argument('--overlap-fraction',type=float,default=0.,help='Early overlap-only trust-region fraction before final energy control')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Estimate optimal real component from exact complex energy pool')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
@@ -467,6 +473,7 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if not 0<=a.overlap_fraction<1 or (a.overlap_fraction and a.control!='energy'):p.error('Overlap fraction requires 0<=fraction<1 and energy control')
     if not 0<=a.sr_mixed_iterations<=3*a.cg_maxiter:
         p.error('Early mixed SR iterations must be between 0 and 3*CG_MAXITER')
     if not np.isfinite(a.sector_jitter) or a.sector_jitter<0:

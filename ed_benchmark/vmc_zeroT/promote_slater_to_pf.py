@@ -90,12 +90,68 @@ def promote(src,dest,threads=3,checks=64,check_seed=2026):
     runner.write_json(dest/'transfer.json',audit)
     return dest,audit
 
+def compare_promotion(src,root):
+    """Retain exact determinant and finite-step optimized PF as candidates.
+    Variational inclusion proves an upper bound for the PF minimum, not
+    that a noisy finite run must improve the determinant.
+    """
+    start=root/'exact_pf_start';final=root/'pf_vap'
+    audit=read(start/'transfer.json')
+    if Path(audit['source_run']).resolve()!=Path(src).resolve():raise ValueError('Promotion source mismatch')
+    old_sl=read(Path(src)/'summary.json')
+    sl=source(dict(run_dir=str(src),V=old_sl['V'],E_per_site=old_sl['E_per_site']))
+    if sl['parameter_sha256']!=audit['source_parameter_sha256']:raise ValueError('Slater source changed')
+    candidates=[]
+    for i,(path,reason) in enumerate(((start,'exact_slater_embedding'),(final,'optimized_pf'))):
+        d=read(path/'summary.json')
+        c=source(dict(run_dir=str(path),V=d['V'],E_per_site=d['E_per_site']))
+        candidates.append(dict(c,index=i,reason=[reason]))
+    first,last=candidates
+    if first['parameter_sha256']!=audit['target_parameter_sha256'] or first['projection']!=last['projection'] or first['model']!=last['model']:
+        raise ValueError('Promotion comparator does not share the same physical model and projector')
+    if read(final/'config.json').get('source_theta_sha256')!=first['parameter_sha256']:
+        raise ValueError('Optimized PF does not descend from exact Slater embedding')
+    report=read(final/'summary.json');before=report.get('before')
+    comparison=dict(source_slater=str(Path(src).resolve()),physical_projection=first['projection'],
+        model=first['model'],exact_embedding=dict(E_per_site=first['prior_E_per_site'],
+          E_per_site_error=first['prior_error_per_site'],source=str(start),parameter_sha256=first['parameter_sha256']),
+        optimized_pf=dict(E_per_site=last['prior_E_per_site'],E_per_site_error=last['prior_error_per_site'],
+          source=str(final),parameter_sha256=last['parameter_sha256']),
+        independent_before=before,variational_note='Exact embedding is retained; finite-step PF energy need not be lower.')
+    if before is not None:
+        eb=before['E_per_site'];ea=last['prior_E_per_site']
+        sb=before.get('chain_error_per_site');sa=last['prior_error_per_site']
+        err=float(np.hypot(sb,sa)) if sb is not None and sa is not None else None
+        gap=ea-eb
+        comparison.update(delta_optimized_minus_before=gap,combined_standard_error=err,
+             gap_in_combined_SE=gap/err if err else None,
+             observed_change=('lower_beyond_2SE' if err is not None and gap< -2*err else
+                              'higher_beyond_2SE' if err is not None and gap>2*err else 'not_resolved'))
+    # The baseline is not silently discarded. Both immutable hashes enter
+    # the ordinary high-precision measurement/LC-CO pipeline.
+    identical=first['parameter_sha256']==last['parameter_sha256']
+    if identical:
+        first['reason'].append('optimized_pf_same_parameters')
+        candidates=[first]
+    comparison['identical_parameters']=identical
+    plan=dict(format='frozen_vmc_remeasurement_v1',candidates=candidates)
+    name='promotion_compare_plan_'+hashlib.sha256(json.dumps(plan,sort_keys=True).encode()).hexdigest()[:12]+'.json'
+    dest=root/name
+    if dest.exists() and read(dest)!=plan:raise ValueError('Existing promotion plan has different identity')
+    runner.write_json(dest,plan);comparison['remeasurement_plan']=str(dest)
+    runner.write_json(root/'promotion_comparison.json',comparison)
+    print(json.dumps({'plan':str(dest),'delta_optimized_minus_before':comparison.get('delta_optimized_minus_before'),
+                      'combined_standard_error':comparison.get('combined_standard_error'),
+                      'observed_change':comparison.get('observed_change')},indent=2),flush=True)
+    return comparison
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source',type=Path);parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--threads',type=int,default=3);parser.add_argument('--checks',type=int,default=64)
     parser.add_argument('--check-seed',type=int,default=2026)
     parser.add_argument('--export-only',action='store_true')
+    parser.add_argument('--audit-only',action='store_true',help='Write comparison and frozen remeasurement plan for an already completed fixed-sector promotion; no sampling')
     parser.add_argument('--all-sectors',action='store_true',help='From a raw Slater source, use complete PF sector screen and shortlist')
     parser.add_argument('--sector-budget',type=int,default=2);parser.add_argument('--screen-samples',type=int,default=4096)
     parser.add_argument('--order-samples',type=int,default=16384);parser.add_argument('--intermediate-order-samples',type=int,default=2048)
@@ -105,9 +161,11 @@ def main(argv=None):
     parser.add_argument('--eval-thin',type=int,default=2);parser.add_argument('--burn',type=int,default=6)
     parser.add_argument('--eval-burn',type=int,default=96);parser.add_argument('--raw-burn',type=int,default=64)
     parser.add_argument('--lr',type=float,default=.01);parser.add_argument('--shift',type=float,default=.05)
+    parser.add_argument('--projected-overlap-fraction',type=float,default=0.)
     parser.add_argument('--sr-mixed-iterations',type=int,default=0);parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--max-mib',type=int,default=8192)
     parser.add_argument('--seed',type=int,default=929011);parser.add_argument('--resume',action='store_true')
     a=parser.parse_args(argv)
+    if not 0<=a.projected_overlap_fraction<1:parser.error('Projected overlap fraction must be in [0,1)')
     root=a.output.resolve()
     if root==a.source.resolve() or a.source.resolve() in root.parents:
         parser.error('Choose a new output outside the immutable Slater source')
@@ -116,6 +174,9 @@ def main(argv=None):
         return run_locked(a,root)
 
 def run_locked(a,root):
+    if getattr(a,'audit_only',False):
+        if a.all_sectors or a.export_only:raise ValueError('Audit-only is for a completed fixed-sector promotion')
+        return compare_promotion(a.source,root)
     if a.all_sectors and read(a.source/'config.json').get('projection') is not None:
         raise ValueError('All-sector PF screening requires an unprojected Slater raw source')
     start,audit=promote(a.source,root/('raw' if a.all_sectors else 'exact_pf_start'),a.threads,a.checks,a.check_seed)
@@ -129,6 +190,7 @@ def run_locked(a,root):
               '--sr-blas-threads',str(a.threads),'--no-auto-scan']
         for k in ('threads','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
             args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+        if a.projected_overlap_fraction:args+=['--projected-overlap-fraction',str(a.projected_overlap_fraction)]
         return sector_main(args)
     p=audit['source_projection'];q='off' if not p or p['q'] is None else ','.join(str(v) for v in p['q'])
     args=[str(start),'--output',str(root/'pf_vap'),'--momentum',q,
@@ -137,6 +199,9 @@ def run_locked(a,root):
     if p and p['time_reversal']:args+=['--tr']
     for k in ('threads','steps','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
         args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+    if a.projected_overlap_fraction:args+=['--overlap-fraction',str(a.projected_overlap_fraction)]
     if a.resume:args+=['--resume','--reuse-complete']
-    return vap.main(args)
+    result=vap.main(args)
+    compare_promotion(a.source,root)
+    return result
 if __name__=='__main__':main()

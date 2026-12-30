@@ -480,6 +480,7 @@ def main(argv=None):
     p.add_argument('--release-jitter',type=float,default=.005)
     p.add_argument('--sr-mixed-iterations',type=int,default=0)
     p.add_argument('--optimal-tr-phase',action='store_true')
+    p.add_argument('--projected-overlap-fraction',type=float,default=0.)
     p.add_argument('--order-micro',type=int);p.add_argument('--order-thin',type=int)
     p.add_argument('--order-competition-only',action='store_true')
     staged.add_options(p)
@@ -494,6 +495,8 @@ def main(argv=None):
     a=options(staged.resolved(vars(z),dict(point='none',threads=3,sr_blas_threads=3,batch=64,max_mib=8192,micro=55,basis='ab')))
     if z.sr_mixed_iterations:a['sr_mixed_iterations']=z.sr_mixed_iterations
     if z.optimal_tr_phase:a['optimal_tr_phase']=True
+    if not 0<=z.projected_overlap_fraction<1:p.error('Projected overlap fraction must be in [0,1)')
+    if z.projected_overlap_fraction:a['projected_overlap_fraction']=z.projected_overlap_fraction
     for k in ('order_micro','order_thin'):
         val=getattr(z,k)
         if val is not None:
