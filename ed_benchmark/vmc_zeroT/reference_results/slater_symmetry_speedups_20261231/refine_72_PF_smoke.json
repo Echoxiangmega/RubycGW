@@ -1,0 +1,141 @@
+{
+  "complete": true,
+  "blocks_completed": 2,
+  "baseline": {
+    "run_dir": "/tmp/pf_fast_sector_smoke/s010/complex_0/state",
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "b0387ee40f6d16e4b06e5f5311f9db61c0875026ba0a68768625e66474a8be74",
+    "prior_E_per_site": -0.13015458672354027,
+    "prior_error_per_site": 0.016762170511144116,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "best_observed": {
+    "run_dir": "/tmp/refine_pf72_smoke/block_002/state",
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "c2f2181cb251a6b82844f856dc8c022c71cb73f836709b276ece61f3760acff6",
+    "prior_E_per_site": -0.23341777377205897,
+    "prior_error_per_site": 0.005957403124225127,
+    "LC": 0.12597632292377867,
+    "CO": 0.03659072725055977,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "latest": {
+    "run_dir": "/tmp/refine_pf72_smoke/block_002/state",
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A2",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "parameter_sha256": "c2f2181cb251a6b82844f856dc8c022c71cb73f836709b276ece61f3760acff6",
+    "prior_E_per_site": -0.23341777377205897,
+    "prior_error_per_site": 0.005957403124225127,
+    "LC": 0.12597632292377867,
+    "CO": 0.03659072725055977,
+    "restricted_chart": false,
+    "restricted_periodic72": false
+  },
+  "remeasurement_plan": "/tmp/refine_pf72_smoke/refine_plan_28f140f6f960.json",
+  "records": [
+    {
+      "block": 1,
+      "source_run": "/tmp/pf_fast_sector_smoke/s010/complex_0/state",
+      "run_dir": "/tmp/refine_pf72_smoke/block_001/state",
+      "parameter_sha256": "5c340d0a6ca2581f8f2add49104d23836f12bd73a926b243810f8c989348e1d8",
+      "V": 4.0,
+      "E_per_site": -0.2300267141496166,
+      "E_per_site_error": 0.007968311984566533,
+      "LC": 0.10288234458178691,
+      "CO": 0.030582162737929706,
+      "lr": 0.003,
+      "shift": 0.1,
+      "steps": 1,
+      "samples": 128,
+      "combined_error_vs_prior_best": 0.018559750971606705,
+      "gap_vs_prior_best": -0.09987212742607632,
+      "restart_next_from_best": false,
+      "best_observed_run": "/tmp/refine_pf72_smoke/block_001/state"
+    },
+    {
+      "block": 2,
+      "source_run": "/tmp/refine_pf72_smoke/block_001/state",
+      "run_dir": "/tmp/refine_pf72_smoke/block_002/state",
+      "parameter_sha256": "c2f2181cb251a6b82844f856dc8c022c71cb73f836709b276ece61f3760acff6",
+      "V": 4.0,
+      "E_per_site": -0.23341777377205897,
+      "E_per_site_error": 0.005957403124225127,
+      "LC": 0.12597632292377867,
+      "CO": 0.03659072725055977,
+      "lr": 0.0024000000000000002,
+      "shift": 0.1,
+      "steps": 1,
+      "samples": 128,
+      "combined_error_vs_prior_best": 0.009949102867490815,
+      "gap_vs_prior_best": -0.0033910596224423772,
+      "restart_next_from_best": false,
+      "best_observed_run": "/tmp/refine_pf72_smoke/block_002/state"
+    }
+  ]
+}

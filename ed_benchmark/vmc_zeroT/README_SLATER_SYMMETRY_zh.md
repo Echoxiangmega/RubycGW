@@ -522,3 +522,62 @@ bridge 差值为 +1.203e-4±1.298e-4，仍未分辨能量胜负。
 带节点的有限 Fock exact overlap/能量校验、未知相对归一化、
 不交叠 support 的诊断、72 真实投影 checkpoint 以及144 实际
 数据均有测试和 reference results。
+
+进一步的144成熟投影视角验证（共同初值/seed/2048 samples、
+6步，前4步 overlap）：CO 训练296.28→220.81s（1.34×），
+最终参数逐位相同、4096独立样本 E/N=-.349289486(389)。
+这些是1CPU同路对比，其他并行工作有负载波动；不保证其他优化
+路径也保持完全相同的更新，所以默认 energy control。
+
+真实 TR 投影态的 MCMC：144 LC 状态、1024样本、匹配总 raw hop
+数和 warmup，micro124/thin2/span1（每个保存样本2次 coherent
+MH correction）对比124/2/2（只有1次；等价于248/1/1）：
+Slater exact order 测量20.97→15.14s，LC ESS771→738，
+CO ESS262→236；PF29.86→21.83s，LC ESS807→334、
+Rhat1.008→1.058，CO ESS426→338。虽然少测试一次更快，
+PF LC 的每秒有效样本反而变差。故最终关键关联量建议明确设
+ORDER_CORRECTION_SPAN=1（或统一 CORRECTION_SPAN=1），
+如加长 ORDER_SWEEP_SIZE=248 则应保留足够多 outer correction，
+看实际 LC/CO 的 ESS/Rhat，而不是只看训练能量的误差。
+
+PF CO promotion 的实际 bridge 复核，2048样本/态：
+概率 overlap=.965，独立差值 SE=.000652→bridge .000166，
+约3.92倍标准误改善；PF 优化后相对精确 Slater 嵌入的
+E/N 差值 +.000463±.000166。这条有限采样短程优化确实
+比起点差，不是 PF 变分空间比 Slater 小。保留嵌入基线。
+
+对于相近 LC PF 这条 bridge 路线，另取同一512样本/态固定池、
+1CPU 交替比较两次计算成本：双方交叉完整能量数组与各自独立
+重算一致，energy evaluation 成本约1.98倍（双态交叉），
+包含同样 MCMC 采样的总耗时约1.42倍。
+配合2048样本试验的12.6倍差值方差改善，预计对于这类相近态
+同目标误差需要的总计算更少；实际倍数依状态和样本预算而变，
+不可直接当作全部 VMC 迭代的提速。
+
+### 对少数竞争态进行独立验证分块 refinement
+
+Slater→PF 精确嵌入后的有限步 SR 有时会比原始 Slater 变差。
+针对少数竞争态（不是对所有随机 seed），新提供独立的
+slurm_refine_vmc_competitor_cpu.sh，每个 block 仍在真实的
+同一 Q/irrep/TR 下使用完整精确 VAP 与 energy control，
+但 block 结束时保留 checkpoint、独立较大样本能量和
+LC/CO/CDW 测量。起始态及每一 block 都保留为冻结候选，
+即使后续优化变差也不丢掉较低能量起点。按 block 减小 LR
+可选；默认不根据噪声早停。
+
+    SOURCE_RUN=results/.../exact_pf_start OUT_ROOT=results/CO_refine \
+    BLOCKS=3 BLOCK_STEPS=20 SAMPLES=8192 EVAL_SAMPLES=16384 \
+    LR=0.003 SHIFT=0.1 LR_DECAY=0.8 \
+    sbatch ed_benchmark/vmc_zeroT/slurm_refine_vmc_competitor_cpu.sh
+
+可选 RESTART_RISE_SIGMA=2：若在独立验证中比先前最低观测值
+上涨超过两倍合并标准误，则下一 block 从旧的最低态开始并
+额外将 LR 乘 RESTART_LR_FACTOR（默认.5）。这是稳健优化
+启发规则，不能依据噪声直接宣布基态。未启用则始终从上一个
+block 续算。支持 PLAN_PATH 及数组任务并行多个竞争态。输出
+refine_scan.csv 和 refine_summary.json，其 remeasurement_plan
+包含该分支初值与每个独立验证 block 的冻结参数，可直接进行
+高精度复测或 bridge 比较。该 refinement 只测 LC/CO/CDW，
+不排除 PF 参数空间中的 pairing。这一路线不代替原来所有
+物理扇区、所有 raw seed 的独立扫描。实际72 PF两独立block
+和冻结 roster 均已通过测试。

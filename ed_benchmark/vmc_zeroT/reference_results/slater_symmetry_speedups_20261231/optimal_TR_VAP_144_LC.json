@@ -1,0 +1,25 @@
+{
+  "phase": 1.5464968241006314,
+  "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/complex_0",
+  "seed": "lc_opposite",
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "lg_A1",
+    "time_reversal": true,
+    "phase": 1.5464968241006314,
+    "images": 48
+  },
+  "E_per_site": -0.353817657161839,
+  "E_error": 0.0003044273356342668,
+  "LC": 0.387003453906278,
+  "CO": 0.02518738408423391,
+  "samples": 2048,
+  "eval_samples": 4096,
+  "threads": 1,
+  "steps": 8,
+  "train_seconds": 167.53636676299993,
+  "wall_seconds": 210.3168918299998
+}

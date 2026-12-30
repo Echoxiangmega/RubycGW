@@ -1,0 +1,341 @@
+[
+  {
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 124,
+    "thin": 2,
+    "span": 1,
+    "burn": 32,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 5.5531490390003455,
+    "total_seconds": 20.973137797000163,
+    "competition_only": true,
+    "acceptance": 0.5865885416666666,
+    "moved": 0.5856119791666666,
+    "inner_acceptance": 0.09400201612903226,
+    "proposed_nodes": 0,
+    "balanced_proposals": 0,
+    "balanced_acceptance": null,
+    "filter_rejections": 0,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.37370576416340545,
+      "ess": 771.214241270582,
+      "rhat": 1.0132634057943646,
+      "ess_per_second": 36.77152406736633
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02293002293015834,
+      "ess": 261.52568218304447,
+      "rhat": 1.0940607476838677,
+      "ess_per_second": 12.46955437542832
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0007568026339905866,
+      "ess": 462.291687929966,
+      "rhat": 1.0269529521450211,
+      "ess_per_second": 22.042085090199933
+    }
+  },
+  {
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 124,
+    "thin": 2,
+    "span": 2,
+    "burn": 32,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 3.6396521290007513,
+    "total_seconds": 15.13732951700058,
+    "competition_only": true,
+    "acceptance": 0.5950520833333334,
+    "moved": 0.5950520833333334,
+    "inner_acceptance": 0.09383138020833333,
+    "proposed_nodes": 0,
+    "balanced_proposals": 0,
+    "balanced_acceptance": null,
+    "filter_rejections": 0,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.41057773474919945,
+      "ess": 737.5337442477631,
+      "rhat": 1.0253951726978687,
+      "ess_per_second": 48.72284397452315
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02218764439177795,
+      "ess": 236.2579461635717,
+      "rhat": 1.1248491525615307,
+      "ess_per_second": 15.607637126365836
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0010508172585527425,
+      "ess": 569.5620266297764,
+      "rhat": 1.0362157249484711,
+      "ess_per_second": 37.62632147170391
+    }
+  },
+  {
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 248,
+    "thin": 1,
+    "span": 1,
+    "burn": 16,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 3.939856680000048,
+    "total_seconds": 14.620839834000435,
+    "competition_only": true,
+    "acceptance": 0.5950520833333334,
+    "moved": 0.5950520833333334,
+    "inner_acceptance": 0.09383138020833333,
+    "proposed_nodes": 0,
+    "balanced_proposals": 0,
+    "balanced_acceptance": null,
+    "filter_rejections": 0,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.41057773474919945,
+      "ess": 737.5337442477631,
+      "rhat": 1.0253951726978687,
+      "ess_per_second": 50.44400681639675
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02218764439177795,
+      "ess": 236.2579461635717,
+      "rhat": 1.1248491525615307,
+      "ess_per_second": 16.158985998475895
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0010508172585527425,
+      "ess": 569.5620266297764,
+      "rhat": 1.0362157249484711,
+      "ess_per_second": 38.955493193029355
+    }
+  },
+  {
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 124,
+    "thin": 2,
+    "span": 1,
+    "burn": 32,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 8.863768487000016,
+    "total_seconds": 29.861966387999928,
+    "competition_only": true,
+    "raw_hops": 380928,
+    "correction_span": 1,
+    "outer_steps": 3072,
+    "local_screened": 0,
+    "acceptance": 0.5872395833333334,
+    "moved": 0.5872395833333334,
+    "raw_identity_fast": false,
+    "proposed_nodes": 0,
+    "projected_endpoints": 3072,
+    "inner_acceptance": 0.21526902721774194,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.3776171962655833,
+      "ess": 807.4583128467164,
+      "rhat": 1.0084530704176722,
+      "ess_per_second": 27.039689963993617
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02030504059005911,
+      "ess": 425.59605434613525,
+      "rhat": 1.0505252746451896,
+      "ess_per_second": 14.25211082272069
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0009298738739016829,
+      "ess": 602.5147675984242,
+      "rhat": 1.0359029930564803,
+      "ess_per_second": 20.176660832373905
+    }
+  },
+  {
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 124,
+    "thin": 2,
+    "span": 2,
+    "burn": 32,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 6.340248640000027,
+    "total_seconds": 21.834944719000305,
+    "competition_only": true,
+    "raw_hops": 380928,
+    "correction_span": 2,
+    "outer_steps": 1536,
+    "local_screened": 0,
+    "acceptance": 0.6126302083333334,
+    "moved": 0.6126302083333334,
+    "raw_identity_fast": false,
+    "proposed_nodes": 0,
+    "projected_endpoints": 1536,
+    "inner_acceptance": 0.21495663222446237,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.39923374072400974,
+      "ess": 334.4775748572846,
+      "rhat": 1.0578076130054703,
+      "ess_per_second": 15.318453019312173
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02210198380397105,
+      "ess": 337.9658445654751,
+      "rhat": 1.0853795447621475,
+      "ess_per_second": 15.478209306909049
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0009062576861008401,
+      "ess": 320.0853099161779,
+      "rhat": 1.0683477465865412,
+      "ess_per_second": 14.659313959134803
+    }
+  },
+  {
+    "ansatz": "pfaffian",
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "computed_images": 24,
+    "screen_weight": null,
+    "micro": 248,
+    "thin": 1,
+    "span": 1,
+    "burn": 16,
+    "burn_hops": 3968,
+    "samples": 1024,
+    "chains": 32,
+    "threads": 1,
+    "sampling_seconds": 6.684617734999847,
+    "total_seconds": 22.658762794999348,
+    "competition_only": true,
+    "raw_hops": 380928,
+    "correction_span": 1,
+    "outer_steps": 1536,
+    "local_screened": 0,
+    "acceptance": 0.6126302083333334,
+    "moved": 0.6126302083333334,
+    "raw_identity_fast": false,
+    "proposed_nodes": 0,
+    "projected_endpoints": 1536,
+    "inner_acceptance": 0.21495663222446237,
+    "LC_opposite_intertriangle_gamma": {
+      "value": 0.39923374072400974,
+      "ess": 334.4775748572846,
+      "rhat": 1.0578076130054703,
+      "ess_per_second": 14.761510938765896
+    },
+    "CO_full_intertriangle_qmax": {
+      "value": 0.02210198380397105,
+      "ess": 337.9658445654751,
+      "rhat": 1.0853795447621475,
+      "ess_per_second": 14.91545887227621
+    },
+    "CDW_full_intertriangle_qmax": {
+      "value": 0.0009062576861008401,
+      "ess": 320.0853099161779,
+      "rhat": 1.0683477465865412,
+      "ess_per_second": 14.126336588280926
+    }
+  }
+]
