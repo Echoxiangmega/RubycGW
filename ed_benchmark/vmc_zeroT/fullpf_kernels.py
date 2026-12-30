@@ -605,6 +605,46 @@ def _chain(s, start, slots, empties, global_ids, replacements, logu,
 
 
 @jit
+def _empty_on_filled(filled,index):
+    """Same ranked empty-site proposal without rebuilding occupancy."""
+    for i in range(len(filled)):
+        if not filled[i]:
+            if index==0:return i
+            index-=1
+    raise ValueError('Invalid empty site')
+
+@jit
+def _balanced_on_filled(src,filled,u):
+    home=3*(src//3)
+    m=int(filled[home])+int(filled[home+1])+int(filled[home+2])
+    candidates=np.empty(len(filled),np.int64);count=0
+    for i in range(0,len(filled),3):
+        if i!=home:
+            v=int(filled[i])+int(filled[i+1])+int(filled[i+2])
+            if v!=m-1:continue
+        for j in range(i,i+3):
+            if not filled[j]:candidates[count]=j;count+=1
+    if count==0:return src
+    return candidates[min(count-1,int(u*count))]
+
+@jit
+def _local_rows(s,x,r,y,ry,filled,slot):
+    """Recompute the moved row and all entries affected by src/dst density.
+
+    Reuse the candidate buffer and preserve the original arithmetic exactly.
+    The supplied occupancy is that of y, including unsorted particle slots.
+    """
+    _,sites,weights,nu,_,_=s
+    src,dst=x[slot],y[slot]
+    ry[:]=r
+    for i,u in enumerate(y):
+        for k in range(sites.shape[1]):
+            site=sites[u,k]
+            if i==slot or site==src or site==dst:
+                ry[i,k]=weights[u,k]*(float64_bool(filled[site])-nu)
+                if k==0:ry[i,k]+=1.
+
+@jit
 def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                    sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,
                    resume=None):
@@ -612,9 +652,11 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
     # one fixed-theta walk. Particle labels change on sorting the physical
     # configuration. Permute both indices of both skew matrices together.
     x = start.copy()
-    filled = np.empty(len(s[0]), np.bool_)
+    filled = np.zeros(len(s[0]), np.bool_)
+    for u in x:filled[u]=True
     saved = np.empty((frames, len(x)), np.int64)
     r = _row_data(s, x)
+    ry=np.empty_like(r)
     since = 0
     reused = False
     if resume is not None:
@@ -660,11 +702,11 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                 balanced = True
                 nbal += 1
                 src = x[slots[step]]
-                y[slots[step]] = _balanced_site(x,src,filled,balance[step])
+                y[slots[step]] = _balanced_on_filled(src,filled,balance[step])
                 idle = y[slots[step]] == src
                 stuck += int(idle)
             else:
-                y[slots[step]] = _empty_site(x, filled, empties[step])
+                y[slots[step]] = _empty_on_filled(filled,empties[step])
             dj = _jhop(s,x,x[slots[step]],y[slots[step]])
         if (gi >= 0 and global_filter) or (gi < 0 and local_filter):
             # With one uniform u, log(u) < min(0,2*dJ) + min(0,2*dPf).
@@ -676,7 +718,12 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                     saved[(sweep-burn)//thin] = np.sort(x)
                 continue
             threshold += max(0.,2.*dj)
-        ry = _row_data(s, y)
+        if gi>=0:
+            ry[:]=_row_data(s,y)
+        else:
+            src,dst=x[slots[step]],y[slots[step]]
+            if src!=dst:filled[src]=False;filled[dst]=True
+            _local_rows(s,x,r,y,ry,filled,slots[step])
         full = dense or gi >= 0 or not safe
         if not full:
             ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work)
@@ -700,7 +747,10 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             abal += int(balanced)
             accepted += 1
             globals_accepted += int(gi >= 0)
-            x, r = y, ry
+            x,r,ry=y,ry,r
+            if gi>=0:
+                filled[:]=False
+                for u in x:filled[u]=True
             since += 1
             lp += delta
             if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0):
@@ -709,6 +759,8 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                 lp = logabs + _jastrow(s,x)
                 since = 0
                 rebuilds += 1
+        elif gi<0 and src!=dst:
+            filled[src]=True;filled[dst]=False
         sweep = step // sweep_size
         if (step+1) % sweep_size == 0 and sweep >= burn and (sweep-burn) % thin == 0:
             saved[(sweep-burn)//thin] = np.sort(x)

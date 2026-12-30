@@ -5,7 +5,7 @@ All image sums are coherent (not mixtures); the mixture is only a proposal
 distribution, corrected by an exact outer Metropolis test.
 """
 import numpy as np
-from fullpf_kernels import jit, _map, proposals, _empty_site, _balanced_site, balance_choices, parameters
+from fullpf_kernels import jit, _map, proposals, balance_choices, parameters, _stable, _empty_on_filled, _balanced_on_filled
 from fullpf_projected_sampler import _parts, _pick, _pull, coherent_logs, correction_schedule
 from fullpf_projected import ProjectedPool, sr_system
 from slater_sparse_ratios import incoming,jastrow_field,jastrow_change,work_arrays,changed_rows,small_det,green_ratio as sparse_ratio
@@ -181,9 +181,7 @@ def _checked(a):
         inv=np.linalg.inv(a)
     except Exception:
         return inv,False
-    if not np.isfinite(inv).all():return inv,False
-    norm=np.max(np.sum(np.abs(a),axis=1))*np.max(np.sum(np.abs(inv),axis=1))
-    return inv,norm<1.e10 and np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
+    return inv,_stable(a,inv,True)
 
 @jit
 def _jhop(s,x,src,dst):
@@ -213,7 +211,7 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
     if not reuse:
         a=_matrix(s,x,n);lp=_logdet(a)+_jastrow(s,x,constant)
         inv,safe=_checked(a);field=jastrow_field(s,x)
-    accepted=0;nbal=abal=filtered=0;scratch=np.empty(len(n),np.bool_)
+    accepted=0;nbal=abal=filtered=0
     work=work_arrays(reverse)
     for k in range(len(slots)):
         slot=slots[k];balanced=False;threshold=logu[k]
@@ -227,9 +225,9 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
             y=x.copy()
             if len(balance) and balance[k]>=0:
                 balanced=True;nbal+=1
-                y[slot]=_balanced_site(x,x[slot],scratch,balance[k])
+                y[slot]=_balanced_on_filled(x[slot],n,balance[k])
                 if y[slot]==x[slot]:continue
-            else:y[slot]=_empty_site(x,scratch,empties[k])
+            else:y[slot]=_empty_on_filled(n,empties[k])
             if local_filter:
                 dj=jastrow_change(s[4],field,x[slot],y[slot],-1,-1)
                 if threshold>=2*dj:filtered+=1;continue
@@ -259,8 +257,7 @@ def _raw_walk(s,constant,x,slots,empties,glob,repl,logu,balance,local_filter,glo
                     safe=np.isfinite(inv).all()
                 except Exception:safe=False
                 if safe and since%8==0:
-                    norm=np.max(np.sum(np.abs(a),axis=1))*np.max(np.sum(np.abs(inv),axis=1))
-                    safe=norm<1.e10 and np.max(np.abs(a@inv-np.eye(len(a))))<1.e-8
+                    safe=_stable(a,inv,True)
                 if safe:continue
             a=_matrix(s,x,n);lp=_logdet(a)+_jastrow(s,x,constant)
             field=jastrow_field(s,x)

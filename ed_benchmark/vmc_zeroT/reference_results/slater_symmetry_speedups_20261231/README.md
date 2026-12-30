@@ -43,3 +43,34 @@ PF 变分空间包含 Slater 的初始物理状态，但有限优化步数不保
 PF 仍明显欠收敛。不能据此判断哪个热力学相稳定，也不能保证
 PF 因表达能力大便有更快的收敛。四组逐步数据见 CSV，
 独立评价与初态误差见 `convergence72_summary.json`。
+
+### Cached raw occupancy/backflow and conservative inverse guard
+
+The PF sampler reuses its occupied-site mask, candidate backflow-row buffer
+and unchanged row entries. It updates/reverts the two occupations exactly,
+while global replacement rebuilds the rows. This is not a change of
+proposal distribution, Metropolis probabilities, or sweep length.
+The old and cached kernels had identical whole sample sequences and
+all acceptance/rebuild counters in all four 144/288-site raw 8192-sample
+(32 chains, sweep124, 3 threads) test cases. Wall times 144 raw
+11.69→10.28 s (uniform), 11.50→11.03 s (balanced and factorized filters);
+288 35.32→34.45 s and 22.57→22.86 s respectively. The latter two are
+small/mixed improvements, not a universal speedup. Independent 72/144/288
+full row reconstruction/dense replay with and without bond backflow passed.
+
+The Slater inverse check now uses the existing generic conservative
+l1 complex majorant and checked residual instead of several dense
+absolute-value/identity temporaries. It cannot relax the conditioning
+threshold. At 144/288 the alternate same physical 2048-sample projected
+tests had identical samples, logs, energy and derivatives; timings were
+mixed under concurrent CPU workloads. Alternating single-thread inverse
+microbenchmarks isolate the guard (see JSONL). Further, reusing existing
+occupancy in ranked/ balanced proposals avoids rebuilding the mask.
+The experimental option that maintained all of Q A^-1 during sampling
+was *rejected*: it preserved identical sequences but cost 1.48–2.48x as
+much because accepted steps must update the dense Green matrix.
+
+Reproduction: save each baseline source at commit `d2e9abfc` with
+`git show`, then use the corresponding `benchmark_fullpf_raw_rowcache.py`,
+`benchmark_slater_guard.py`, or `benchmark_slater_guard_micro.py`.
+All raw records retain the kernel label used during the experiment.

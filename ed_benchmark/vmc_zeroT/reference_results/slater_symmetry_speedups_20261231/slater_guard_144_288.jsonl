@@ -1,0 +1,12 @@
+{"Ns": 144, "mode": "gradient", "images": 12, "unique": 1689, "kernel": "slater_projected", "seconds": 6.515235918999906}
+{"Ns": 144, "mode": "gradient", "images": 12, "unique": 1689, "kernel": "slater_checked_experimental", "seconds": 5.440979782999875}
+{"Ns": 144, "mode": "gradient", "E_diff": 0.0, "z_diff": 0.0, "j_diff": 0.0}
+{"Ns": 144, "mode": "sampler", "images": 12, "kernel": "slater_projected", "seconds": 4.1334228010000515, "endpoint": "889167b5a120e1d90f6ab8918474f1fcb97b29efabec54f2a3e538ceb70cc5fa", "acceptance": 0.8236607142857143, "moved": 0.8236607142857143, "inner_acceptance": 0.3199344758064516, "proposed_nodes": 0, "balanced_proposals": 0, "balanced_acceptance": null, "filter_rejections": 0}
+{"Ns": 144, "mode": "sampler", "images": 12, "kernel": "slater_checked_experimental", "seconds": 4.271200775999887, "endpoint": "889167b5a120e1d90f6ab8918474f1fcb97b29efabec54f2a3e538ceb70cc5fa", "acceptance": 0.8236607142857143, "moved": 0.8236607142857143, "inner_acceptance": 0.3199344758064516, "proposed_nodes": 0, "balanced_proposals": 0, "balanced_acceptance": null, "filter_rejections": 0}
+{"Ns": 144, "mode": "sampler", "exact_paths": true, "log_diff": 0.0}
+{"Ns": 288, "mode": "gradient", "images": 12, "unique": 1435, "kernel": "slater_projected", "seconds": 22.14288557099985}
+{"Ns": 288, "mode": "gradient", "images": 12, "unique": 1435, "kernel": "slater_checked_experimental", "seconds": 23.696027494999953}
+{"Ns": 288, "mode": "gradient", "E_diff": 0.0, "z_diff": 0.0, "j_diff": 0.0}
+{"Ns": 288, "mode": "sampler", "images": 12, "kernel": "slater_projected", "seconds": 10.95297448500014, "endpoint": "d2ba3ddef4fe7002af66eb4d2283e7f382b43364ce00640b8faa6bc77653dec5", "acceptance": 0.703125, "moved": 0.703125, "inner_acceptance": 0.2734122983870968, "proposed_nodes": 0, "balanced_proposals": 0, "balanced_acceptance": null, "filter_rejections": 0}
+{"Ns": 288, "mode": "sampler", "images": 12, "kernel": "slater_checked_experimental", "seconds": 8.418016358000159, "endpoint": "d2ba3ddef4fe7002af66eb4d2283e7f382b43364ce00640b8faa6bc77653dec5", "acceptance": 0.703125, "moved": 0.703125, "inner_acceptance": 0.2734122983870968, "proposed_nodes": 0, "balanced_proposals": 0, "balanced_acceptance": null, "filter_rejections": 0}
+{"Ns": 288, "mode": "sampler", "exact_paths": true, "log_diff": 0.0}

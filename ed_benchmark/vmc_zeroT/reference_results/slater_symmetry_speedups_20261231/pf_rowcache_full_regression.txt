@@ -1,0 +1,20 @@
+4 max relative safe polynomial error 4.729399915479207e-15
+6 max relative safe polynomial error 3.888068435437902e-15
+72 gamma max J feature error 6.661338147750939e-16
+72 k max J feature error 6.661338147750939e-16
+72 raw replay micro/span 55 1 exact sample/counter match
+72 raw replay micro/span 7 2 exact sample/counter match
+72 raw replay micro/span 124 1 exact sample/counter match
+144 gamma max J feature error 8.62265274246159e-15
+144 k max J feature error 2.9466772715940324e-15
+144 raw replay micro/span 55 1 exact sample/counter match
+144 raw replay micro/span 7 2 exact sample/counter match
+144 raw replay micro/span 124 1 exact sample/counter match
+288 gamma max J feature error 1.6758116906701664e-14
+288 k max J feature error 1.8481068942807905e-15
+288 raw replay micro/span 55 1 exact sample/counter match
+288 raw replay micro/span 7 2 exact sample/counter match
+288 raw replay micro/span 124 1 exact sample/counter match
+72 dense hop/commit/local energy; worst scaled ratio error 1.0335548504449794e-13
+144 dense hop/commit/local energy; worst scaled ratio error 2.4159498738689955e-13
+288 dense hop/commit/local energy; worst scaled ratio error 4.408112378806405e-13

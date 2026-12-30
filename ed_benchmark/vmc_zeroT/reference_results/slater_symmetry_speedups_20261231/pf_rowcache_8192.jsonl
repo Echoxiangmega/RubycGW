@@ -1,0 +1,12 @@
+{"Ns": 144, "kernel": "fullpf_kernels", "balanced": 0.0, "filters": false, "seconds": 11.68888668600016, "endpoint": "715f29f92a38bbf1fe023aaf1dc565307e55956ec2ebab6b608a6e2c207f9de3", "stats": [342513, 125, 1005691, 10780, 0, 0, 0, 0, 0]}
+{"Ns": 144, "kernel": "fullpf_row_cache_experimental", "balanced": 0.0, "filters": false, "seconds": 10.275463688999935, "endpoint": "715f29f92a38bbf1fe023aaf1dc565307e55956ec2ebab6b608a6e2c207f9de3", "stats": [342513, 125, 1005691, 10780, 0, 0, 0, 0, 0]}
+{"Ns": 144, "balanced": 0.0, "paths_exact": true, "stats_exact": true}
+{"Ns": 144, "kernel": "fullpf_kernels", "balanced": 0.4, "filters": true, "seconds": 11.497139343000072, "endpoint": "7df7c49b15a3380f3e16b2f0885673f2a36beda97c0c4c4faa12b51eb86f0295", "stats": [344753, 114, 1005691, 10842, 0, 406140, 144009, 0, 13654]}
+{"Ns": 144, "kernel": "fullpf_row_cache_experimental", "balanced": 0.4, "filters": true, "seconds": 11.033220837000044, "endpoint": "7df7c49b15a3380f3e16b2f0885673f2a36beda97c0c4c4faa12b51eb86f0295", "stats": [344753, 114, 1005691, 10842, 0, 406140, 144009, 0, 13654]}
+{"Ns": 144, "balanced": 0.4, "paths_exact": true, "stats_exact": true}
+{"Ns": 288, "kernel": "fullpf_kernels", "balanced": 0.0, "filters": false, "seconds": 35.322122892999914, "endpoint": "ccfb1f2f9afb85e548f848693bbb39d1e5063dc70defa6f4bb10f985b9ea2fad", "stats": [333820, 11, 1005722, 10454, 0, 0, 0, 0, 0]}
+{"Ns": 288, "kernel": "fullpf_row_cache_experimental", "balanced": 0.0, "filters": false, "seconds": 34.451357759000075, "endpoint": "ccfb1f2f9afb85e548f848693bbb39d1e5063dc70defa6f4bb10f985b9ea2fad", "stats": [333820, 11, 1005722, 10454, 0, 0, 0, 0, 0]}
+{"Ns": 288, "balanced": 0.0, "paths_exact": true, "stats_exact": true}
+{"Ns": 288, "kernel": "fullpf_kernels", "balanced": 0.4, "filters": true, "seconds": 22.573821413999895, "endpoint": "9dd09d593696a3945a37fdaa6c52ec97174c42ad1c71565f13fa3250a3079ce9", "stats": [335235, 14, 1005722, 10503, 0, 406244, 139383, 0, 9351]}
+{"Ns": 288, "kernel": "fullpf_row_cache_experimental", "balanced": 0.4, "filters": true, "seconds": 22.862407045000054, "endpoint": "9dd09d593696a3945a37fdaa6c52ec97174c42ad1c71565f13fa3250a3079ce9", "stats": [335235, 14, 1005722, 10503, 0, 406244, 139383, 0, 9351]}
+{"Ns": 288, "balanced": 0.4, "paths_exact": true, "stats_exact": true}

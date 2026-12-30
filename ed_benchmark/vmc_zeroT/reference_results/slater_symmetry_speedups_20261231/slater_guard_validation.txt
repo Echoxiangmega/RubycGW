@@ -1,0 +1,15 @@
+72 healthy roots and near-node/singular rejection PASS
+144 healthy roots and near-node/singular rejection PASS
+288 healthy roots and near-node/singular rejection PASS
+72 max scaled error 2.7272547248220457e-14
+144 max scaled error 1.0694790555298792e-13
+288 max scaled error 1.179887288645858e-13
+/workspace/scratch/39147d252809/RubycGW/ed_benchmark/vmc_zeroT/slater_projected.py:451: NumbaPerformanceWarning: '@' is faster on contiguous arrays, called on (Array(complex128, 2, 'C', False, aligned=True), Array(complex128, 2, 'A', False, aligned=True))
+  log,el,green,inv,safe=_raw_el(s,constant,x,edges_i,edges_j,edge_t,V,reverse,work,logs[i,h],True,field)
+False 0.0 False False exact [ 0.01671149 -3.07303895] MC [ 0.01550293 -3.08500417] SE [0.00089979 0.00922342] z [1.34315666 1.29726492] acceptance 0.5190972222222222
+False 0.4 False False exact [ 0.01671149 -3.07303895] MC [ 0.0168457  -3.07954092] SE [0.00145805 0.01282061] z [0.09204697 0.50714974] acceptance 0.5321265659041394
+False 0.4 True True exact [ 0.01671149 -3.07303895] MC [ 0.0189209  -3.08019717] SE [0.00167937 0.01202441] z [1.3156126  0.59530796] acceptance 0.5199227260348583
+True 0.0 False False exact [ 0.01804317 -3.50379707] MC [ 0.0177002  -3.50599525] SE [0.00142043 0.00459793] z [0.24145959 0.47808037] acceptance 0.5146633306100218
+True 0.4 False False exact [ 0.01804317 -3.50379707] MC [ 0.01599121 -3.50613831] SE [0.00156675 0.00397232] z [1.30968903 0.58939025] acceptance 0.5290713507625272
+True 0.4 True True exact [ 0.01804317 -3.50379707] MC [ 0.01696777 -3.50298661] SE [0.00178044 0.00491509] z [0.60400618 0.16489046] acceptance 0.5176930147058824
+PASS exact finite-state stationary means

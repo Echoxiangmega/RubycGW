@@ -116,3 +116,15 @@ test_periodic72_restricted.py、test_real_tr_sr.py、test_fullpf_projected_corre
 复现用上面的 144 命令，再将 `--samples 8192 --seed ps_co_even --momentum gamma`。
 benchmark 的 release-jitter 是固定随机流的全参数加性扰动，专用于构造非平凡测试状态，
 不是生产 driver 保持 Jastrow/backflow 不变的垂直于周期约束的 release 扰动。
+
+### 进一步的 raw 采样缓存
+
+保持同一个均匀/平衡 proposal、同一个随机数及原 Metropolis 规则。
+raw 内层复用占据 mask 和候选 backflow 行缓冲，只更新源/目的
+密度变化影响的条目；拒绝时恢复占据。实际 144/288-site 的
+8192 samples、32 chains、sweep124、3 CPU 四组重放完整样本
+序列和接受/重建计数均相同。144 uniform raw 11.69→10.28s；
+288 uniform 35.32→34.45s。balanced/filter 路径改善不稳定
+（144 11.50→11.03s，288 22.57→22.86s）。这只是采样核耗时，
+不是每一步 VAP 的倍数。验证和原始记录在
+`reference_results/slater_symmetry_speedups_20261231/pf_rowcache_8192.jsonl`。

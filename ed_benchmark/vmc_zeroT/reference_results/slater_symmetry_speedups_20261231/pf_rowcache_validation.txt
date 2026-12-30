@@ -1,0 +1,6 @@
+72 backflow True rows and proposal replay exact
+72 backflow False rows and proposal replay exact
+144 backflow True rows and proposal replay exact
+144 backflow False rows and proposal replay exact
+288 backflow True rows and proposal replay exact
+288 backflow False rows and proposal replay exact
