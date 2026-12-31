@@ -1,0 +1,95 @@
+{
+  "ns": 8,
+  "nf": 4,
+  "weak_strong_modes": [
+    0.06735893102025023,
+    0.38444333234559663
+  ],
+  "m0_probability": 0.053730953757304904,
+  "rows": [
+    {
+      "r": 1,
+      "expected": [
+        0.06735893102025022,
+        0.38444333234559674
+      ],
+      "root_variance": [
+        0.004617919343060408,
+        0.08882276446774628
+      ],
+      "independent_source_variance": [
+        0.002928060508174589,
+        0.033558903532037575
+      ],
+      "without_replacement_source_variance": [
+        0.002928060508174589,
+        0.033558903532037575
+      ],
+      "max_conditional_mean_error": 0.0,
+      "max_finite_population_variance_error": 0.0
+    },
+    {
+      "r": 2,
+      "expected": [
+        0.06735893102025022,
+        0.38444333234559674
+      ],
+      "root_variance": [
+        0.004617919343060408,
+        0.08882276446774628
+      ],
+      "independent_source_variance": [
+        0.0014640302540872945,
+        0.016779451766018787
+      ],
+      "without_replacement_source_variance": [
+        0.0001099748531687482,
+        0.0024943762846090494
+      ],
+      "max_conditional_mean_error": 5.551115123125783e-17,
+      "max_finite_population_variance_error": 2.0816681711721685e-17
+    },
+    {
+      "r": 3,
+      "expected": [
+        0.06735893102025022,
+        0.38444333234559674
+      ],
+      "root_variance": [
+        0.004617919343060408,
+        0.08882276446774628
+      ],
+      "independent_source_variance": [
+        0.0013907136853081288,
+        0.015116534242946084
+      ],
+      "without_replacement_source_variance": [
+        0.0,
+        0.0
+      ],
+      "max_conditional_mean_error": 0.0,
+      "max_finite_population_variance_error": 0.0
+    },
+    {
+      "r": 4,
+      "expected": [
+        0.06735893102025022,
+        0.38444333234559674
+      ],
+      "root_variance": [
+        0.004617919343060408,
+        0.08882276446774628
+      ],
+      "independent_source_variance": [
+        0.0013907136853081288,
+        0.015116534242946084
+      ],
+      "without_replacement_source_variance": [
+        0.0,
+        0.0
+      ],
+      "max_conditional_mean_error": 0.0,
+      "max_finite_population_variance_error": 0.0
+    }
+  ]
+}

@@ -854,3 +854,33 @@ mode 用另一个独立 shard 的 heldout 链比较，m²差−.001915±.002871�
 每任务3核与 SR_BLAS_THREADS=3，而不是默认提高到6核。
 上述实测记录在云工作目录恢复前已核对；原始逐步 JSON 暂未恢复，
 因此这里保留汇总而不伪造原始文件。
+
+### 独立恢复验证：条件 RDM 的样本效率
+
+在不同随机流的独立1024 projected samples、32条新链上，仅复测先前
+256样本发现的固定 K′ 模式（没有重新选最大特征值）。仓库跟踪的144-site
+Nf=44 lc_opposite **短训练** PF冻结态，Q=(0,1/2),lg_A1，48物理像经
+严格周期商化为24计算像：
+| estimator | pair+rho CPU (s) | 固定模式 λ | paired Δ vs old |
+|---|---:|---:|---:|
+| 旧2 origins | 178.795 | .337087±.029250 | — |
+| 条件1 pair removal | 48.390 | .340625±.011667 | +.003538±.032680 |
+| 条件2 pair removals | 79.533 | .339133±.008050 | +.002046±.030161 |
+
+共同 sampler 19.553核秒。测量 kernel 加速3.69/2.25倍；由同一固定
+模式方差和核秒估计同SE总CPU效率18.35/26.43倍，独立链bootstrap
+95%区间[7.79,39.30]/[10.63,56.83]，不是整个训练速度或未来保证。
+远距相关仍与零的距离很小，不据此宣称SC。pair mode/far不受一体对角
+替换影响；上面独立 benchmark 的 n(k)/Wick/vertex 采用直接密度对角，
+要复现这部分口径需设 CONDITIONAL_DENSITY_DIAGONAL=direct；纯PSD
+仍是不同的无偏一体估计方式，不能直接套用该口径的误差比例。
+两次 pair removals可选提升固定模式精度，但一对随机source重复率仅2.25%，
+不值得增加复杂的去重内核。强烈建议先确定竞争态，正式大样本独立复测再
+比较 LC/CO/pair correlations；本次为短训练冻结态的 estimator 验证。
+
+288-site Nf=104 (electron doped，非此前Nf=88)、短训练 PF pf_dplus
+Q=(5/6,1/3) lg_A1，96物理→24计算 images，256 samples/32 chains，
+pair/rho CPU109.331→47.937/61.376s，固定mode paired Δ
+−.02083±.08143/−.03836±.07517，预计同SE包括采样5.06/11.49倍，
+误差区间仍宽，不做物理SC判断。完全可复现的测试与独立bootstrap
+见 `reference_results/pf_conditional_psd_20261231_pm/recovery`。

@@ -1,0 +1,258 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "source_streams_exact": true,
+    "conditional_1": {
+      "lambda": {
+        "paired_delta": 0.01079867852374812,
+        "paired_delta_bootstrap_95": [
+          -0.06527053781646115,
+          0.08589477374756191
+        ],
+        "equal_SE_CPU_speed": 4.086055036325678,
+        "speed_bootstrap_95": [
+          1.9443417616811967,
+          11.900882308620298
+        ],
+        "speed_leave_one_out_range": [
+          3.4636570026636995,
+          6.968521960246715
+        ],
+        "chains": 16
+      },
+      "far": {
+        "paired_delta": -0.002027788622054239,
+        "paired_delta_bootstrap_95": [
+          -0.004986960449742751,
+          0.0006754687526099527
+        ],
+        "equal_SE_CPU_speed": 10.152058054760037,
+        "speed_bootstrap_95": [
+          1.9758619320231745,
+          19.532858854512547
+        ],
+        "speed_leave_one_out_range": [
+          5.68173919355301,
+          13.589976903952978
+        ],
+        "chains": 16
+      }
+    },
+    "conditional_2": {
+      "lambda": {
+        "paired_delta": 0.006867486449237081,
+        "paired_delta_bootstrap_95": [
+          -0.07198458716336624,
+          0.08449794230144379
+        ],
+        "equal_SE_CPU_speed": 6.616426463004458,
+        "speed_bootstrap_95": [
+          3.4926217641939465,
+          12.966423241810523
+        ],
+        "speed_leave_one_out_range": [
+          5.71145715522626,
+          8.153742150712862
+        ],
+        "chains": 16
+      },
+      "far": {
+        "paired_delta": -0.0022809603388286672,
+        "paired_delta_bootstrap_95": [
+          -0.005792433102813359,
+          0.0007453322314706232
+        ],
+        "equal_SE_CPU_speed": 24.322444253550533,
+        "speed_bootstrap_95": [
+          2.911268910881217,
+          78.86068412696592
+        ],
+        "speed_leave_one_out_range": [
+          8.667247731161039,
+          34.35727531318052
+        ],
+        "chains": 16
+      }
+    },
+    "nested": {
+      "lambda": {
+        "root_variance_estimate": -0.0023528996453438663,
+        "source_variance_estimate": 0.01375796305901996,
+        "cost_base": 15.193403708999966,
+        "cost_per_extra_removal": 8.173221585000022,
+        "inferred_optimum": null,
+        "one_to_two": {
+          "paired_delta": -0.00393119207451104,
+          "paired_delta_bootstrap_95": [
+            -0.043592407804879815,
+            0.03487080347922318
+          ],
+          "equal_SE_CPU_speed": 1.6192700304287084,
+          "speed_bootstrap_95": [
+            0.6178712292598789,
+            3.2705499680753536
+          ],
+          "speed_leave_one_out_range": [
+            1.1700820055138619,
+            2.0064975799141402
+          ],
+          "chains": 16
+        }
+      },
+      "far": {
+        "root_variance_estimate": -2.081578288753724e-06,
+        "source_variance_estimate": 1.0569131157649008e-05,
+        "cost_base": 15.193403708999966,
+        "cost_per_extra_removal": 8.173221585000022,
+        "inferred_optimum": null,
+        "one_to_two": {
+          "paired_delta": -0.0002531717167744285,
+          "paired_delta_bootstrap_95": [
+            -0.0013807520251790536,
+            0.0007760461003199058
+          ],
+          "equal_SE_CPU_speed": 2.3958141415618055,
+          "speed_bootstrap_95": [
+            0.7799667753924517,
+            5.699664667123481
+          ],
+          "speed_leave_one_out_range": [
+            1.5254568074852224,
+            3.2708121223228446
+          ],
+          "chains": 16
+        }
+      }
+    }
+  },
+  {
+    "seed": "pf_dplus",
+    "Ns": 288,
+    "Nf": 104,
+    "source_streams_exact": true,
+    "conditional_1": {
+      "lambda": {
+        "paired_delta": -0.020828366342923742,
+        "paired_delta_bootstrap_95": [
+          -0.18243872567435418,
+          0.12819732885556456
+        ],
+        "equal_SE_CPU_speed": 5.0605986401632626,
+        "speed_bootstrap_95": [
+          2.1063890228371145,
+          11.845157985082306
+        ],
+        "speed_leave_one_out_range": [
+          3.5884381858157433,
+          7.2064619450314344
+        ],
+        "chains": 16
+      },
+      "far": {
+        "paired_delta": -0.002584371289165559,
+        "paired_delta_bootstrap_95": [
+          -0.0091491263102498,
+          0.002274419341964557
+        ],
+        "equal_SE_CPU_speed": 23.878410662243244,
+        "speed_bootstrap_95": [
+          3.6448226529652707,
+          49.4788225571018
+        ],
+        "speed_leave_one_out_range": [
+          8.384746415862978,
+          30.75820712516086
+        ],
+        "chains": 16
+      }
+    },
+    "conditional_2": {
+      "lambda": {
+        "paired_delta": -0.03836338707357999,
+        "paired_delta_bootstrap_95": [
+          -0.1861890906417211,
+          0.09714746251193507
+        ],
+        "equal_SE_CPU_speed": 11.485834307673008,
+        "speed_bootstrap_95": [
+          4.736318278926174,
+          31.2018670087403
+        ],
+        "speed_leave_one_out_range": [
+          8.516069541664535,
+          16.947110187447326
+        ],
+        "chains": 16
+      },
+      "far": {
+        "paired_delta": -0.002915233097034076,
+        "paired_delta_bootstrap_95": [
+          -0.009415977710412377,
+          0.001667634536197927
+        ],
+        "equal_SE_CPU_speed": 42.38199105532624,
+        "speed_bootstrap_95": [
+          8.098684040217233,
+          80.03732339733202
+        ],
+        "speed_leave_one_out_range": [
+          18.00472090859388,
+          52.82937586376998
+        ],
+        "chains": 16
+      }
+    },
+    "nested": {
+      "lambda": {
+        "root_variance_estimate": 0.0017293769374024963,
+        "source_variance_estimate": 0.01494950119284479,
+        "cost_base": 92.57264862699998,
+        "cost_per_extra_removal": 13.439428742000018,
+        "inferred_optimum": 7.716483998438046,
+        "one_to_two": {
+          "paired_delta": -0.017535020730656256,
+          "paired_delta_bootstrap_95": [
+            -0.05793082179928504,
+            0.022891168670627324
+          ],
+          "equal_SE_CPU_speed": 2.2696592091923846,
+          "speed_bootstrap_95": [
+            1.4085593065113686,
+            4.213222172147373
+          ],
+          "speed_leave_one_out_range": [
+            2.0995635500809757,
+            2.6858512676146
+          ],
+          "chains": 16
+        }
+      },
+      "far": {
+        "root_variance_estimate": 1.693672279859813e-06,
+        "source_variance_estimate": 4.783675985846026e-06,
+        "cost_base": 92.57264862699998,
+        "cost_per_extra_removal": 13.439428742000018,
+        "inferred_optimum": 4.410797588664579,
+        "one_to_two": {
+          "paired_delta": -0.0003308618078685167,
+          "paired_delta_bootstrap_95": [
+            -0.0010640916463005503,
+            0.00041166948382839557
+          ],
+          "equal_SE_CPU_speed": 1.774908374548605,
+          "speed_bootstrap_95": [
+            1.2450108391571122,
+            3.0260738469936466
+          ],
+          "speed_leave_one_out_range": [
+            1.6002484581995904,
+            2.147318477578644
+          ],
+          "chains": 16
+        }
+      }
+    }
+  }
+]
