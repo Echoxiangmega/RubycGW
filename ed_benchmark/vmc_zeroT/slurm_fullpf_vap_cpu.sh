@@ -110,7 +110,9 @@ if [[ "${MEASURE:-0}" == 1 ]]; then
         --threads "$threads" --chains "${CHAINS:-32}" --seed "$((seed+3))" \
         --samples "${ORDER_SAMPLES:-2048}" --origins "${ORIGINS:-2}" \
         --correction-span "${ORDER_CORRECTION_SPAN:-${CORRECTION_SPAN:-1}}" --probes "${ORDER_PROBES:-0}" --correlation-probes "${CORRELATION_PROBES:-0}" \
-        --basis "${BASIS:-ab}"
+        --basis "${BASIS:-ab}" --pair-estimator "${PAIR_ESTIMATOR:-local}" \
+        --pair-removals "${PAIR_REMOVALS:-1}" --rho-removals "${RHO_REMOVALS:-1}" \
+        --conditional-density-diagonal "${CONDITIONAL_DENSITY_DIAGONAL:-psd}"
     # Rebuild scan curves as each array task finishes; the collector locks
     # its output so the last completed measurement includes preceding ones.
     if [[ "${AUTO_SCAN:-1}" == 1 ]]; then

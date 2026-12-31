@@ -26,7 +26,7 @@ def measurement_config(cfg, digest, options):
     """Record the physical sector and the measurement RNG for cross-size analyses."""
     model = {k:cfg[k] for k in ('geometry','L1','L2','t','t1','t2','V','filling','ansatz',
                                 'backflow','jastrow_shells','projection')}
-    return dict(**model,trial_kind='fullpf_vap_measurement',seed=cfg.get('seed'),
+    result = dict(**model,trial_kind='fullpf_vap_measurement',seed=cfg.get('seed'),
                 nf=cfg.get('nf'),rng_seed=options['seed'],chains=options['chains'],
                 eval_samples=options['samples'],eval_burn=options['eval_burn'],thin=options['thin'],
                 pair_basis=options['basis'],pair_samples=0 if options['basis']=='off' else options['samples'],
@@ -38,6 +38,11 @@ def measurement_config(cfg, digest, options):
                 competition_only=options.get('competition_only',False),
                 source_run=options['run'],run_dir=options['output'],source_parameter_file='final_params.npz',
                 source_theta_sha256=digest)
+    if options.get('pair_estimator')=='conditional_psd':
+        result.update(pair_estimator='conditional_psd',sc_origins=0,
+            pair_removals=options['pair_removals'],rho_removals=options['rho_removals'],
+            conditional_density_diagonal=options['conditional_density_diagonal'])
+    return result
 
 
 def main(argv=None):
@@ -45,6 +50,11 @@ def main(argv=None):
     parser.add_argument('run',type=Path)
     parser.add_argument('--output',required=True,type=Path)
     parser.add_argument('--basis',choices=['ab','extended','off'],default='ab')
+    parser.add_argument('--pair-estimator',choices=['local','conditional_psd'],default='local',
+                        help='Optional unbiased conditional PSD pair/RDM; ordinary local/joint path remains default')
+    parser.add_argument('--pair-removals',type=int,default=1)
+    parser.add_argument('--rho-removals',type=int,default=1)
+    parser.add_argument('--conditional-density-diagonal',choices=['psd','direct'],default='psd')
     parser.add_argument('--skip-correlations',action='store_true',help='Legacy pair-only measurements')
     parser.add_argument('--competition-only',action='store_true',help='Exact LC/CO/CDW only, requires --basis off')
     parser.add_argument('--micro',type=int,help='Independent order-measurement sweep size; defaults to training')
@@ -58,6 +68,11 @@ def main(argv=None):
     if (a.chains<4 or a.samples<a.chains or a.samples%a.chains or a.probes<0
             or a.probes==1 or a.correlation_probes<0 or a.correlation_probes==1 or min(a.origins,a.threads,a.thin)<1 or a.eval_burn<0):
         parser.error('Use whole frames, >=4 chains, positive threads, stride, origins and 0 or >=2 probes')
+    if min(a.pair_removals,a.rho_removals)<1:parser.error('Use positive conditional removal budgets')
+    if a.pair_estimator=='conditional_psd' and (a.basis=='off' or a.probes):
+        parser.error('Conditional PSD requires a pair basis and full image sums, not --probes')
+    if a.pair_estimator=='local' and (a.pair_removals!=1 or a.rho_removals!=1 or a.conditional_density_diagonal!='psd'):
+        parser.error('Conditional controls require --pair-estimator conditional_psd')
     if a.competition_only and (a.basis!='off' or a.probes or a.correlation_probes or a.skip_correlations):
         parser.error('Competition-only requires --basis off, exact correlations and no probes')
     if a.micro is not None and a.micro<1:parser.error('Use positive --micro')
@@ -97,7 +112,7 @@ def main(argv=None):
         from fullpf_projected_correlations import measure_correlations
         # Only exact sums have the same weights. Independent probe streams
         # and the legacy pair-only mode still run through their own kernels.
-        if a.basis!='off' and not a.probes and not a.correlation_probes:
+        if a.basis!='off' and not a.probes and not a.correlation_probes and a.pair_estimator=='local':
             from fullpf_order import JointOrder
             joint = JointOrder(t,x,a.chains,a.origins,a.seed+1,a.basis)
         summary.update(measure_correlations(t,theta,x,logs,sec,a.output,a.chains,
@@ -110,7 +125,19 @@ def main(argv=None):
         write_json(a.output/'quantum_numbers.json',quantum)
         summary['quantum_numbers'] = quantum
     if a.basis != 'off':
-        summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj,joint=joint))
+        if a.pair_estimator=='conditional_psd':
+            from remeasure_pf_pair_orders import conditional_blocks,write_pair_blocks
+            ms=perf_counter()
+            pair,rho,spatial,origins,extra,meta=conditional_blocks(a,t,theta,sec,x,logs,a.chains,a.seed+1)
+            obs=write_pair_blocks(t,a.basis,pair,rho,spatial,origins,a.output,extra)
+            obs.update(sc_samples=len(x),sc_origins_per_sample=0,sc_measurement_seconds=perf_counter()-ms,
+                projection=sec.description(),order_image_probes=0,pair_estimator='conditional_psd',
+                pair_removals=a.pair_removals,rho_removals=a.rho_removals,
+                conditional_density_diagonal=a.conditional_density_diagonal,
+                conditional_pair_trace=float(meta['pair_trace'].mean()),conditional_pair_success=float(meta['pair_success'].mean()))
+            write_json(a.output/'pair_order.json',obs);summary.update(obs)
+        else:
+            summary.update(measure(t,theta,x,a.output,a.chains,a.origins,a.seed+1,a.basis,projection=proj,joint=joint))
     summary.update(source_theta_sha256=digest,sampling_seconds=dt,sampler=stats,
                    projection=cfg['projection'],computed_projection_images=len(sec.coeff),
                    restricted_periodic72=cfg.get('restricted_periodic72',False),

@@ -6,7 +6,7 @@ import numpy as np
 from scipy.linalg import cho_factor,cho_solve
 from scipy.sparse.linalg import cg,LinearOperator
 from fullpf_sr import PfDesign,RealTRDesign
-from unrestricted_sr import sample_cg_direction
+from unrestricted_sr import sample_cg_direction,parameter_row_cg_direction
 from unrestricted_ansatz import sr_direction as default_sr
 import run_fullpf_vap as vap
 import benchmark_vmc_actual_thread_scaling as bench
@@ -43,7 +43,7 @@ def parameter_rows(d,g,shift,tol,rank,budget=900):
         sr_shift_effective=shift,sr_shift_requested=shift,sr_relative_shift=0.,sr_regularization_retries=0,setup_wall=end-st)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('checkpoint',type=Path);p.add_argument('--samples',type=int,default=8192);p.add_argument('--output',type=Path,required=True);p.add_argument('--methods',nargs='+',default=['default','sample64','primal','rows64']);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('checkpoint',type=Path);p.add_argument('--samples',type=int,default=8192);p.add_argument('--output',type=Path,required=True);p.add_argument('--momentum');p.add_argument('--point',default='none');p.add_argument('--methods',nargs='+',default=['default','sample64','primal','rows64']);a=p.parse_args()
  output=a.output;output.parent.mkdir(parents=True,exist_ok=True)
  old=vap.sr_direction
  def compare(d,g,shift,**kw):
@@ -56,6 +56,7 @@ def main():
             elif name=='primal':vec,info=d.primal_direction(g,shift,kw['tol'])
             elif name.startswith('sample'):
                 vec,info=sample_cg_direction(d,g,kw['sample_force'],shift,kw['tol'],kw['maxiter'],int(name[6:]))
+            elif name.startswith('prodrows'):vec,info=parameter_row_cg_direction(d,g,shift,kw['tol'],kw['maxiter'],int(name[8:]),kw.get('mixed_max_mib'))
             elif name.startswith('rows'):vec,info=parameter_rows(d,g,shift,kw['tol'],int(name[4:]))
             else:raise ValueError(name)
             fixed=float(np.linalg.norm(d.T@(d@vec)+shift*vec-g)/np.linalg.norm(g))
@@ -69,6 +70,7 @@ def main():
     # Deliberately keep the default training result; all other solves experimental.
     return base if base is not None else old(d,g,shift,**kw)
  vap.sr_direction=compare
- sys.argv=[sys.argv[0],str(a.checkpoint),'--mode','raw','--samples',str(a.samples),'--threads','3','--output',str(output.with_suffix('.step.json'))]
+ sys.argv=[sys.argv[0],str(a.checkpoint),'--mode','projected' if a.momentum is not None else 'raw','--samples',str(a.samples),'--threads','3','--output',str(output.with_suffix('.step.json'))]
+ if a.momentum is not None:sys.argv+=['--momentum',a.momentum,'--point',a.point]
  bench.main()
 if __name__=='__main__':main()

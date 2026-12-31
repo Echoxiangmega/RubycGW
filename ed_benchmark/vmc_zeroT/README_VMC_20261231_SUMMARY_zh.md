@@ -891,8 +891,9 @@ pair/rho CPU109.331→47.937/61.376s，固定mode paired Δ
 `RAW_SR_PARAMETER_ROW_RANK=64`）是新可选加速，默认0保持旧行为。
 若原 solver 已选 sample-space 或小规模直接解，不改变该路线；在需要
 parameter-space CG 时，选择64个高范数真实 Jacobian 行。预条件器
-(P=R^T R+\mathrm{diag}(S_{ii}-(R^TR)_{ii}+\lambda))，CG 的实际
-矩阵仍为完整 (S+\lambda I)。使用指定阻尼，全精度矩阵向量积和
+$$P=R^T R+\mathrm{diag}(S_{ii}-(R^TR)_{ii}+\lambda)$$
+CG 的实际
+矩阵仍为完整 $S+\lambda I$。使用指定阻尼，全精度矩阵向量积和
 独立原方程残差验证；内存不足/未收敛时先回到原请求阻尼的旧solver，
 才允许原来的显式自适应阻尼。不会缩小变分空间，不改对称性投影、
 训练样本或随机流。开启后旧训练配置 hash 可能不同，建议新 OUT_ROOT。
@@ -923,3 +924,30 @@ SR7.72→4.88s，CG109→68；原采样 E 及末构型完全相同，更新后�
 能量差3.02e−10 t/site。根据密集矩阵的独立精确测试，PfDesign、
 RealTRDesign 和普通 real Jacobian 的选行、原方程方向和 memory guard
 全部通过。该可选功能是训练加速，不是仅测量加速。
+
+补充：同一144-site短训练 PF LC，明确投影 Q=(0,1/2),lg_A1，48物理像
+经精确商化到24计算像，8192样本/32链/124 sweep/3核：
+row64 CG209→121，均为固定 .05 原方程残差<1e−6，原能初始与采样末端
+完全相同，更新后重权 E 差3.93e−10/site。完整 step CPU258.64→265.48、
+wall151.11→195.29（共享机器负载不同），因此这个实际投影步**未表现整步
+提速**；该方法只减少 SR 迭代次数，投影态仍主要受导数和候选能量评估支配。
+
+### 直接独立测量脚本（可选条件 PSD；不是训练）
+
+可使用一个已完成 physical PAV/VAP state 的目录，独立提交完整 LC/CO/CDW、
+quantum-number 和 pairing 测量，不重复训练：
+```bash
+STATE=results/.../state OUT=results/.../order_independent \
+PAIR_ESTIMATOR=conditional_psd PAIR_REMOVALS=2 RHO_REMOVALS=1 \
+ORDER_SAMPLES=16384 CHAINS=32 ORDER_MICRO=124 \
+sbatch ed_benchmark/vmc_zeroT/slurm_measure_fullpf_vap_cpu.sh
+```
+默认仍是旧 local/joint estimator；前面的独立 pair shards 适合超大样本
+分并行和续算。普通独立脚本可选 conditional PSD 时，用原来精确 LC/CO
+standalone + 已验证条件 RDM 内核；绝不减少 LC/CO 的物理 projector 或
+改变归一化。只关心 LC/CO/CDW 可设 PAIR_BASIS=off COMPETITION_ONLY=1
+并保持 PAIR_ESTIMATOR=local（无 pairing 测量）。独立真实216-site Nf66、
+Γ/none/36 images、16 samples/4chains 旧 joint 与条件2 removals使用相同
+采样流的两次验证，所有密度、电流、赝自旋、CO structure、edge rho 等数组
+最大差3.38e−16，n(k)求和=66；小样本只验证功能与原关联测量完全一致，
+不作为216-site物理基态结论。

@@ -1,0 +1,33 @@
+{
+  "Ns": 216,
+  "Nf": 66,
+  "images": 36,
+  "samples": 16,
+  "errors": {
+    "correlations.npz:density": 0.0,
+    "correlations.npz:nn": 0.0,
+    "correlations.npz:charge_connected": 0.0,
+    "correlations.npz:charge_delta": 0.0,
+    "correlations.npz:triangle_current_mean": 5.551115123125783e-17,
+    "correlations.npz:triangle_current_second": 6.938893903907228e-17,
+    "correlations.npz:triangle_current_connected": 8.441528768080323e-17,
+    "correlations.npz:pseudospin_mean": 1.1102230246251565e-16,
+    "correlations.npz:pseudospin_second": 3.279682719319464e-16,
+    "correlations.npz:pseudospin_connected": 3.376611507232129e-16,
+    "correlations.npz:rho_edge": 5.551115123125783e-17,
+    "correlations.npz:positions": 0.0,
+    "correlations.npz:torus_matrix": 0.0,
+    "correlations.npz:reps": 0.0,
+    "correlations.npz:triangle_number_probabilities": 0.0,
+    "pseudospin_co_correlations.npz:mean": 0.0,
+    "pseudospin_co_correlations.npz:second": 0.0,
+    "pseudospin_co_correlations.npz:connected": 0.0,
+    "pseudospin_co_correlations.npz:q": 0.0,
+    "pseudospin_co_correlations.npz:structure": 0.0,
+    "pseudospin_co_correlations.npz:structure_connected": 0.0,
+    "pseudospin_co_correlations.npz:leading_mode": 0.0,
+    "pseudospin_co_correlations.npz:reps": 0.0
+  },
+  "max_LC_CO_array_difference": 3.376611507232129e-16,
+  "nk_sum": 66.0
+}

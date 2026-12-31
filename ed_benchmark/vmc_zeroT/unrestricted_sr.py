@@ -365,6 +365,9 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
     as an SR metric and no automatic damping inside this routine.
     """
     from scipy.sparse.linalg import cg, LinearOperator
+    from fullpf_sr import PfDesign, RealTRDesign
+    if not isinstance(design,(PfDesign,RealTRDesign,np.ndarray)):
+        raise ValueError('Unsupported compact parameter-row design')
     if np.iscomplexobj(design) or shift <= 0 or not 1 <= rank <= 512:
         raise ValueError('Invalid parameter-row SR rank or shift')
     p = len(gradient)
@@ -414,7 +417,7 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
         sr_preconditioner='row_low_rank',sr_precondition_rank=k,
         sr_precondition_solver='gram_cholesky',sr_precondition_seconds=setup_seconds,
         cg_iterations=count[0],cg_info=0,cg_solver_info=int(code),
-        cg_first_info=0 if count[0]<=maxiter else maxiter,cg_retried=count[0]>maxiter,
-        cg_relative_residual=error,cg_first_relative_residual=None,
+        cg_first_info=int(code),cg_retried=False,sr_parameter_row_budget=6*maxiter,
+        cg_relative_residual=error,cg_first_relative_residual=error,
         sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,
         sr_shift_effective=shift,sr_shift_requested=shift,sr_relative_shift=0.)
