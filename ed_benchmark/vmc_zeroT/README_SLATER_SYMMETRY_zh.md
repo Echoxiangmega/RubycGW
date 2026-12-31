@@ -767,3 +767,15 @@ Slater `fixed_final_V*.png` 现在只选择严格恢复后实际最低能态，
 时不会用能量更低的未取实复态代替，也不混入另一个实相位的低能
 checkpoint。PF 保留原 observed winner 图，另输出
 `scan/symmetry_paths/strict_sector_winners/` 的严格同类祖先图。
+
+
+### 已有真实对称性态的多点 cross-V branch
+
+`continue_vmc_sector.py --V-values 3.9 3.8 3.6` / Slurm
+`V_VALUES="3.9 3.8 3.6"` 可将上一个已恢复态续算到一个 V 序列，
+保留各态原有完整 projector 和 parent hash；原始 V 自动绘为
+branch_scan.csv/png 的第0行。用 SOURCE_RUN 或冻结 PLAN_PATH
+选择一个/多条分支，可设置 RELEASE_CHART=1 首次解除内在超胞
+限制。主 raw-to-raw/全扇区路线不变；不因某次带 MC 误差的能量
+较高而丢弃分支。单点 TARGET_V 仍兼容。示例见
+README_VMC_20261231_SUMMARY_zh.md。

@@ -1,0 +1,82 @@
+[
+  {
+    "ansatz": "slater",
+    "Ns": 144,
+    "Nf": 44,
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/release",
+    "source_sha256": "22039084ea71714632c67edf86dff55c5b00dbde8506d3fdb4119ee97d29f413",
+    "initial_local_E_max_difference": 5.684341886080802e-14,
+    "initial_independent_energy": {
+      "E_per_site": -0.3536044816890967,
+      "SE": 0.00024506153561248636,
+      "ESS": 2775.135889187778,
+      "Rhat": 1.0058430206475948
+    },
+    "final_independent_energy": {
+      "E_per_site": -0.3540714195381763,
+      "SE": 0.00019392387389799198,
+      "ESS": 4044.6765552184143,
+      "Rhat": 1.0058755429029356
+    },
+    "requested_training_seconds": 120.0,
+    "actual_training_seconds": 145.12742193500026,
+    "steps": 3,
+    "samples": 2048,
+    "eval_samples": 8192,
+    "threads": 1,
+    "micro": 124,
+    "shift": 0.08,
+    "lr": 0.006,
+    "final_parameter_sha256": "b2cc93bd71bfc77bcbaa829074a06044820a8fad8eb54287423b498cdbf73be2"
+  },
+  {
+    "ansatz": "pfaffian",
+    "Ns": 144,
+    "Nf": 44,
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "lg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48
+    },
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/release",
+    "source_sha256": "22039084ea71714632c67edf86dff55c5b00dbde8506d3fdb4119ee97d29f413",
+    "initial_local_E_max_difference": 5.684341886080802e-14,
+    "initial_independent_energy": {
+      "E_per_site": -0.3536044816890967,
+      "SE": 0.00024506153561248636,
+      "ESS": 2775.135889187778,
+      "Rhat": 1.0058430206475948
+    },
+    "final_independent_energy": {
+      "E_per_site": -0.35386464326432227,
+      "SE": 0.0002258437115725601,
+      "ESS": 2949.5748850195555,
+      "Rhat": 1.0053539384427723
+    },
+    "requested_training_seconds": 120.0,
+    "actual_training_seconds": 164.236123442,
+    "steps": 3,
+    "samples": 2048,
+    "eval_samples": 8192,
+    "threads": 1,
+    "micro": 124,
+    "shift": 0.08,
+    "lr": 0.006,
+    "final_parameter_sha256": "c62c3c3ee7b280287853b8847237bfddb4f8714cfbfe477120cf3f195ede1551"
+  }
+]

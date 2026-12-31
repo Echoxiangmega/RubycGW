@@ -17,3 +17,4 @@ root="${OUT_ROOT:-results/slater_symmetry_2x1}"
 if [[ -f "$root/scan/correlation_scan.csv" ]];then
     python -u ed_benchmark/vmc_zeroT/plot_vmc_energy_vs_order.py "$root/scan/correlation_scan.csv" --output "$root/scan/energy_vs_order_all_V.png"
 fi
+python -u ed_benchmark/vmc_zeroT/report_vmc_runtime.py "$OUT_ROOT"

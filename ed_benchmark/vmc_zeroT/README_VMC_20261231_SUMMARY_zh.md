@@ -169,6 +169,7 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 |144 raw, full space|10.98|24.72|2.25|
 |144 M/lg_A1, full space, 48 images|96.94|127.87|1.32|
 |144 M/sg_B1, full space, 96 images|120.89|154.98|1.28|
+|144 M/sg_B1, full space, subset gate|105.42|150.09|1.42|
 |144 M/sg_B1, chart, subset gate|51.19|75.10|1.47|
 |144 CO-even raw, chart|6.60|31.50|4.77|
 |144 CO-even Γ/lg_A1, chart, 24 images|47.53|67.62|1.42|
@@ -201,7 +202,9 @@ PF1.14倍，并且本次分别与原路线最终 theta 逐位相同。真实288/
 2048 subset 的同源一步也通过：Slater 581.85→442.69s (1.31倍)，
 PF 778.23→656.30s (1.19倍)。144 signed chart 48 images 的
 实际8192/2048 subset 对照也通过：Slater 68.83→51.19s (1.34倍)，
-PF 94.78→75.10s (1.26倍)，同初始构型、梯度和首次接受。288 对照中两种方法各自的初始 E、样本 endpoint、
+PF 94.78→75.10s (1.26倍)，同初始构型、梯度和首次接受。144 signed full-space 对照中
+Slater 120.89→105.42s (1.15倍)，PF 154.98→150.09s (1.03倍)；
+该例整体加速较小，不能把 gate 的节省外推到所有态。288 对照中两种方法各自的初始 E、样本 endpoint、
 梯度范数与原路线一致且都首次接受；control 分别260.09→96.64s、
 332.28→149.50s。候选 E 是明确标记的 subset estimate。
 这是可选随机
@@ -247,6 +250,13 @@ fixed_final_V*.png 只取最终严格恢复的最低能态真实父链；
 PF 增加 scan/symmetry_paths/strict_sector_winners/，与原 observed
 winner 轨迹分开。不凭空补齐未实际计算的阶段。
 
+两份 analysis sh 还自动生成 runtime_by_stage.csv 和 runtime_by_phase.csv：
+读取现有 trace 的实际中位秒/步与 sampling/energy-gradient/SR/control
+耗时占比，对已启动阶段的同样本数/验收方式估算剩余训练时间。
+若下一阶段的样本数还没测过则标记未知，不将 raw 的速度外推到
+投影、尚未启动的扇区或排队时间。也可独立本地运行
+`python ed_benchmark/vmc_zeroT/report_vmc_runtime.py results/your_run`。
+
 新输出 strict_full_symmetry_winners.csv 和 strict_full_symmetry_per_seed.csv
 只列实际全部适用空间/TR 恢复结果；保留旧 observed/final best 作为
 有限步变分上界。energy_vs_order_all_V.png 以同一归一化比较 raw、最优
@@ -268,6 +278,29 @@ MEASURE_ORDERS=1、ORDER_SAMPLES=16384 或更大预算（可与
 slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
 分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
+### 可选：在多个 V 上续算已恢复对称性的低能分支
+
+all-sector 主流程仍保持 raw-to-raw，避免把前一个 V 的最低扇区
+当作下一点的唯一可能。若已有真实 frozen final state，可另开独立
+Slater/PF branch，保持实际 Q/irrep/TR，并将每个 V 的完成态用于
+下一点。默认保存原有 chart，也可 RELEASE_CHART=1 在首点解除
+内部周期限制。此路线用于追踪已知竞争相，不代替 all-sector 搜索；
+即便后一点能量较高也保留该分支。示例：
+
+```bash
+SOURCE_RUN=results/.../real_0 OUT_ROOT=results/slater_LC_branch \
+V_VALUES="3.9 3.8 3.6" STEPS=40 \
+sbatch ed_benchmark/vmc_zeroT/slurm_continue_vmc_sector_cpu.sh
+```
+
+也可用 PLAN_PATH=results/final_plan.json、--array=实际范围来续算
+多条冻结分支；原 V 自动作为图/CSV 的第0行，不放入 V_VALUES。
+每点独立 checkpoint、祖先哈希及 branch_scan.csv/png（实际
+训练时间、若 CHECK_INITIAL_SAMPLES>0 则包括旧态在新 V 的独立
+能量、更新后的能量与差值），重启不重复
+已完成的优化。可选 CONTROL_SUBSET_SAMPLES 用于较快验收，独立
+能量仍完整；旧单点 TARGET_V 用法不变。
+
 Slater 低能竞争者可成批精确提升为 PF（PROMOTION_PLAN），保持所有构型
 振幅且不添加 SC 源，随后独立 PF 优化；这是一条补充搜索、节省重复
 raw 训练的路线，不应替代独立 PF 随机初值。实际 144-site 同一个
@@ -277,6 +310,20 @@ Slater determinant 以两个 SO(Nf) 轨道基嵌入 PF；初始波函数相同�
 +0.000316±0.000373（未分辨），两种都未证实比原 Slater 起点更好。
 因此初始精确嵌入及阶段中间的最佳 checkpoint 应保留，不能把最后一步
 必然当作最低能量。
+
+同一 full-space Slater final state 与其精确 PF 嵌入的短等时预算
+测试（144/Nf44/V4，2048 train、8192 eval，1 CPU，实际训练约
+145–185s），两种变分切空间产生不同轨迹。独立 bridge 冻结复测：
+
+| 起点 | Slater 步/秒 | PF 步/秒 | PF−Slater E/site，bridge |
+|---|---:|---:|---:|
+|LC ordinary real|3 /145.13|3 /164.24|+0.0000475 ±0.0000228|
+|CO ordinary complex|3 /184.62|2 /164.87|+0.0000764 ±0.0000290|
+
+概率重叠约.999/.998，差值 SE 比独立估计缩小14.5/15.3倍；
+两个有限预算 PF 结果并不优于 Slater，和上述较长/不同 chart
+的 signed PF 结果并不矛盾。变分包含关系保证理论最优值而非
+优化器的任意有限时间结果。
 
 详细命令、参数及原始验证：README_SLATER_SYMMETRY_zh.md、
 README_GAUGE_SECTORS_zh.md、README_ALL_SECTORS_zh.md；
