@@ -1,0 +1,33 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 1024,
+    "heldout": 32,
+    "conditional_1": {
+      "pure_nk_RMS_SE_ratio": 0.552220219933402,
+      "direct_nk_RMS_SE_ratio": 0.5522202199334021,
+      "pure_max_paired_nk_z": 1.7886745573926626,
+      "pure_nk_sum": 44.000000000000014,
+      "mean_spatial_min_eigenvalue": 6.579460216556394e-05,
+      "mean_spatial_max_eigenvalue": 1.4430706450351138,
+      "pure_vertex_far": 0.00034091073051427737,
+      "pure_vertex_far_SE": 0.00028426637371930656,
+      "direct_vertex_far": 0.00034091073051427737,
+      "direct_vertex_far_SE": 0.0002842663737193066
+    },
+    "conditional_2": {
+      "pure_nk_RMS_SE_ratio": 0.552220219933402,
+      "direct_nk_RMS_SE_ratio": 0.5522202199334021,
+      "pure_max_paired_nk_z": 1.7886745573926626,
+      "pure_nk_sum": 44.000000000000014,
+      "mean_spatial_min_eigenvalue": 6.579460216556394e-05,
+      "mean_spatial_max_eigenvalue": 1.4430706450351138,
+      "pure_vertex_far": 0.0003345675923278196,
+      "pure_vertex_far_SE": 0.0001809883361302604,
+      "direct_vertex_far": 0.0003345675923278196,
+      "direct_vertex_far_SE": 0.00018098833613026038
+    }
+  }
+]

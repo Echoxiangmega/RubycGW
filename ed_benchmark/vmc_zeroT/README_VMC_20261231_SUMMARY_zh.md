@@ -951,3 +951,27 @@ standalone + 已验证条件 RDM 内核；绝不减少 LC/CO 的物理 projector
 采样流的两次验证，所有密度、电流、赝自旋、CO structure、edge rho 等数组
 最大差3.38e−16，n(k)求和=66；小样本只验证功能与原关联测量完全一致，
 不作为216-site物理基态结论。
+
+最终独立288 Nf104 1024 samples / 32个全新 heldout chains、上一个256
+pool固定 mode q=(2/3,5/12)：old pair/rho CPU509.04→conditional1
+220.76、conditional2 265.52（测量2.31/1.92倍）；共同采样101.56核秒。
+固定 λ=.34146±.03910→.31025±.01007/.29618±.00703，配对差
+−.03121±.03985/−.04528±.03893（均≤1.2σ）。两新 estimator 的配对
+差−.01407，bootstrap [−.02588,−.00185]，有限抽样约2σ波动；
+严格无偏性独立Fock检验仍通过，不宣称有限样本逐数相同。
+等SE总CPU效率估计28.57/51.54倍（旧 estimator 该固定 mode 的噪声较大），
+95% bootstrap [10.05,69.52]/[19.80,108.81]，并非整个 VMC/泛化的耗时倍率。
+原始pair trace的涨落已由逐链旧随机origin占据键计数重构至8.53e−14。
+另外从保存的链块重算，纯PSD与direct density diagonal下的**总 n(k) 与
+far vertex**差<1e−16，但能带分辨占据及短距Wick不保证；有限样本
+natural occupation 可大于1，不作人为clip。详见 recovery 目录的中文
+总结、bootstrap、独立 trace 和 pure PSD 检查及重现命令。
+
+同一个完整投影144/24-image的8192实际 Jacobian，固定λ=.05精确 solver
+CPU：旧23.20 s，row32 18.97，row64 18.60，row128 13.94（1.25/1.67倍
+对于64/128），CG209→135/121/110，全部原方程残差<1e−6，参数推进方向
+相对差≤2.4e−5（原方程容差1e−6、病态metric导致方向误差放大，故仍检验
+原方程残差而非要求逐位同方向）。这证实SR单独提速，但完整VAP的
+投影采样/导数/候选能量占主导。可在固定参考 checkpoint 测试 row128，
+暂不改默认rank=0。上述实际 CPU与误差可从
+`reference_results/vmc_20261231_pm/sr_projected144_8192.json` 复核。

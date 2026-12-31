@@ -1,0 +1,64 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 256,
+    "heldout": 16,
+    "conditional_1": {
+      "pure_nk_RMS_SE_ratio": 0.6469366423641696,
+      "direct_nk_RMS_SE_ratio": 0.6469366423641696,
+      "pure_max_paired_nk_z": 1.899704159632648,
+      "pure_nk_sum": 44.000000000000014,
+      "mean_spatial_min_eigenvalue": -4.89622405371981e-16,
+      "mean_spatial_max_eigenvalue": 2.437556754927874,
+      "pure_vertex_far": -0.0013238728579782221,
+      "pure_vertex_far_SE": 0.0008674342807861964,
+      "direct_vertex_far": -0.0013238728579782221,
+      "direct_vertex_far_SE": 0.0008674342807861963
+    },
+    "conditional_2": {
+      "pure_nk_RMS_SE_ratio": 0.6469366423641696,
+      "direct_nk_RMS_SE_ratio": 0.6469366423641696,
+      "pure_max_paired_nk_z": 1.899704159632648,
+      "pure_nk_sum": 44.000000000000014,
+      "mean_spatial_min_eigenvalue": -4.89622405371981e-16,
+      "mean_spatial_max_eigenvalue": 2.437556754927874,
+      "pure_vertex_far": -0.001577044574752651,
+      "pure_vertex_far_SE": 0.0005649213372213687,
+      "direct_vertex_far": -0.001577044574752651,
+      "direct_vertex_far_SE": 0.0005649213372213688
+    }
+  },
+  {
+    "seed": "pf_dplus",
+    "Ns": 288,
+    "Nf": 104,
+    "samples": 256,
+    "heldout": 16,
+    "conditional_1": {
+      "pure_nk_RMS_SE_ratio": 0.423989619464606,
+      "direct_nk_RMS_SE_ratio": 0.423989619464606,
+      "pure_max_paired_nk_z": 2.58311430706637,
+      "pure_nk_sum": 104.00000000000003,
+      "mean_spatial_min_eigenvalue": -1.6665659295181897e-15,
+      "mean_spatial_max_eigenvalue": 4.107861947072543,
+      "pure_vertex_far": 0.0006832385012472645,
+      "pure_vertex_far_SE": 0.0007329727331631765,
+      "direct_vertex_far": 0.0006832385012472645,
+      "direct_vertex_far_SE": 0.0007329727331631765
+    },
+    "conditional_2": {
+      "pure_nk_RMS_SE_ratio": 0.423989619464606,
+      "direct_nk_RMS_SE_ratio": 0.423989619464606,
+      "pure_max_paired_nk_z": 2.58311430706637,
+      "pure_nk_sum": 104.00000000000003,
+      "mean_spatial_min_eigenvalue": -1.6665659295181897e-15,
+      "mean_spatial_max_eigenvalue": 4.107861947072543,
+      "pure_vertex_far": 0.0003523766933787481,
+      "pure_vertex_far_SE": 0.0005783643662365531,
+      "direct_vertex_far": 0.00035237669337874803,
+      "direct_vertex_far_SE": 0.0005783643662365533
+    }
+  }
+]

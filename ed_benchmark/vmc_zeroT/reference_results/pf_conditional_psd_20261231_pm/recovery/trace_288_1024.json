@@ -1,0 +1,16 @@
+[
+  {
+    "seed": "pf_dplus",
+    "Ns": 288,
+    "Nf": 104,
+    "max_old_trace_vs_exact_sampled_origin": 8.526512829121202e-14,
+    "old_heldout_trace": 156.328125,
+    "global_direct_heldout_trace": 151.8916015625,
+    "min_m": 131,
+    "max_m": 178,
+    "mean_m": 151.8916015625,
+    "expected_duplicate": 0.0065969826870445085,
+    "observed_duplicate": 0.0048828125,
+    "successful_frames": 1024
+  }
+]

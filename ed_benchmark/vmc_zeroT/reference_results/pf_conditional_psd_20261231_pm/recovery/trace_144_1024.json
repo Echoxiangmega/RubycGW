@@ -1,0 +1,16 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "max_old_trace_vs_exact_sampled_origin": 1.4210854715202004e-14,
+    "old_heldout_trace": 53.5546875,
+    "global_direct_heldout_trace": 52.3251953125,
+    "min_m": 36,
+    "max_m": 62,
+    "mean_m": 52.3251953125,
+    "expected_duplicate": 0.019216963028607432,
+    "observed_duplicate": 0.0224609375,
+    "successful_frames": 1024
+  }
+]

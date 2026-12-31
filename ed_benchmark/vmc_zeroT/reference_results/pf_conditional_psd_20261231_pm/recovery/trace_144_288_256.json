@@ -1,0 +1,30 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 144,
+    "Nf": 44,
+    "max_old_trace_vs_exact_sampled_origin": 1.4210854715202004e-14,
+    "old_heldout_trace": 49.6875,
+    "global_direct_heldout_trace": 52.984375,
+    "min_m": 39,
+    "max_m": 61,
+    "mean_m": 52.421875,
+    "expected_duplicate": 0.01919582305802922,
+    "observed_duplicate": 0.0078125,
+    "successful_frames": 256
+  },
+  {
+    "seed": "pf_dplus",
+    "Ns": 288,
+    "Nf": 104,
+    "max_old_trace_vs_exact_sampled_origin": 5.684341886080802e-14,
+    "old_heldout_trace": 130.3125,
+    "global_direct_heldout_trace": 151.1875,
+    "min_m": 134,
+    "max_m": 170,
+    "mean_m": 151.90234375,
+    "expected_duplicate": 0.0065969425264832335,
+    "observed_duplicate": 0.00390625,
+    "successful_frames": 256
+  }
+]
