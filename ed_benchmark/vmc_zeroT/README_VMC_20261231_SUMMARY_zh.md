@@ -1022,3 +1022,13 @@ slurm_promote_slater_to_pf_cpu.sh。为0时旧任务 settings hash 保持不变�
 row rank=64从外层 continuation options 原样进入内层 VAP config，
 且物理投影保持36 images、步骤成功；这是16样本功能检验，不是
 物理结果或 row64 性能检验。
+
+再次在无大规模并发内存压力时完成同一个288-site/Nf104短训练raw的
+16384 samples **mapped scratch** 匹配复算：3 CPUs/32 chains/124 sweep，
+旧→row64 完整CPU664.13→572.84s（1.16倍）、wall229.36→204.63s
+（1.12倍），SR127.76→80.27s（1.59倍）、CG601→355。旧指定.05
+固定残差8.48e−6后加阻尼到.5；row64固定.05、残差9.20e−7。原采样E及末
+构型hash完全相同，更新后不同阻尼的重权能量不要求相同。代码里
+mapped scratch 是已有精确存储路线，比较两方法均采用同一设置。
+这个更大样本测试现在已经真正跑通，之前共享云机RAM OOM并不是普遍
+无法计算的结论；短训练测试态依旧不用于物理相判定。
