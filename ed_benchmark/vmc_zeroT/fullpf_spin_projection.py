@@ -8,14 +8,55 @@ from dataclasses import replace
 import numpy as np
 from fullpf_sectors import _check_sector, _edges, _sector_values, sector_proposals
 from fullpf_kernels import _map, _root_logs
-from fullpf_projected_sampler import _walk, _images, _parts, correction_schedule
+from fullpf_projected_sampler import (_walk, _images, _parts, correction_schedule,
+                                      apply_gauge_logs, intrinsic_log_and_coeff)
 
 
 def spin_maps(sector,sites):
     if sector.real or sector.inverse.shape[1]!=sites:
         raise ValueError('Use a spatial sector of the physical sites without spinless TR')
+    mask = getattr(sector,'gauge_mask',None)
+    if mask is not None and np.any(mask):
+        # Both species carry the same Ruby B parity. The down-spin
+        # offset preserves the sublattice index only on complete cells.
+        if sites%6 or np.shape(mask)!=(len(sector.forward),):
+            raise ValueError('Signed sectors need complete Ruby cells and one sign per map')
+        b = np.arange(sites)%6 >= 3
+        change = b[sector.forward]^b
+        if np.any(change != change[:,:1]):
+            raise ValueError('Spatial map mixes the two triangle sublattices')
     p = np.hstack([sector.forward,sector.forward+sites])
     return replace(sector,forward=p,inverse=np.argsort(p,axis=1))
+
+
+def _check_couplings(sec, matrix, gauge=False):
+    """Compare on the union of the original and permuted nonzeros.
+
+    The inverse pass also checks a zero that maps to a nonzero, with
+    the same asymmetric allclose tolerance as the full dense comparison.
+    """
+    i,j = np.nonzero(matrix)
+    if not len(i):
+        return
+    value = matrix[i,j]
+    mask = getattr(sec,'gauge_mask',None) if gauge else None
+    signed = mask is not None and np.any(mask)
+    if signed:
+        parity = np.where(np.arange(len(matrix))%6 >= 3,-1,1)
+    block = max(1,131072//len(i))
+    for start in range(0,len(sec.forward),block):
+        sl = slice(start,start+block)
+        p,q = sec.forward[sl],sec.inverse[sl]
+        a,b = p[:,i],p[:,j]
+        target = matrix[a,b]
+        back = matrix[q[:,i],q[:,j]]
+        if signed:
+            use = mask[sl,None]
+            target *= np.where(use,parity[a]*parity[b],1)
+            back *= np.where(use,parity[i]*parity[j],1)
+        if (not np.allclose(value,target,rtol=1.e-12,atol=1.e-13)
+                or not np.allclose(back,value,rtol=1.e-12,atol=1.e-13)):
+            raise ValueError('Requested operation changes a supplied spin-orbital coupling')
 
 
 def check_hamiltonian(sec,sites,hopping,density):
@@ -28,10 +69,8 @@ def check_hamiltonian(sec,sites,hopping,density):
     np.add.at(h,(j,i),t.conj())
     np.add.at(d,(a,b),v)
     d += d.T.copy()
-    for p in sec.forward:
-        if (not np.allclose(h,h[p][:,p],rtol=1.e-12,atol=1.e-13)
-                or not np.allclose(d,d[p][:,p],rtol=1.e-12,atol=1.e-13)):
-            raise ValueError('Requested operation changes a supplied spin-orbital coupling')
+    _check_couplings(sec,h,gauge=True)
+    _check_couplings(sec,d)
     return (i,j,t),(a,b,v)
 
 
@@ -56,10 +95,12 @@ def _spin_walk(s,x,l,u,d,sec,rng,frames,burn,thin,threads,global_probability,
     pick = rng.random((len(x),tests))
     outer = np.log(rng.random((len(x),tests)))
     def run(i):
-        log = _images(s,0.,sec.inverse,x[i:i+1])[0]
+        rows = x[i:i+1]
+        log = apply_gauge_logs(_images(s,0.,sec.inverse,rows),sec,rows)[0]
         return _walk(s,0.,sec.inverse,sec.forward,sec.coeff,False,x[i],log,
                      slots[i],empty[i],gi[i],repl,logu[i],np.empty(0),pick[i],outer[i],
-                     bounds,warm,stride,frames,False,global_filter,local_filter)
+                     bounds,warm,stride,frames,False,global_filter,local_filter,
+                     getattr(sec,'gauge_mask',None),u+d >= 40)
     results = _map(run,list(range(len(x))),threads)
     occ = np.stack([v[0] for v in results],axis=1).reshape(-1,u+d)
     if not np.all((occ<l).sum(1)==u):
@@ -127,12 +168,22 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
         raise ValueError('Invalid projected energy batch')
     def run(start):
         rows = x[start:start+chunk]
-        logs = _images(s,0.,sec.inverse,rows) if cache is None else cache[start:start+chunk]
         roots = sec.inverse[:,rows].transpose(1,0,2).copy()
-        active = np.isfinite(logs.real)
-        local = np.zeros(logs.shape,complex)
-        if active.any():
-            local[active] = _sector_values(s,roots[active],hop,den,1,chunk)
+        if cache is None and len(hop[0]) and 40 <= x.shape[1] <= 192:
+            # Capture log Pf from the energy sweep before summing images.
+            logs = np.empty(roots.shape[:2],complex)
+            local = _sector_values(s,roots.reshape(-1,x.shape[1]),hop,den,1,chunk,
+                                   logs.ravel()).reshape(logs.shape)
+            apply_gauge_logs(logs,sec,rows)
+            active = np.isfinite(logs.real)
+            local[~active] = 0.
+        else:
+            logs = (apply_gauge_logs(_images(s,0.,sec.inverse,rows),sec,rows)
+                    if cache is None else cache[start:start+chunk])
+            active = np.isfinite(logs.real)
+            local = np.zeros(logs.shape,complex)
+            if active.any():
+                local[active] = _sector_values(s,roots[active],hop,den,1,chunk)
         out = np.empty(len(rows),complex)
         for i,log in enumerate(logs):
             w,norm,scale,_ = _parts(log,sec.coeff,False)
@@ -140,7 +191,8 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
                 raise ValueError('Projected node in spin energy pool')
             value = w@local[i]
             for h in np.flatnonzero(~active[i]):
-                value += sec.coeff[h]*_node(s,roots[i,h],hop,scale)
+                _,factor = intrinsic_log_and_coeff(sec,rows[i],h,log[h])
+                value += factor*_node(s,roots[i,h],hop,scale)
             out[i] = value/norm
         if not np.isfinite(out).all():
             raise FloatingPointError('Nonfinite spinful projected energy')

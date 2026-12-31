@@ -8,7 +8,7 @@ target/M therefore samples the coherent law, including interference.
 """
 import numpy as np
 from fullpf_kernels import (jit, _map, _root_logs, _chain, _chain_segment, parameters,
-                            proposals, balance_choices, _empty_site)
+                            proposals, balance_choices, _empty_site, image_table)
 
 
 @jit
@@ -88,10 +88,10 @@ def intrinsic_log_and_coeff(sec,x,h,log):
     return log,sec.coeff[h]
 
 @jit
-def _images(s, constant, inverse, rows):
+def _images(s, constant, inverse, rows, table=None):
     out = np.empty((len(rows), len(inverse)), np.complex128)
     for i,x in enumerate(rows):
-        out[i] = _root_logs(s, _pull(inverse,x), constant)
+        out[i] = _root_logs(s, _pull(inverse,x), constant, table)
     return out
 
 
@@ -99,10 +99,11 @@ def image_logs(prepared, sector, occ):
     trial = prepared.trial
     s = parameters(prepared)
     def run(x):
-        return _images(s, prepared.jconstant, sector.inverse, x)
+        return _images(s, prepared.jconstant, sector.inverse, x, table)
     rows = np.ascontiguousarray(occ, np.int64)
     if rows.ndim != 2 or rows.shape[1] != trial.nf or not len(rows):
         raise ValueError('Invalid image roots')
+    table = image_table(s,len(rows)*len(sector.coeff))
     blocks = np.array_split(rows, min(trial.pf_threads, len(rows)))
     return apply_gauge_logs(np.vstack(_map(run, blocks, trial.pf_threads)),sector,rows)
 
@@ -141,7 +142,8 @@ def correction_schedule(burn, thin, frames, micro, span):
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None,lazy=False):
+          boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None,lazy=False,
+          table=None):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
@@ -186,7 +188,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
             accepted += 1
         else:
             cost += 1
-            ly = _signed_image_logs(_root_logs(s, _pull(inverse,y), constant),y,gauge_mask)
+            ly = _signed_image_logs(_root_logs(s, _pull(inverse,y), constant, table),y,gauge_mask)
             b, dy, sy, cy = _parts(ly, coeff, real)
             nodes += int(dy == 0)
             delta = cy-corr
@@ -323,6 +325,8 @@ class ProjectedSampler:
         micro = 1 if self.direct else self.micro
         bounds, warm, stride = correction_schedule(burn,thin,frames,micro,self.correction_span)
         tests = len(bounds)-1
+        visits = tests*self.chains*len(sec.coeff) if len(sec.coeff)>1 else 0
+        table = image_table(s,visits)
         rng = self.rng
         slots, empty, glob, repl, logu = proposals(rng,self.chains,steps*micro,
             self.trial.g.Ns,self.trial.nf,self.global_probability)
@@ -342,7 +346,7 @@ class ProjectedSampler:
                          logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,
                          self.direct,getattr(self.trial,'global_filter',False),
                          getattr(self.trial,'local_filter',False),getattr(sec,'gauge_mask',None),
-                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40))
+                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40),table)
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()

@@ -102,7 +102,8 @@ def sector_draw(s, starts, n_up, rng, frames, burn=16, thin=2, threads=1,
     slots,empty,gi,repl,logu = sector_proposals(rng,chains,steps,l,u,d,global_probability)
     def sample(i):
         return _chain(s,starts[i],slots[i],empty[i],gi[i],repl,logu[i],
-                      sweep,burn,thin,frames,dense,np.empty(0),global_filter,local_filter)
+                      sweep,burn,thin,frames,dense,np.empty(0),global_filter,local_filter,
+                      nf >= 40)
     results = _map(sample,list(range(chains)),threads)
     snapshots = np.stack([r[0] for r in results],axis=1).reshape(-1,nf)
     final = np.stack([r[1] for r in results])
@@ -149,16 +150,23 @@ def sector_local_energy(s,occ,n_up,hopping,density=None,threads=1,chunk=32):
     return _sector_values(s,occ,_edges(hopping,2*l,True),_edges(density,2*l,False),threads,chunk)
 
 
-def _sector_values(s,occ,hop,den,threads,chunk):
+def _sector_values(s,occ,hop,den,threads,chunk,signed_logs=None):
     """Validated arrays only. Spatial images preserve the two populations."""
-    from fullpf_kernels import _energy,_map
+    from fullpf_kernels import _energy,_energy_scratch,_map
     i,j,t = hop
     a,b,v = den
     complex_hopping = bool(np.any(t.imag))
     real,imag = np.ascontiguousarray(t.real),np.ascontiguousarray(t.imag)
-    def run(x):
+    # A serial image batch can reuse its own hopping support and minor
+    # workspace. Parallel workers must never share the mutable buffers.
+    work = _energy_scratch(s,i,j) if threads==1 and len(i) and len(occ)>chunk else None
+    if signed_logs is not None and (not len(i) or signed_logs.shape!=(len(occ),)):
+        raise ValueError('Joint energy logs require hopping terms and one slot per image')
+    def run(start):
+        x = occ[start:start+chunk]
+        signed = None if signed_logs is None else (signed_logs[start:start+chunk],0.)
         if len(i):
-            local,hops = _energy(s,x,i,j,real,0.,complex_hopping)
+            local,hops = _energy(s,x,i,j,real,0.,complex_hopping,None,None,work,None,signed)
             if complex_hopping:
                 # For an occupied i in the bra, the ket loses a j. The
                 # signed Pfaffian ratio includes the reordering parity.
@@ -169,7 +177,9 @@ def _sector_values(s,occ,hop,den,threads,chunk):
             filled = np.zeros((len(x),len(s[0])),bool)
             filled[np.arange(len(x))[:,None],x] = True
             local += (filled[:,a]&filled[:,b])@v
-        if not np.isfinite(local).all():
+        # At a zero image the caller evaluates H psi by summing neighbors.
+        valid = local if signed is None else local[~np.isneginf(signed[0].real)]
+        if not np.isfinite(valid).all():
             raise FloatingPointError('Nonfinite sector local energy, check for wavefunction nodes')
         return local
-    return np.concatenate(_map(run,[occ[k:k+chunk] for k in range(0,len(occ),chunk)],threads))
+    return np.concatenate(_map(run,list(range(0,len(occ),chunk)),threads))

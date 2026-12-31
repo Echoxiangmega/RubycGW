@@ -1,6 +1,6 @@
 """Coherent local energy and analytic SR for a projected unrestricted Pfaffian."""
 import numpy as np
-from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch
+from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch, image_table
 from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs, apply_gauge_logs, intrinsic_log_and_coeff
 from fullpf_joint import add_projected_row, jastrow_features
 from fullpf_sr import PfDesign, RealTRDesign, _design_array
@@ -94,6 +94,7 @@ def image_energy_logs(prep, sector, occ, v, batch):
         raise ValueError('Invalid joint image batch')
     logs = np.empty((m,ng),np.complex128)
     local = np.empty_like(logs)
+    table = image_table(s,m*ng)
     def run(rows):
         work = _energy_scratch(s,t.edge_i,t.edge_j)
         for i in rows:
@@ -102,7 +103,7 @@ def image_energy_logs(prep, sector, occ, v, batch):
                 sl = slice(start,start+batch)
                 signed = (logs[i,sl],prep.jconstant)
                 local[i,sl] = _energy(s,roots[sl],t.edge_i,t.edge_j,t.edge_t,float(v),
-                                      False,None,None,work,None,signed)[0]
+                                      False,None,None,work,None,signed,None,table)[0]
     _map(run,np.array_split(np.arange(m),min(t.pf_threads,m)),t.pf_threads)
     return apply_gauge_logs(logs,sector,occ),local
 
@@ -155,7 +156,7 @@ def _fold_pairing(source,orbit,dest):
 @jit
 def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
                          batch,rows,data,work,z,j,out,denominators,failed,
-                         norb,full_n,orbit,fold,same_j,jmat,jrows,jconstants,nu):
+                         norb,full_n,orbit,fold,same_j,jmat,jrows,jconstants,nu,table=None):
     """Keep the exact energy/gradient image loop off the Python GIL.
 
     Each worker owns disjoint output rows and one recycled root workspace.
@@ -182,7 +183,7 @@ def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
         for start in range(0,len(finite),batch):
             idx = finite[start:start+batch]
             el,_ = _energy(s,roots[idx],edge_i,edge_j,edge_t,v,False,data,None,work,
-                           None if fold else orbit,None,(a[idx],dest,j[i]))
+                           None if fold else orbit,None,(a[idx],dest,j[i]),table)
             invalid = ~np.isfinite(el)
             bad[idx] = invalid
             # Same complex dot product on the finite image subset.
@@ -265,6 +266,9 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
             and prep.has_backflow and 16*(resident+extra)<=max_mib*2**20)
     if grad and 16*resident > max_mib*2**20:
         raise MemoryError('Projected derivatives exceed --max-mib. Reduce samples or threads')
+    free = max_mib*2**20-16*(resident+extra*fold) if grad else max_mib*2**20
+    visits = m*min(ng,probes or ng) if image_energy is None else 0
+    table = image_table(s,visits,free)
     z = _design_array(m,n,scratch) if grad else None
     if grad:
         z.fill(0.)
@@ -281,7 +285,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
             _exact_gradient_rows(s,occ,logs,sector.inverse,sector.coeff,sector.real,
                                  t.edge_i,t.edge_j,t.edge_t,float(v),batch,rows,data,work,
                                  z,j,out,denominators,marks,norb,full_n,orbit,fold,same_j,
-                                 t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns)
+                                 t.jmats,t.jrows,t.jconstants,t.nf/t.g.Ns,table)
             for ri in np.flatnonzero(marks.any(axis=1)):
                 i = rows[ri]
                 a,_,scale,_ = _parts(logs[i],sector.coeff,sector.real)
@@ -320,7 +324,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 if image_energy is None:
                     el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
                                     False,data,mask,work,None if fold else orbit,None,
-                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None)
+                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None,table)
                 else:
                     el = image_energy[i,idx]
                 invalid = ~np.isfinite(el)

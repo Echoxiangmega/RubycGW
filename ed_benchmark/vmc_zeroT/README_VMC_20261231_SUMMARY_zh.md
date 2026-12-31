@@ -1,5 +1,9 @@
 # Ruby VMC: Slater 与 PF 的对称性恢复和提速
 
+PF 后续更新见[单跳、轨道行缓存和固定自旋投影的对照](reference_results/fullpf_signed_hops_20261231/README.md)。
+原有无约束计算、分扇区训练和 release 命令均可沿用。完整优化步以同一初态、
+随机流和投影群重跑，单独报告受限和解除约束的计时。
+
 以下总结 2026-12-31 的代码更新。Slater 是原生 number-conserving
 Slater determinant + Jastrow + backflow，不含独立 pair matrix 或
 SC seed/测量；PF 仍保留完整配对变分自由度和可选 SC 测量。

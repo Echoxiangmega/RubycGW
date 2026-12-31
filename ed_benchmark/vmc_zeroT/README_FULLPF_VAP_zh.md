@@ -146,6 +146,24 @@ python benchmark_fullpf_mixing.py "$RAW" --output mixing.json \
 
 `fullpf_spin_projection.py` 在 `fullpf_sectors.py` 的已准备轨道数组上提供 `projected_spin_draw` 和 `projected_spin_energy`。传入物理格点生成的 `projectors(g, 'K')` 等空间扇区，两个自旋用同一格点置换。轨道按所有上自旋再所有下自旋排列。需要显式给出同自旋跃迁和密度耦合，包括需要的自旋副本、Hubbard U 等。能量计算会检查每个操作是否保持这些耦合。固定 N↑ 与 N↓，允许跨组分的配对块和 backflow。`projected_spin_draw` 支持与单组分相同的 `correction_span` 参数。普通及投影的双组分采样均支持 `global_filter` 和 `local_filter`。此接口只做 PAV，不做自旋转动、spinful 时间反演或 spinful SR。
 
+对于需要规范补偿的空间操作，用物理格点数构造 `g`，用两个自旋的总粒子数选扇区。
+以下示例假定当前有限格点支持 Γ 点的 `sg_A1`，并且已有 `s`、非零初态和哈密顿量数组。
+
+```python
+from fullpf_gauge_symmetry import gauge_projectors
+from fullpf_spin_projection import projected_spin_draw_energy
+
+sec = gauge_projectors(g, "gamma", "sg_A1", n_up + n_down)
+occ, final, stats, local = projected_spin_draw_energy(
+    s, starts, n_up, sec, rng, frames, hopping, density, threads=3, chunk=32)
+```
+
+两个自旋共用 B 三角形的规范变换，补偿因子为
+\((-1)^{N_{B\uparrow}+N_{B\downarrow}}\)。固定偶数总粒子数时，同时交换两种三角形
+不改变这个因子。采样、投影能量和单个图像为节点时的 \(H\psi\) 都使用该约定。
+耦合检查会合并重复项，再检查置换前后非零元的并集。规范符号作用于跃迁的两个端点，
+密度项不带符号。旧版固定自旋路径未处理带符号操作，使用过该组合的结果应重新计算。
+
 固定双组分可直接用 `occ, final, stats, local = projected_spin_draw_energy(s, starts, n_up, sector, rng, frames, hopping, density, ...)`。联合接口在同一次调用内使用各链采样时得到的全群复振幅，按不同占据组态只求一次相干局域能量，然后恢复完整时间序列。相同样本的重复次数不能删掉。若单独输入组态，仍可用 `projected_spin_energy` 独立重算。两个接口都会检查跃迁和密度耦合在指定空间群下是否不变。
 
 以下压力测试用合成双组分 Pfaffian 和同自旋跃迁，`--energy-u` 只加入显式在位 Hubbard 耦合。它核对轨道数扩大后的单跳、双跳和 Γ 投影能量计算，不用于判断模型基态。每个随机种子重放两次，要求逐个占据组态、终态和每个局域能量都匹配。

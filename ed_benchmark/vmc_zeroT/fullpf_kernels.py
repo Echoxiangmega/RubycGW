@@ -65,7 +65,49 @@ def _entry(s, x, r, i, j):
 
 
 @jit
-def _matrix(s, x, r, pt=None):
+def _orbital_table(s):
+    """All -R F rows for an occupied site with four local density bits."""
+    f,sites,weights,nu = s[0],s[1],s[2],s[3]
+    ns = len(f)
+    table = np.empty((ns,16,ns),np.complex128)
+    for u in range(ns):
+        for code in range(16):
+            # Lane zero is the occupied site. Use the very same products
+            # and left-to-right sum as _matrix, including complex phases.
+            row = table[u,code]
+            for t in range(5):
+                v = sites[u,t]
+                z = weights[u,t]*(((2*code+1)>>t & 1)-nu)
+                if t == 0:
+                    z += 1.
+                    for j in range(ns):
+                        row[j] = z*f[v,j]
+                else:
+                    for j in range(ns):
+                        row[j] += z*f[v,j]
+            for j in range(ns):
+                row[j] = -row[j]
+    return table
+
+
+def image_table(s, visits, available=None):
+    """One read-only table per fixed parameter call, shared by its workers.
+
+    An empty array keeps the same compiled signature for the direct path.
+    Never attach this cache to a trial, chain, file or mutable parameters.
+    """
+    ns = len(s[0])
+    budget = 24*2**20
+    if available is not None:
+        budget = min(budget,available)
+    if (s[1].shape[1] != 5 or 16*ns*ns*16 > budget or visits < 512
+            or not np.array_equal(s[1][:,0],np.arange(ns))):
+        return np.empty((0,0,0),complex)
+    return _orbital_table(s)
+
+
+@jit
+def _matrix(s, x, r, pt=None, table=None):
     """Form R F R.T and optionally retain P.T = -R F for Green functions.
 
     The scalar product is bilinear, including for complex backflow. A single
@@ -82,17 +124,30 @@ def _matrix(s, x, r, pt=None):
                 for j in range(len(f)):
                     pt[i,j] = -f[x[i],j]
         return a
-    buf = np.empty(len(f) if pt is None else 0,np.complex128)
+    cached = table is not None and len(table) != 0
+    if cached:
+        occupied = np.zeros(len(f),np.int64)
+        for u in x:
+            occupied[u] = 1
+    buf = np.empty(len(f) if pt is None and not cached else 0,np.complex128)
     for i,u in enumerate(x):
         a[i,i] = 0.
         tmp = buf if pt is None else pt[i]
         if r.shape[1] == 5:
             # Ruby bond backflow: fuse the five contiguous reads in a
             # single pass. Keep the original summation order and precision.
-            s0,s1,s2,s3,s4 = sites[u,0],sites[u,1],sites[u,2],sites[u,3],sites[u,4]
-            z0,z1,z2,z3,z4 = r[i,0],r[i,1],r[i,2],r[i,3],r[i,4]
-            for j in range(len(f)):
-                tmp[j] = -(z0*f[s0,j]+z1*f[s1,j]+z2*f[s2,j]+z3*f[s3,j]+z4*f[s4,j])
+            if table is not None and cached:
+                code = 0
+                for t in range(4):
+                    code |= occupied[sites[u,t+1]]<<t
+                tmp = table[u,code]
+                if pt is not None:
+                    pt[i,:] = tmp
+            else:
+                s0,s1,s2,s3,s4 = sites[u,0],sites[u,1],sites[u,2],sites[u,3],sites[u,4]
+                z0,z1,z2,z3,z4 = r[i,0],r[i,1],r[i,2],r[i,3],r[i,4]
+                for j in range(len(f)):
+                    tmp[j] = -(z0*f[s0,j]+z1*f[s1,j]+z2*f[s2,j]+z3*f[s3,j]+z4*f[s4,j])
             for j in range(i):
                 h = 0j
                 for t in range(5):
@@ -181,8 +236,26 @@ def _logpf_upper(a):
         value += np.log(p)
         for i in range(k+2,n):
             u,v = a[k+1,i]/p,a[k,i]/p
-            _pair_update(a[i,i+1:],a[k,i+1:],a[k+1,i+1:],u,v)
+            # Do not build three views for a short tail. For longer
+            # tails retain the contiguous, vectorizable update.
+            if n-i-1 < 32:
+                for j in range(n-i-1):
+                    m = i+j+1
+                    a[i,m] += u*a[k,m]-v*a[k+1,m]
+            else:
+                _pair_update(a[i,i+1:],a[k,i+1:],a[k+1,i+1:],u,v)
     return value
+
+
+@njit(inline='always')
+def _sweep_tail(f, i, left, right, u, v):
+    size = len(f)-i-1
+    if size < 64:
+        for j in range(size):
+            m = i+j+1
+            f[i,m] += u*left[m]-v*right[m]
+    else:
+        _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
 
 
 @jit
@@ -225,11 +298,11 @@ def _sweep_inverse(a):
         # cross block once, with the sign of its stored upper triangle.
         for i in range(k):
             u,v = right[i]/w,left[i]/w
-            _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
+            _sweep_tail(f,i,left,right,u,v)
             f[i,k],f[i,q] = -u,v
         for i in range(q+1,n):
             u,v = right[i]/w,left[i]/w
-            _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
+            _sweep_tail(f,i,left,right,u,v)
             f[k,i],f[q,i] = u,-v
         f[k,q] = -1./w
     inv = np.empty_like(a)
@@ -242,11 +315,11 @@ def _sweep_inverse(a):
 
 
 @jit
-def _root_logs(s, occ, constant):
+def _root_logs(s, occ, constant, table=None):
     logs = np.empty(len(occ),np.complex128)
     for i,x in enumerate(occ):
         r = _row_data(s,x)
-        logs[i] = _logpf_upper(_matrix(s,x,r)) + (_jastrow(s,x) + constant)
+        logs[i] = _logpf_upper(_matrix(s,x,r,None,table)) + (_jastrow(s,x) + constant)
     return logs
 
 
@@ -349,7 +422,7 @@ def _move_workspace(n,ns):
 
 
 @jit
-def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
+def _move_components(s,x,r,a,inv,y,ry,slot,work=None,changes=None):
     """Exact rank <= 3 backflow update for one particle hop.
 
     Excluding the moving slot, R changes only in columns src and dst.
@@ -367,20 +440,24 @@ def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
     ids, vals, counts, left, right, rows, products, buf, tmp = work
     counts[:] = 0
     ids[0,0], vals[0,0], counts[0] = slot, 1., 1
-    # Multiple contributions at a site are combined before counting it.
-    left[:] = 0.
-    right[:] = 0.
-    for i in range(n):
-        if i != slot:
-            for t in range(r.shape[1]):
-                v = ry[i,t]-r[i,t]
-                if v != 0.:
-                    if sites[x[i],t] == src:
-                        left[i] += v
-                    elif sites[x[i],t] == dst:
-                        right[i] += v
-                    else:
-                        raise ValueError('One-body move altered a third backflow column')
+    # A chain already found the changes while preparing the candidate.
+    # Standalone callers may instead supply an arbitrary candidate row.
+    if changes is not None:
+        left,right = changes
+    else:
+        left[:] = 0.
+        right[:] = 0.
+        for i in range(n):
+            if i != slot:
+                for t in range(r.shape[1]):
+                    v = ry[i,t]-r[i,t]
+                    if v != 0.:
+                        if sites[x[i],t] == src:
+                            left[i] += v
+                        elif sites[x[i],t] == dst:
+                            right[i] += v
+                        else:
+                            raise ValueError('One-body move altered a third backflow column')
     rank = 1
     for p in range(2):
         vector = left if p == 0 else right
@@ -404,9 +481,7 @@ def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
                 for j in range(len(f)):
                     tmp[j] += z*f[site,j]
         for j in range(n):
-            value = 0j
-            for t in range(ry.shape[1]):
-                value += tmp[sites[y[j],t]]*ry[j,t]
+            value = _sparse_row_dot(tmp,sites,y[j],ry,j)
             d[0,j] = value-a[slot,j] if j!=slot else 0j
     if rank > 1:
         primary = src if left[ids[1,0]] != 0. else dst
@@ -415,8 +490,7 @@ def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
             for j in range(n):
                 h = 0j
                 if j != slot:
-                    for t in range(r.shape[1]):
-                        h += f[site,sites[x[j],t]]*r[j,t]
+                    h = _sparse_row_dot(f[site],sites,x[j],r,j)
                     if site == src:
                         h += .5*f[src,dst]*right[j]
                     else:
@@ -425,10 +499,22 @@ def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
     # wt = (inv @ [U,D.T]).T. In rank 1 only its first row is
     # needed to evaluate a proposal. Defer the rest until acceptance.
     wt = products[:2*rank]
-    wt[:rank] = 0.
     small = buf[:4*rank*rank].reshape(2*rank,2*rank)
     small[:] = 0.
     return ids,vals,counts,d,small,wt
+
+
+@njit(inline='always')
+def _sparse_row_dot(row,sites,u,r,j):
+    """Bilinear orbital contraction. Keep the original term order."""
+    value = 0j
+    if r.shape[1] == 5:
+        for t in range(5):
+            value += row[sites[u,t]]*r[j,t]
+    else:
+        for t in range(r.shape[1]):
+            value += row[sites[u,t]]*r[j,t]
+    return value
 
 
 @jit
@@ -442,6 +528,7 @@ def _move_full_contractions(inv,ids,vals,counts,d,small,wt):
             wt[0,j] = -inv[slot,j]
         small[1,0], small[0,1] = ratio,-ratio
         return ratio
+    wt[:rank] = 0.
     for l in range(rank):
         for p in range(counts[l]):
             i, v = ids[l,p], vals[l,p]
@@ -524,20 +611,18 @@ def _move_lazy_contractions(inv,ids,vals,counts,d,small,wt):
 
 
 @jit
-def _move(s,x,r,a,inv,y,ry,slot,work=None,lazy=False):
+def _move(s,x,r,a,inv,y,ry,slot,work=None,lazy=False,changes=None):
     """Exact low-rank proposal; optionally defer unused inverse products.
 
     Lazy and full paths use the same D construction, and retain the same
     magnitude/cancellation guard before using a small Pfaffian polynomial.
     An unsafe lazy result is recomputed with the complete contractions.
     """
-    ids,vals,counts,d,small,wt=_move_components(s,x,r,a,inv,y,ry,slot,work)
+    ids,vals,counts,d,small,wt=_move_components(s,x,r,a,inv,y,ry,slot,work,changes)
     if lazy and len(d)>1:
         ratio,safe=_move_lazy_contractions(inv,ids,vals,counts,d,small,wt)
         if safe:
             return ratio,ids,vals,counts,d,small,wt
-        # U work may not have been populated by the lazy route.
-        wt[:len(d)]=0.
     ratio=_move_full_contractions(inv,ids,vals,counts,d,small,wt)
     return ratio,ids,vals,counts,d,small,wt
 
@@ -585,7 +670,11 @@ def _skew_update(inv, small, wt):
             u,v = wt[k+1,i],wt[k,i]
             # Both row tails are contiguous; do the rank-two update
             # before the strided copy of the conjugate-free skew triangle.
-            _pair_update(inv[i,:i],wt[k,:i],wt[k+1,:i],u,v)
+            if i < 32:
+                for j in range(i):
+                    inv[i,j] += u*wt[k,j]-v*wt[k+1,j]
+            else:
+                _pair_update(inv[i,:i],wt[k,:i],wt[k+1,:i],u,v)
         for j in range(i):
             inv[j,i] = -inv[i,j]
     return True
@@ -713,7 +802,7 @@ def _balanced_on_filled(src,filled,u):
     return candidates[min(count-1,int(u*count))]
 
 @jit
-def _local_rows(s,x,r,y,ry,filled,slot):
+def _local_rows(s,x,r,y,ry,filled,slot,changes=None):
     """Recompute the moved row and all entries affected by src/dst density.
 
     Reuse the candidate buffer and preserve the original arithmetic exactly.
@@ -723,11 +812,19 @@ def _local_rows(s,x,r,y,ry,filled,slot):
     src,dst=x[slot],y[slot]
     ry[:]=r
     for i,u in enumerate(y):
+        left = right = 0j
         for k in range(sites.shape[1]):
             site=sites[u,k]
             if i==slot or site==src or site==dst:
                 ry[i,k]=weights[u,k]*(float64_bool(filled[site])-nu)
                 if k==0:ry[i,k]+=1.
+                if changes is not None and i!=slot:
+                    if site==src:
+                        left += ry[i,k]-r[i,k]
+                    else:
+                        right += ry[i,k]-r[i,k]
+        if changes is not None:
+            changes[0][i],changes[1][i] = left,right
 
 @jit
 def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
@@ -773,6 +870,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
     nbal, abal, stuck, screened = 0, 0, 0, 0
     rebuilds -= int(reused)
     work = _move_workspace(len(x),len(s[0]))
+    changes = work[3],work[4]
     for step in range(len(slots)):
         gi = global_ids[step]
         balanced, idle = False,False
@@ -808,10 +906,10 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
         else:
             src,dst=x[slots[step]],y[slots[step]]
             if src!=dst:filled[src]=False;filled[dst]=True
-            _local_rows(s,x,r,y,ry,filled,slots[step])
+            _local_rows(s,x,r,y,ry,filled,slots[step],changes)
         full = dense or gi >= 0 or not safe
         if not full:
-            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work, lazy)
+            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work, lazy, changes)
             delta = np.log(abs(ratio)) + dj
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
@@ -940,9 +1038,38 @@ def _hop_support(s, edge_i, edge_j):
 
 
 @jit
-def _fill_local(f,g,p,rows,cols,h):
+def _hop_mask(s, reverse, edge_i, edge_j, filled, active):
+    """Mark the H entries that can enter a single-hop minor of this root.
+
+    V0 is the difference of the two sparse orbital rows. Every other V
+    is a unit vector at a hop endpoint u, present only if some occupied
+    slot *other than the moving one* responds to u. Pair each such u with
+    both supports. This includes the endpoint pair because the first
+    column of sites is the site itself. Keep all duplicate/zero terms.
+    """
+    sites = s[1]
+    ptr, source = reverse[0], reverse[1]
+    active[:] = False
+    for a,b in zip(edge_i,edge_j):
+        if (filled[a] < 0) == (filled[b] < 0):
+            continue
+        src = a if filled[a] >= 0 else b
+        for u in (a,b):
+            for off in range(ptr[u],ptr[u+1]):
+                v = source[off]
+                if v != src and filled[v] >= 0:
+                    for site in (a,b):
+                        for w in sites[site]:
+                            active[min(u,w),max(u,w)] = True
+                    break
+
+
+@jit
+def _fill_local(f,g,p,rows,cols,h,active=None):
     for a in range(len(rows)):
         i,j = rows[a],cols[a]
+        if active is not None and not active[i,j]:
+            continue
         v = f[i,j]
         for k in range(g.shape[1]):
             v += g[i,k]*p[j,k]
@@ -1004,10 +1131,15 @@ def _green_residual(s, x, r, a, inv, p, g):
         for z in r[i]:
             row += abs(z.real)+abs(z.imag)
         mr = max(mr,row)
+    # Independent maxima avoid one long loop-carried reduction. As in
+    # the scalar check, a nonfinite contraction cannot pass the residual.
+    col_max = np.zeros(n,np.float64)
     for i in range(len(p)):
         for j in range(n):
             z = p[i,j]
-            mp = max(mp,abs(z.real)+abs(z.imag))
+            col_max[j] = max(col_max[j],abs(z.real)+abs(z.imag))
+    for value in col_max:
+        mp = max(mp,value)
     # Bound the roundoff scale of the two complex contractions by
     # ||R||_inf * max|P_ij| * ||inv||_1. inv is explicitly skew.
     scale = mi*mr*mp
@@ -1042,7 +1174,7 @@ def _checked_green(s, x, r, a, pt):
 
 
 @jit
-def _energy_products(s, x, r, a, pt, local, signed=None, b=0):
+def _energy_products(s, x, r, a, pt, local, signed=None, b=0, active=None):
     """Keep P and G contiguous by site for both the residual and local H."""
     if local is None or not 40 <= len(a) <= 192:
         inv,safe = _inverse(a)
@@ -1056,7 +1188,7 @@ def _energy_products(s, x, r, a, pt, local, signed=None, b=0):
         # exactly the same signed amplitude as standalone sampling.
         signed[0][b] = log if np.isfinite(log) else _root_logpf(a)
     rows,cols,h = local
-    _fill_local(s[0],g,p,rows,cols,h)
+    _fill_local(s[0],g,p,rows,cols,h,active)
     return inv,safe,g.T,h
 
 
@@ -1165,12 +1297,14 @@ def _energy_scratch(s, edge_i, edge_j):
 
 @jit
 def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
-            mask=None, scratch=None, orbit=None, signed=None, projection=None):
+            mask=None, scratch=None, orbit=None, signed=None, projection=None, table=None):
     """Optionally select energy/gradient separately; orbit ties pairing derivatives."""
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
     reverse, work, local = _energy_scratch(s,edge_i,edge_j) if scratch is None else scratch
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
+    active = (np.empty((len(s[0]),len(s[0])),np.bool_)
+              if local is not None and 40 <= roots.shape[1] <= 192 else None)
     # A single-site orbital changes exactly one slot. On sparse graphs
     # contract that row of the inverse only with active destinations.
     direct = s[1].shape[1] == 1 and 4*len(edge_i) < roots.shape[1]*len(s[0])
@@ -1183,7 +1317,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
         for i, u in enumerate(x):
             filled[u] = i
         r = _row_data(s, x)
-        a = _matrix(s, x, r, pt)
+        a = _matrix(s, x, r, pt, table)
         if direct or not need_energy:
             if signed is not None:
                 signed[0][b],inv,safe = _signed_rebuild(a)
@@ -1195,7 +1329,9 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
             # P.T and the potentially wider derivative support.
             product,h = pt,np.empty((0,0),np.complex128)
         else:
-            inv,safe,product,h = _energy_products(s,x,r,a,pt,local,signed,b)
+            if active is not None:
+                _hop_mask(s,reverse,edge_i,edge_j,filled,active)
+            inv,safe,product,h = _energy_products(s,x,r,a,pt,local,signed,b,active)
         if signed is not None:
             signed[0][b] += _jastrow(s,x)+signed[1]
             if not np.isfinite(signed[0][b].real):

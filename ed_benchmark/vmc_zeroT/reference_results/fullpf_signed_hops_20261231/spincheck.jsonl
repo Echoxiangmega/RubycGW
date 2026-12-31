@@ -1,0 +1,8 @@
+{"check": "dense", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 0, "wall": 5.686717206999674, "cpu": 1.3190173870000006}
+{"check": "check_hamiltonian", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 0, "wall": 0.11727481700017961, "cpu": 0.027566651000000775}
+{"check": "check_hamiltonian", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 1, "wall": 0.11261899500004802, "cpu": 0.02718381600000086}
+{"check": "dense", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 1, "wall": 3.23955151500013, "cpu": 1.1301206729999986}
+{"check": "dense", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 2, "wall": 3.6901015729999926, "cpu": 1.305603004}
+{"check": "check_hamiltonian", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 2, "wall": 0.04871054199975333, "cpu": 0.02443183099999935}
+{"check": "check_hamiltonian", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 3, "wall": 0.07313959600014641, "cpu": 0.032298571999998416}
+{"check": "dense", "sites": 216, "orbitals": 432, "maps": 36, "repeat": 3, "wall": 3.2177414920006413, "cpu": 1.3308812339999996}
