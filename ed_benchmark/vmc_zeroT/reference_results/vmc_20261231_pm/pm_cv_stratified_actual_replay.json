@@ -1,0 +1,46 @@
+{
+  "Ns": 144,
+  "energy_units": "total energy, not per site",
+  "heldout_independent_chain_folds": {
+    "slater_q8": [
+      {
+        "fold": 0,
+        "conditional_full": -50.914660954786235,
+        "uniform_mean": -50.91430130927168,
+        "stratified_mean": -50.915048005086994,
+        "uniform_sd": 0.015119771815093141,
+        "stratified_sd": 0.012333984713982097,
+        "correction_variance_reduction": 1.502739361607271
+      },
+      {
+        "fold": 1,
+        "conditional_full": -50.88123395000327,
+        "uniform_mean": -50.88169714935684,
+        "stratified_mean": -50.87981929678677,
+        "uniform_sd": 0.01676929602728741,
+        "stratified_sd": 0.01166489343129101,
+        "correction_variance_reduction": 2.066655612088866
+      }
+    ],
+    "pf_q24": [
+      {
+        "fold": 0,
+        "conditional_full": -50.89935861133422,
+        "uniform_mean": -50.90075670607986,
+        "stratified_mean": -50.899157705245294,
+        "uniform_sd": 0.024806340035076885,
+        "stratified_sd": 0.01677448700224502,
+        "correction_variance_reduction": 2.186889755782328
+      },
+      {
+        "fold": 1,
+        "conditional_full": -50.933574456608206,
+        "uniform_mean": -50.93246010403728,
+        "stratified_mean": -50.93303047964445,
+        "uniform_sd": 0.021949451793672033,
+        "stratified_sd": 0.016133351244561292,
+        "correction_variance_reduction": 1.8509648754919474
+      }
+    ]
+  }
+}

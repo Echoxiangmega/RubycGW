@@ -730,3 +730,64 @@ order 测量包括 Gram 全通道、密度、图和输出，CPU 20.05→12.14s�
 CPU 2.60/2.31倍；合法投影16样本的 K/lg_A1 quotient72 LC 与非 Γ
 (3/4,1/4)/none CO，CPU 1.16/1.14倍，投影数组逐位相同。
 这些都是关联测量速度而非训练迭代速度。
+
+### 下午追加：更大系统 CV 与可选自适应校正
+
+同一严格物理 K/lg_A1 投影的288-site、Nf=88、72 computed images
+固定 PAV 试验，2048 samples、32 chains，Q=6 images。
+Slater full CPU433.59→261.96s（1.66倍），同SE效率1.68倍；
+其精确 PF 嵌入的 full CPU600.19→385.32s（1.56倍），同SE效率1.61倍。
+后者是 Slater-equivalent PF 试验，**不是已训练 PF 基态**。配对的 CV−full
+分别 −4.49e−5±3.20e−5 与 −5.95e−6±2.69e−5 t/site。
+不含一次性 pilot，不是整个 VAP 任务。
+
+可另设 `AUTO_CORRECTION_FRACTION=1`：独立 pilot 以实际 CPU、残差二阶矩
+及独立链保守余量在 0.125/0.25/0.5（及用户设定的分数）中选校正比例，
+不变更已冻结的优化参数。默认固定校正比例仍是0.25，原 checkpoint 可续算。
+上述288 Slater 采用自适应 f=.125，同一 full pool 的 CPU434.78→233.10s
+（1.87倍），SE4.04e−4→4.10e−4、同精度 CPU 效率1.81倍，配对差
++2.44e−5±4.53e−5。是降复测计算量，不是减训练步。
+
+还可选 `CORRECTION_STRATA=4`：在每条固定链上按 |Qψ/Pψ−1| 分层，用独立
+pilot 残差确定各层预算，层内均匀无放回抽样，校正乘 (N_h/m_h)。
+每一层都有非零采样概率，条件均值严格与完整 P 一致，安全时才启用，
+不足时回到均匀校正。144 Slater/PF 的独立链交叉验证＋500次校正重抽样
+表明仅校正方差约缩小1.50–2.19倍，**全部能量方差**的预计改善更小
+（约1.02–1.12倍）；暂保持可选。实际144 Slater 自动和分层两条4096样本
+Slurm 暂停续算均执行，完整 P 重放相同随机流、末配置、dH/dV 计数；
+配对差 +1.12e−5±4.76e−5 与 +2.54e−5±3.36e−5。
+两者均不能声称能量偏移。正式竞争态仍建议用完整 P 独立复测确认。
+
+### 下午追加：PF 超导序的独立、可并行测量
+
+若本轮主要研究 LC/CO，可以把原 PF 训练 shell 的 `BASIS=off`（以及
+适用的 `ORDER_COMPETITION_ONLY=1`）设为跳过 pairing **测量**，不会删掉
+Pfaffian 变分波函数中的配对自由度。等低能竞争态确定，再单独对已冻结的
+PF 物理投影态计算 pair-RDM、n(k)、远距离与 connected vertex。
+新脚本可以把 16,384 次 order samples 分成4个独立链 shard：
+
+```bash
+# 示例：两个冻结 PF 候选，每个32条独立链、四个 shard
+jid=$(PLAN_PATH=results/pf_final_candidates.json OUT_ROOT=results/pf_pair_final \
+  PAIR_SAMPLES=16384 CHAINS=32 PAIR_SHARDS=4 PAIR_BASIS=ab \
+  PAIR_ORIGINS=2 sbatch --parsable --array=0-7 \
+  ed_benchmark/vmc_zeroT/slurm_remeasure_pf_pair_orders_cpu.sh)
+PLAN_PATH=results/pf_final_candidates.json OUT_ROOT=results/pf_pair_final \
+  PAIR_SHARDS=4 sbatch --dependency=afterok:$jid --array=0-1 \
+  ed_benchmark/vmc_zeroT/slurm_merge_pf_pair_orders_cpu.sh
+```
+
+候选下标 i 的 shard job index=i*PAIR_SHARDS+j。每个 shard 独立 RNG、完整
+链帧、精确 physical P、无 probes，已完成 shard 可以重复提交而不会重算。
+合并检验 model/参数 hash、RNG、basis/torus、链和样本数、二进制 payload，
+然后**连接完整链级 pair/rho/spatial blocks 后重新进行 discovery/holdout**
+及 Wick/vertex 分析，绝不平均各 shard 自己选出的最大特征值。
+最后运行
+`python ed_benchmark/vmc_zeroT/remeasure_pf_pair_orders.py collect --output results/pf_pair_final`
+生成 `pair_order_scan_default.csv`。图中建议优先看 `sc_m2_cv`、`sc_far_cv`
+及 connected 对应量和误差，不是仅看样本内最大 `sc_lambda_max`。
+实际 72-site 128 samples/8 chains，2 shard，独立测量与合并均成功，
+重复提交不重算，pair/rho/spatial 和 frame-major origin 逐位等于原 shard
+拼接，nk_sum=22、4条 discovery/4条 heldout；独立重新分析所有 SC 汇总
+数值通过。该未充分优化的72-site fixture只验证功能，不作为超导结论。
+并行 shards 的目标是缩短 wall，非减少总 CPU；大样本最后竞争态才需要。

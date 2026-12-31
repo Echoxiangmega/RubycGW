@@ -8,7 +8,7 @@ from remeasure_vmc_commuted_cv import setup,sampler,full_local,read,interaction_
 from fullpf_projected import ProjectedPool
 from fullpf_stats import energy_diagnostics
 
-def run(dest,out):
+def run(dest,out,save_values=None):
     cfg=read(dest/'config.json');c=cfg['candidate'];a=SimpleNamespace(**cfg)
     t,theta,sec,P,chart=setup(c,a.threads);V=c['model']['V'];Ns=t.g.Ns
     index=int(dest.name.split('_')[-1]);seedbase=int.from_bytes(hashlib.sha256(f'CV:{a.rng_seed}:{c["parameter_sha256"]}:{index}'.encode()).digest()[:8],'little')
@@ -38,6 +38,7 @@ def run(dest,out):
         exact_same_interaction_counts=counts is not None,full_cpu=cpu,full_wall=wall,full_sample_cpu=sample_cpu,full_H_cpu=H_cpu,full_roots=roots,
         CV_cpu=float(cv_times[1]),CV_wall=float(cv_times[0]),CV_exact_roots=int(cv_counts[0]),CV_cheap_roots=int(cv_counts[1]),
         measured_cpu_speedup=float(cpu/cv_times[1]),measured_CPU_efficiency_ratio=float(cpu/cv_times[1]*(data['full']['SE']/data['cv']['SE'])**2))
+    if save_values is not None:np.savez_compressed(save_values,full=full,chains=a.chains,endpoint=last)
     out.write_text(json.dumps(data,indent=2)+'\n');print(json.dumps(data,indent=2),flush=True)
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('candidate',type=Path);p.add_argument('output',type=Path);a=p.parse_args();run(a.candidate,a.output)
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('candidate',type=Path);p.add_argument('output',type=Path);p.add_argument('--save-values',type=Path,help='Optional local full-H replay pool for independent audit');a=p.parse_args();run(a.candidate,a.output,a.save_values)

@@ -1,0 +1,44 @@
+{
+  "sc_samples": 128,
+  "chains": 8,
+  "sc_origins_per_sample": 1,
+  "sc_heldout_chains": 4,
+  "sc_discovery_chains": 4,
+  "nk_sum": 22.0,
+  "sc_m2_cv": 0.013703661747581685,
+  "sc_m2_cv_error": 0.004683820600186636,
+  "sc_far_cv": 0.008034556368188946,
+  "sc_far_cv_error": 0.005618388824218561,
+  "computed_projection_images": 48,
+  "independent_shards": [
+    {
+      "shard": 0,
+      "identity": "c3dbd7efc25953a6dc1d4ccce7bf1db0f41aa8a5306e5d7f6f84ffc5c8ccf127",
+      "pair_blocks_sha256": "8792e5c9704c032cdc32b37309e10e7f21076290ec2a73af816bef4df2206607",
+      "seed": 2312123612,
+      "measurement_wall_seconds": 5.618312802000219,
+      "total_seconds": 6.158951155999603
+    },
+    {
+      "shard": 1,
+      "identity": "822bec6c7d92340c29008a2b1089a0a168900a3ed9b5e967729c99f6f40f7552",
+      "pair_blocks_sha256": "0aa2d754c2c0f12859c5faccfb3a1517348ba9d21582b57ad36864959e86e857",
+      "seed": 2258415167,
+      "measurement_wall_seconds": 4.23510384400015,
+      "total_seconds": 5.122542565999538
+    }
+  ],
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_A1",
+    "time_reversal": true,
+    "phase": 0.0,
+    "images": 48,
+    "gauge_compensated": true,
+    "gauge_signed_images": 24
+  },
+  "note": "Functional 72-site underoptimized source, no physical pairing claim; exact concatenated blocks, frame-major origins, holdout recomputation verified."
+}

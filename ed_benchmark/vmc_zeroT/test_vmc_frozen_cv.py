@@ -1,7 +1,7 @@
 import itertools
 import numpy as np
 from types import SimpleNamespace
-from remeasure_vmc_commuted_cv import corrected_frames,choose_frames
+from remeasure_vmc_commuted_cv import corrected_frames,choose_frames,fraction_predictions,choose_stratified_frames,stratum_variances,stratum_allocation
 def test():
  rng=np.random.default_rng(23);chains=8;frames=64
  index=np.tile(np.arange(128),4);rng.shuffle(index);cheap=rng.normal(size=128);exact=cheap+rng.normal(size=128)*.2
@@ -21,5 +21,22 @@ def test():
  for a,b in itertools.product(itertools.combinations(range(4),2),repeat=2):
   v,_=corrected_frames(p2,cc,ee,np.array([a,b]).T);allv.append(v.mean())
  np.testing.assert_allclose(np.mean(allv),ee[p2.index].mean(),rtol=0,atol=1e-14)
- print('PASS exact full-fraction replay and exhaustive independent-chain conditional HT mean')
+ p1=fraction_predictions(100,250,.083,.002,[.125,.25,.5])
+ fp2=fraction_predictions(100,250,.083,.8,[.125,.25,.5])
+ assert p1[0]['correction_fraction']==.125 and fp2[0]['correction_fraction']==.5
+ # Two strata per chain, choose one of first two and both in second.
+ # Exhaust all four independent rosters and exact inverse inclusion weights.
+ avg=[]
+ for i,j in itertools.product(range(2),repeat=2):
+  sel=np.array([[i,j],[2,2],[3,3]])
+  mult=np.array([[2.,2.],[1.,1.],[1.,1.]])
+  v,_=corrected_frames(p2,cc,ee,sel,mult);avg.append(v.mean())
+ np.testing.assert_allclose(np.mean(avg),ee[p2.index].mean(),rtol=0,atol=1e-14)
+ leak=np.arange(8).reshape(4,2)
+ assert stratum_allocation([2,2],[1.,9.],3).tolist()==[1,2]
+ for seed in range(8):
+  sel,mult=choose_stratified_frames(4,2,.75,leak,[1.,9.],np.random.default_rng(seed))
+  assert np.all(sel[0]<2) and np.all(sel[1:]==[[2,2],[3,3]])
+  np.testing.assert_array_equal(mult,[[2.,2.],[1.,1.],[1.,1.]])
+ print('PASS exact full-fraction replay, exhaustive uniform/stratified HT means and independent pilot fraction allocation')
 if __name__=='__main__':test()

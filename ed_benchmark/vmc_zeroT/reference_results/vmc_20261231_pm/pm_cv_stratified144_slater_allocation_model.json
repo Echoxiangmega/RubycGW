@@ -1,0 +1,106 @@
+[
+  {
+    "fraction": 0.0625,
+    "fold": 0,
+    "predicted_cost": 71.41801086174999,
+    "uniform_efficiency": 1.0495193033073722,
+    "stratified_efficiency": 1.1400993717205952,
+    "strata_allocation": [
+      1,
+      1,
+      1,
+      5
+    ]
+  },
+  {
+    "fraction": 0.0625,
+    "fold": 1,
+    "predicted_cost": 71.41801086174999,
+    "uniform_efficiency": 1.292238167556622,
+    "stratified_efficiency": 1.3821275225290015,
+    "strata_allocation": [
+      1,
+      1,
+      2,
+      4
+    ]
+  },
+  {
+    "fraction": 0.125,
+    "fold": 0,
+    "predicted_cost": 75.2530346825,
+    "uniform_efficiency": 1.2105951838154028,
+    "stratified_efficiency": 1.2828617386531975,
+    "strata_allocation": [
+      2,
+      2,
+      3,
+      9
+    ]
+  },
+  {
+    "fraction": 0.125,
+    "fold": 1,
+    "predicted_cost": 75.2530346825,
+    "uniform_efficiency": 1.3549442405904728,
+    "stratified_efficiency": 1.405649336888813,
+    "strata_allocation": [
+      3,
+      2,
+      3,
+      8
+    ]
+  },
+  {
+    "fraction": 0.25,
+    "fold": 0,
+    "predicted_cost": 82.923082324,
+    "uniform_efficiency": 1.231233456226722,
+    "stratified_efficiency": 1.2696275790546465,
+    "strata_allocation": [
+      4,
+      4,
+      5,
+      19
+    ]
+  },
+  {
+    "fraction": 0.25,
+    "fold": 1,
+    "predicted_cost": 82.923082324,
+    "uniform_efficiency": 1.2976322608618638,
+    "stratified_efficiency": 1.3238517351239196,
+    "strata_allocation": [
+      5,
+      4,
+      6,
+      17
+    ]
+  },
+  {
+    "fraction": 0.5,
+    "fold": 0,
+    "predicted_cost": 98.26317760700002,
+    "uniform_efficiency": 1.105760361494441,
+    "stratified_efficiency": 1.1250603323651975,
+    "strata_allocation": [
+      9,
+      10,
+      13,
+      32
+    ]
+  },
+  {
+    "fraction": 0.5,
+    "fold": 1,
+    "predicted_cost": 98.26317760700002,
+    "uniform_efficiency": 1.1262031476534795,
+    "stratified_efficiency": 1.1374477296697187,
+    "strata_allocation": [
+      11,
+      9,
+      12,
+      32
+    ]
+  }
+]

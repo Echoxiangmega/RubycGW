@@ -1,0 +1,106 @@
+[
+  {
+    "fraction": 0.0625,
+    "fold": 0,
+    "predicted_cost": 157.678414616,
+    "uniform_efficiency": 0.7284466734323496,
+    "stratified_efficiency": 0.9474861081123163,
+    "strata_allocation": [
+      1,
+      1,
+      2,
+      4
+    ]
+  },
+  {
+    "fraction": 0.0625,
+    "fold": 1,
+    "predicted_cost": 157.678414616,
+    "uniform_efficiency": 0.7424795591194518,
+    "stratified_efficiency": 0.9111508237014373,
+    "strata_allocation": [
+      1,
+      1,
+      1,
+      5
+    ]
+  },
+  {
+    "fraction": 0.125,
+    "fold": 0,
+    "predicted_cost": 168.592562988,
+    "uniform_efficiency": 0.9592713631063486,
+    "stratified_efficiency": 1.1620047393450015,
+    "strata_allocation": [
+      2,
+      2,
+      3,
+      9
+    ]
+  },
+  {
+    "fraction": 0.125,
+    "fold": 1,
+    "predicted_cost": 168.592562988,
+    "uniform_efficiency": 0.9713341542951677,
+    "stratified_efficiency": 1.1284803547269742,
+    "strata_allocation": [
+      2,
+      2,
+      3,
+      9
+    ]
+  },
+  {
+    "fraction": 0.25,
+    "fold": 0,
+    "predicted_cost": 190.420859732,
+    "uniform_efficiency": 1.0669859406316793,
+    "stratified_efficiency": 1.1980494675595723,
+    "strata_allocation": [
+      4,
+      4,
+      6,
+      18
+    ]
+  },
+  {
+    "fraction": 0.25,
+    "fold": 1,
+    "predicted_cost": 190.420859732,
+    "uniform_efficiency": 1.074168314839127,
+    "stratified_efficiency": 1.1703025683290127,
+    "strata_allocation": [
+      3,
+      4,
+      5,
+      20
+    ]
+  },
+  {
+    "fraction": 0.5,
+    "fold": 0,
+    "predicted_cost": 234.07745322,
+    "uniform_efficiency": 0.9955700851612739,
+    "stratified_efficiency": 1.0575200525570887,
+    "strata_allocation": [
+      9,
+      9,
+      14,
+      32
+    ]
+  },
+  {
+    "fraction": 0.5,
+    "fold": 1,
+    "predicted_cost": 234.07745322,
+    "uniform_efficiency": 0.9981217059976503,
+    "stratified_efficiency": 1.047526728992925,
+    "strata_allocation": [
+      8,
+      10,
+      14,
+      32
+    ]
+  }
+]

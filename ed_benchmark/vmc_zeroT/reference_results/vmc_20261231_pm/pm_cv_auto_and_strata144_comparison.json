@@ -1,0 +1,26 @@
+{
+  "pm_cv_auto_wrapper144": {
+    "partial_images": 24,
+    "fraction": 0.125,
+    "stratified_chunks": 0,
+    "E_per_site": -0.35277144899514584,
+    "SE": 0.0002807107367687371,
+    "cpu_seconds": 92.61626203899999,
+    "paired_delta": 1.1209629355528237e-05,
+    "paired_SE": 4.7579114981024545e-05
+  },
+  "pm_cv_strata_wrapper144": {
+    "partial_images": 16,
+    "fraction": 0.25,
+    "stratified_chunks": 2,
+    "E_per_site": -0.35275727214404373,
+    "SE": 0.0002891927481225049,
+    "cpu_seconds": 92.09362230899998,
+    "paired_delta": 2.5386480457630855e-05,
+    "paired_SE": 3.3632048414308416e-05
+  },
+  "full": {
+    "E_per_site": -0.35278265862450137,
+    "SE": 0.00027682942373929737
+  }
+}
