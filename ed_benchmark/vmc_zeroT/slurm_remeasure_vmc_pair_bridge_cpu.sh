@@ -24,4 +24,8 @@ else
     : "${SOURCE_A:?Set SOURCE_A or PLAN_PATH}" "${SOURCE_B:?Set SOURCE_B or PLAN_PATH}"
     args+=(--source-a "$SOURCE_A" --source-b "$SOURCE_B")
 fi
+if [[ -n "${V_VALUES:-}" ]];then
+    read -r -a values <<< "$V_VALUES"
+    args+=(--V-values "${values[@]}")
+fi
 python -u ed_benchmark/vmc_zeroT/remeasure_vmc_pair_bridge.py "${args[@]}"

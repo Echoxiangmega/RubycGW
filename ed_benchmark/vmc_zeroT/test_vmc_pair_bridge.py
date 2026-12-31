@@ -1,6 +1,6 @@
 """Exact finite-support bridge identity, disjoint support and jackknife check."""
 import numpy as np
-from remeasure_vmc_pair_bridge import pair_estimate,jackknife_pair
+from remeasure_vmc_pair_bridge import pair_estimate,jackknife_pair,jackknife_affine_pair,affine_at_v
 
 def establish(psi,H):
     f=psi*psi; e=np.zeros(len(psi));mask=f>0
@@ -26,6 +26,16 @@ def test_bridge_exact():
     j=jackknife_pair(d,e0[x],e1[x],n,32)
     assert abs(j['delta']-(m1-m0))<6*j['SE_delta']
     assert j['overlap']>0
+    # Same draws at all couplings: covariance of E and diagonal V slope
+    # must reproduce a fresh paired jackknife at every target V.
+    slope=np.array([0.,1.,2.,3.])[x]
+    mean,cov=jackknife_affine_pair(d,e0[x],e1[x],slope,n,32)
+    for dv in (-4.,-.4,0.,.1,1.5,17.):
+        a=jackknife_pair(d,e0[x]+dv*slope,e1[x]+dv*slope,n,32)
+        gap,se=affine_at_v(mean,cov,dv)
+        np.testing.assert_allclose([gap,se],[a['delta'],a['SE_delta']],atol=1e-11,rtol=1e-11)
+    assert np.linalg.eigvalsh(cov).min()>-1e-12
+    print('PASS affine energy slope, full paired jackknife covariance over V')
     try:pair_estimate(np.r_[np.full(8,-np.inf),np.full(8,np.inf)],np.ones(16),np.ones(16),8)
     except ValueError:pass
     else:raise AssertionError('Disjoint support must not yield a bridge estimate')

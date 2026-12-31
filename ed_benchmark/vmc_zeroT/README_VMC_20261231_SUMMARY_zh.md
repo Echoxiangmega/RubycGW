@@ -343,6 +343,24 @@ SOURCE_A=results/.../state_A SOURCE_B=results/.../state_B \
 OUT_ROOT=results/bridge_AB EVAL_SAMPLES=8192 \
 sbatch ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_pair_bridge_cpu.sh
 ```
+下午新增：同一组 frozen wavefunctions 可一次算出整个 V 区间的**配对能差**
+及误差，不需对每个 V 重新算投影局域能。把 `V_VALUES="3.6 3.8 4 4.2"`
+加在同一 bridge sbatch 前即可。源态也允许各自在不同 V 优化所得（但
+必须有相同 hopping graph、粒子数等），先把两态局域能转换到相同参考 V，
+再比较。缓存每个配置的三角形相邻占据对数 D，利用
+E_ψ(V)=E_ψ(Vref)+(V−Vref)⟨D⟩_ψ。在每个 delete-chain jackknife 中
+同时求 E_A,E_B,D_A,D_B 的全 4×4 协方差，因此跨 V 的能差 SE
+不把截距和斜率当成独立。样本池首次生成以后，用相同 SOURCE_A/B、
+OUT_ROOT 及采样参数只调整 V_VALUES 即可重绘/重新生成
+frozen_V_pair.csv（旧 cache 无 D，需新 OUT_ROOT）。不等于新 V 的重新
+优化能量，也不跨不同物理模型比较。低重叠时仅给各自独立统计。
+72-site 不同 source V 功能例（2048 samples/state，2 CPU）Slater 和 PF
+均跑通，overlap .99223/.99346；Slater 原采样+评估 40.62s，缓存重新
+生成9个 V 值 4.63s（含 Python 启动，机器负载不同），无需新的投影评估。
+PF 原采样+评估 56.68s。单位测试与直接逐 V jackknife 一致至1e−11。
+原例波函数仅做很少步骤，不能用于判断物理基态。数据见
+reference_results/slater_symmetry_speedups_20261231/pm_bridge72_*。
+
 若有 frozen plan，也可用 PLAN_PATH、INDEX_A、INDEX_B。结果保留
 各自独立估计、bridge 差值误差及概率重叠；重叠不够时不报告
 不可靠的 bridge 差值。
