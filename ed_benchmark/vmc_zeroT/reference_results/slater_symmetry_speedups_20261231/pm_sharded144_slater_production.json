@@ -1,0 +1,206 @@
+[
+  {
+    "mode": "single",
+    "wall_seconds": 411.2589800410001,
+    "cpu_seconds": 382.92208600000004,
+    "cpus": 1,
+    "summary": {
+      "candidate": {
+        "run_dir": "144-site mature signed M/sg_A1 real Slater, 72-site Bloch chart",
+        "ansatz": "slater",
+        "seed": "lc_opposite",
+        "model": {
+          "Ns": 144,
+          "Nf": 44,
+          "t": 1.0,
+          "t1": -0.5,
+          "t2": 0.5,
+          "V": 4.0,
+          "backflow": "bond",
+          "jastrow_shells": 4
+        },
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": true,
+          "phase": 1.5707963267948966,
+          "images": 96,
+          "gauge_compensated": true,
+          "gauge_signed_images": 48
+        },
+        "parameter_sha256": "b4f7622af1ca81ae9b20b00af97efea9a1710665285341a458b44693863d01f7",
+        "prior_E_per_site": -0.3531986557643103,
+        "prior_error_per_site": 0.0002373877674253914,
+        "LC": null,
+        "CO": null,
+        "restricted_chart": true,
+        "restricted_periodic72": false,
+        "index": 0,
+        "reason": [
+          "signed_real_A1_LC_long_sweep"
+        ]
+      },
+      "samples": 16384,
+      "chunk_samples": 4096,
+      "chains": 32,
+      "micro": 124,
+      "seed": 828693811,
+      "thin": 2,
+      "burn": 96,
+      "raw_burn": 64,
+      "global_probability": 0.01,
+      "balanced_probability": 0.0,
+      "correction_span": 1,
+      "threads": 1,
+      "physical_projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "computed_images": 48,
+      "method": "independent_exact_energy",
+      "with_v_slope": true,
+      "E_per_site": -0.35292021303242144,
+      "E_imag_per_site": 0.0,
+      "E_per_site_error": 0.0001445332580039614,
+      "block_error_per_site": 0.00012340850543622253,
+      "variance_per_site": 0.030320443958561087,
+      "elapsed_seconds": 408.57978953199995,
+      "energy_chain_frames": 512,
+      "energy_independent_chains": 32,
+      "energy_chain_error": 0.02081278915257044,
+      "energy_ess_estimate": 10080.080190045099,
+      "energy_split_rhat": 1.0005874203868177,
+      "dE_dV_per_site": 0.007522159152560764,
+      "dE_dV_error_per_site": 9.371654475340368e-05,
+      "slope_ess": 5515.2227150258495,
+      "slope_rhat": 1.0052093636109716
+    }
+  },
+  {
+    "mode": "sharded",
+    "wall_seconds": 273.82564740099997,
+    "cpu_seconds": 573.114824,
+    "cpus": 4,
+    "summary": {
+      "candidate": {
+        "run_dir": "144-site mature signed M/sg_A1 real Slater, 72-site Bloch chart",
+        "ansatz": "slater",
+        "seed": "lc_opposite",
+        "model": {
+          "Ns": 144,
+          "Nf": 44,
+          "t": 1.0,
+          "t1": -0.5,
+          "t2": 0.5,
+          "V": 4.0,
+          "backflow": "bond",
+          "jastrow_shells": 4
+        },
+        "projection": {
+          "q": [
+            0.0,
+            0.5
+          ],
+          "point": "sg_A1",
+          "time_reversal": true,
+          "phase": 1.5707963267948966,
+          "images": 96,
+          "gauge_compensated": true,
+          "gauge_signed_images": 48
+        },
+        "parameter_sha256": "b4f7622af1ca81ae9b20b00af97efea9a1710665285341a458b44693863d01f7",
+        "prior_E_per_site": -0.3531986557643103,
+        "prior_error_per_site": 0.0002373877674253914,
+        "LC": null,
+        "CO": null,
+        "restricted_chart": true,
+        "restricted_periodic72": false,
+        "index": 0,
+        "reason": [
+          "signed_real_A1_LC_long_sweep"
+        ]
+      },
+      "micro": 124,
+      "thin": 2,
+      "burn": 96,
+      "raw_burn": 64,
+      "global_probability": 0.01,
+      "balanced_probability": 0.0,
+      "correction_span": 1,
+      "physical_projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "computed_images": 48,
+      "with_v_slope": true,
+      "method": "independent_exact_energy_merged_shards",
+      "samples": 16384,
+      "chains": 32,
+      "shard_count": 4,
+      "shard_seeds": [
+        828693811,
+        2586913926,
+        2878108132,
+        3972237270
+      ],
+      "shard_identities": [
+        "537d8442d7efd8e8c8d4024a5155c24ada080b23f2443461a1b16ded6f06ec19",
+        "db3f6379c08ef3369ad66b3e4dd34038e8e110ad7b6c80cf0ffcbda55b94e211",
+        "779b16a28b62cd0e92909fd4620a83a7c4825c0ea241927959d1e939885a5e08",
+        "38eb37dd250b7ea55c083f8c3bb069f33c25bdfff47e71c1e6bd279569d14d9e"
+      ],
+      "shard_threads": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "shard_chains": 8,
+      "shard_samples": 4096,
+      "shard_chunk_samples": 1024,
+      "frames_per_chain": 512,
+      "merge_layout": "frame_major_chain_columns",
+      "E_per_site": -0.35300624437979466,
+      "E_imag_per_site": 0.0,
+      "E_per_site_error": 0.00012272271155621295,
+      "block_error_per_site": 0.00012254500974055764,
+      "variance_per_site": 0.027255030971989305,
+      "shard_elapsed_seconds": [
+        240.82002323000006,
+        270.40906376600014,
+        222.36525590199994,
+        232.67894189699996
+      ],
+      "sum_shard_elapsed_seconds": 966.2732847950001,
+      "max_shard_elapsed_seconds": 270.40906376600014,
+      "energy_chain_frames": 512,
+      "energy_independent_chains": 32,
+      "energy_chain_error": 0.017672070464094664,
+      "energy_ess_estimate": 12567.84485724085,
+      "energy_split_rhat": 1.0001818108707912,
+      "dE_dV_per_site": 0.007643381754557292,
+      "dE_dV_error_per_site": 7.67597893445879e-05,
+      "slope_ess": 8150.833025867733,
+      "slope_rhat": 1.0028592998566648
+    }
+  }
+]

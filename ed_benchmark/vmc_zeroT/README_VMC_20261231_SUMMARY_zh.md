@@ -358,6 +358,13 @@ collect/frozen-v，并不是可以继续采样的单个链状态。实际 72-sit
 8192-sample 四分片（8 chains/shard），第一片暂停后续算、合并、
 跨 V 能量全部实际通过，保留32条链256 frames/chain。该例为功能
 验证，不能把四任务用额外 CPU 的并行耗时误说成单核算法提速。
+实际成熟 144-site signed M/sg_A1 实 Slater（48 computed images），
+16384 样本、32 chains、sweep124、thin2：单1 CPU wall 411.26s，
+四个独立各1 CPU shard 并行 wall 273.83s（1.50 倍；共享机器有其它
+任务，CPU 总工作量382.92→573.11s，不能视为单核提速）。
+E/site −.352920(145) 对 −.353006(123)，差在合并统计误差内；
+合并 ESS10080→12568、Rhat 1.00059→1.00018 是这次独立随机流
+的实测，并不保证每次 ESS 上升。见 pm_sharded144_slater_production.json。
 
 近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
@@ -384,6 +391,13 @@ frozen_V_pair.csv（旧 cache 无 D，需新 OUT_ROOT）。不等于新 V 的重
 PF 原采样+评估 56.68s。单位测试与直接逐 V jackknife 一致至1e−11。
 原例波函数仅做很少步骤，不能用于判断物理基态。数据见
 reference_results/slater_symmetry_speedups_20261231/pm_bridge72_*。
+进一步用成熟144 signed Slater V=3.9 冻结父态及6步更新态
+4096 samples/state 测到 overlap .998949。在共同 V=3.9
+配对更新态−父态 = −0.000233710±0.000021389 t/site；
+同一抽样的两份独立均值差 +0.000265142±0.000285544，符号
+甚至相反且误差大13.35倍。一次能量和斜率估计在3.6→4内差值
+仍从−.0002311到−.0002346；只说明这两个冻结态，不是每个 V
+重新优化或相竞争全局结论。见 pm_bridge144_slater_scan.csv。
 
 若有 frozen plan，也可用 PLAN_PATH、INDEX_A、INDEX_B。结果保留
 各自独立估计、bridge 差值误差及概率重叠；重叠不够时不报告
