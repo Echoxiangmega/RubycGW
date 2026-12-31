@@ -84,5 +84,29 @@ def test_paths():
         print('PASS: stage-wise seed switching, fixed final seed, two V, TR incompatibility, hash validation')
 
 
+def test_strict_sector_ancestry():
+    from collect_fullpf_symmetry_stages import sector_candidates,select_global
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp);folder=root/'sector_search'/'g001';raw=root/'raw'
+        q=[0.,.5];point='sg_A1';rows=[]
+        for kind,level,E,tr,sha in [('raw','raw',-.32,False,'r'),('complex','sector_vap',-.36,False,'c'),('real','time_reversal',-.35,True,'t')]:
+            path=raw if kind=='raw' else folder/kind
+            path.mkdir(parents=True)
+            write(path/'config.json',dict(projection=None if kind=='raw' else dict(q=q,point=point,time_reversal=tr,phase=0.)))
+            rows.append(dict(level=level,run_dir=str(path),measurement_dir=str(path),raw_dir=str(raw),parameter_sha256=sha,
+                E_per_site=E,seed='LC',sector=point,E_per_site_error=.001))
+        outcomes=[dict(state=r['run_dir'],measurement=r['measurement_dir'],E_per_site=r['E_per_site']) for r in rows[1:]]
+        write(folder/'sector_result.json',dict(complete=True,best=outcomes[0],results=outcomes,best_full_symmetry=outcomes[1],
+             spec=dict(raw=str(raw),raw_sha='r',sector=dict(q=q,point=point,real_sector=True))))
+        w=[dict(kind='all_sector_vap',complete=True,path=str(folder/'symmetry_stages.json'),rows=rows[:2]),
+           dict(kind='all_sector_vap',complete=True,path=str(folder/'tr_trajectory_0'/'symmetry_stages.json'),rows=rows)]
+        warnings=[]
+        obs=sector_candidates(w,warnings);strict=sector_candidates(w,warnings,strict=True)
+        assert not warnings and obs[0]['best']['run_dir']==str(folder/'complex') and strict[0]['best']['run_dir']==str(folder/'real')
+        _,fixed,_,_,_=select_global(strict)
+        assert [r['level'] if r else None for r in fixed]==['raw','sector_vap','time_reversal',None,'time_reversal']
+    print('PASS strict winner follows actual real sibling even when complex observed energy is lower')
+
 if __name__=='__main__':
     test_paths()
+    test_strict_sector_ancestry()

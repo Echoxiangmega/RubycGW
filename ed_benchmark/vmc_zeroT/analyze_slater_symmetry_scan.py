@@ -6,6 +6,29 @@ from pathlib import Path
 import numpy as np
 from run_unrestricted_vmc import write_csv
 
+def strict_lineage(rows,chosen):
+    """Trace the actual parent checkpoints of the strict VMC winner.
+    Stop at raw (a previous V raw continuation is not a symmetry step).
+    Never replace a missing parent by a different phase or seed.
+    """
+    lookup={str(Path(r['run_dir']).resolve()):r for r in rows}
+    if chosen is None:return [],False
+    path=str(Path(chosen['run_dir']).resolve());seen=set();out=[];missing=False
+    while path not in seen:
+        seen.add(path);r=lookup.get(path)
+        if r is None:
+            missing=True;break
+        out.append(r)
+        if r.get('level')=='raw':break
+        try:conf=json.loads((Path(path)/'config.json').read_text())
+        except (OSError,ValueError):missing=True;break
+        parent=conf.get('source_run')
+        if not parent:missing=True;break
+        parent_path=str(Path(parent).resolve())
+        if parent_path in seen:missing=True;break
+        path=parent_path
+    return list(reversed(out)),missing
+
 def collect(root):
     root=Path(root).resolve();dest=root/'scan';dest.mkdir(parents=True,exist_ok=True)
     with (dest/'.lock').open('a') as lock:
@@ -35,11 +58,13 @@ def collect(root):
                 if cc:best.append(dict(min(cc,key=lambda r:r['E_per_site']),selection=name))
         write_csv(dest/'best_per_seed.csv',best)
         from vmc_symmetry_selection import completed_selection
+        from vmc_sector_coverage_summary import coverage_model,write_summary
         coverage=[];final_paths=set();strict_paths=set()
         for p in sorted(root.rglob('raw_sector_screen.json')):
             try:
                 d=json.loads(p.read_text());c=json.loads((p.parent/'sector_coverage.json').read_text())
             except (OSError,ValueError):continue
+            model_metadata=coverage_model(d.get("raw"));family="signed" if d.get("identity",{}).get("gauge_sectors") or any(str(x.get("id","")).startswith("g") for x in d.get("sectors",[])) else "ordinary"
             scheduled=set(c.get('scheduled',[]))
             partners={x['tr_partner']:x['id'] for x in c.get('shortlist',[]) if x.get('tr_partner') not in (None,x['id']) and x['tr_partner'] not in scheduled}
             for r in d.get('sectors',[]):
@@ -62,10 +87,12 @@ def collect(root):
                             optim_status='TR_equivalent_not_independently_optimized'
                             sector_best=dict(E_per_site=tr.get('E_per_site'),state=str(info.parent));status='complex_TR_pair'
                         else:optim_status='TR_partner_pending_or_legacy'
-                coverage.append(dict(full_symmetry_status=status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),
+                coverage.append(dict(**model_metadata,projector_family=family,raw=d.get("raw"),full_symmetry_status=status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),best_full_symmetry_state=(strict or {}).get("state"),
                     V=d['V'],seed=d['seed'],scheduled=r['id'] in scheduled,optimization_status=optim_status,tr_equivalent_to=partner,
                     complete=finished.get('complete',False),best_E_per_site=sector_best.get('E_per_site'),best_state=sector_best.get('state'),**r))
-        if coverage:write_csv(dest/'sector_search_coverage.csv',coverage)
+        if coverage:
+            write_csv(dest/'sector_search_coverage.csv',coverage)
+            write_summary(dest,coverage)
         final=[r for r in rows if str(Path(r['run_dir']).resolve()) in final_paths]
         final_byseed=[]
         for v,s in groups:
@@ -146,22 +173,37 @@ def collect(root):
             fig.savefig(dest/f'energy_vs_order_V{V:g}.png',dpi=180);plt.close(fig)
             # The original user's stage-wise and fixed-final-seed LC–CO paths.
             levs=['raw','sector_vap','time_reversal','release'];vrows=[r for r in rows if r['V']==V]
-            win=min(vrows,key=lambda r:r['E_per_site'])
-            finished=[r for r in final_byseed if r['V']==V]
-            chosen=min(finished,key=lambda r:r['E_per_site']) if finished else None
-            fixed=[] if chosen is None else [r for r in vrows if r['seed']==chosen['seed'] and (r['level']=='raw' or r['sector_id']==chosen['sector_id'])]
-            for label,data in [('stage_winners',vrows),('fixed_final',fixed)]:
+            chosen=next((r for r in strict_wins if r['V']==V),None)
+            fixed,missing_parent=strict_lineage(vrows,chosen)
+            stage_best=[]
+            for lev in levs:
+                subset=[r for r in vrows if r['level']==lev]
+                if subset:stage_best.append(min(subset,key=lambda r:r['E_per_site']))
+            if fixed:
+                write_csv(dest/f'fixed_strict_lineage_V{V:g}.csv',fixed)
+            else:
+                path=dest/f'fixed_strict_lineage_V{V:g}.csv'
+                if path.exists():path.unlink()  # never leave a stale winner path
+            for label,data in [('stage_winners',stage_best),('fixed_final',fixed)]:
                 fig,ax=plt.subplots(figsize=(6,5));pts=[]
-                for lev in levs:
-                    subset=[r for r in data if r['level']==lev]
-                    if not subset:continue
-                    r=min(subset,key=lambda r:r['E_per_site'])
+                for r in data:
                     try:x,y=(float(r[k]) for k,_ in fields[:2])
                     except (ValueError,KeyError):continue
-                    pts.append((x,y));ax.scatter(x,y,label=lev+' '+r['seed'])
-                if len(pts)>1:ax.plot(*zip(*pts),color='.6')
-                if label=='fixed_final' and not pts:ax.text(.5,.5,'No completed sector candidate yet',transform=ax.transAxes,ha='center')
-                ax.set(xlabel='LC opposite (intertriangle)',ylabel='CO full (intertriangle)',title=f'V/t={V:g} {label}');
+                    pts.append((x,y))
+                    def error(key):
+                        try:
+                            v=float(r.get(key+'_error'));return v if np.isfinite(v) and v>=0 else None
+                        except (TypeError,ValueError):return None
+                    ax.errorbar(x,y,xerr=error(fields[0][0]),yerr=error(fields[1][0]),fmt='o',
+                                capsize=2,label=r['level']+' '+r['seed'])
+                for xy1,xy2 in zip(pts,pts[1:]):
+                    if xy1!=xy2:
+                        ax.annotate('',xy=xy2,xytext=xy1,arrowprops={'arrowstyle':'->','color':'.5','shrinkA':5,'shrinkB':5})
+                if label=='fixed_final':
+                    if not pts:ax.text(.5,.5,'No fully symmetry-resolved winner yet',transform=ax.transAxes,ha='center')
+                    elif missing_parent:ax.text(.02,.02,'Earlier parent not measured',transform=ax.transAxes,ha='left',fontsize=8)
+                title=f'V/t={V:g} '+('actual strict winner lineage' if label=='fixed_final' else 'lowest energy at each stage')
+                ax.set(xlabel='LC opposite (intertriangle)',ylabel='CO full (intertriangle)',title=title)
                 if pts:ax.legend()
                 fig.tight_layout();fig.savefig(dest/f'{label}_V{V:g}.png',dpi=170);plt.close(fig)
         return rows

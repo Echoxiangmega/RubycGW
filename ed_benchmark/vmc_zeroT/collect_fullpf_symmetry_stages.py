@@ -117,7 +117,7 @@ def select(workflows):
 GLOBAL_LEVELS=['raw','sector_vap','time_reversal','release','final_best']
 
 
-def sector_candidates(workflows,warnings):
+def sector_candidates(workflows,warnings,strict=False):
     by_candidate=defaultdict(list)
     for w in workflows:
         if w.get('kind')!='all_sector_vap' or not w['complete']:
@@ -136,7 +136,11 @@ def sector_candidates(workflows,warnings):
         if coverage and folder.name not in coverage.get('scheduled',[]):
             warnings.append(f'Excluded non-shortlisted sector: {folder}')
             continue
-        best=result.get('best') or {}
+        if strict:
+            from vmc_symmetry_selection import completed_selection
+            best,status=completed_selection(result)
+            if best is None:continue
+        else:best=result.get('best') or {}
         spec=result.get('spec') or {}
         if not best.get('state') or not finite(best.get('E_per_site')):
             warnings.append(f'Missing best checkpoint: {folder}')
@@ -155,7 +159,7 @@ def sector_candidates(workflows,warnings):
                         and Path(r['measurement_dir']).resolve()==Path(best['measurement']).resolve()):
                     matching.append((w,i))
         if not matching:
-            warnings.append(f'Best checkpoint has no verified ancestry: {folder}')
+            warnings.append(f'{'Strict' if strict else 'Best'} checkpoint has no verified ancestry: {folder}')
             continue
         # The same complex ancestor appears in both real-component paths.
         # Keep a single actual prefix for the winning checkpoint.
@@ -202,16 +206,27 @@ def plot(path,points,levels,counts,xkey,ykey,title,subtitle):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     fig,ax=plt.subplots(figsize=(7.1,6.1))
-    coords=[]
+    coords=[];seen={}
     for i,r in enumerate(points):
         if r is None or not finite(r.get(xkey)) or not finite(r.get(ykey)):
             coords.append(None); continue
         x,y=r[xkey],r[ykey]; coords.append((x,y))
-        xe=r.get(xkey+'_error'); ye=r.get(ykey+'_error')
-        ax.errorbar(x,y,xerr=xe if finite(xe) else None,yerr=ye if finite(ye) else None,
-                    fmt='o',color=f'C{i}',ms=8,capsize=2,zorder=3,
-                    label=f"{i}: {levels[i]} | {label(r)} (n={counts[i]})")
-        ax.annotate(str(i),(x,y),xytext=(7,7),textcoords='offset points',color=f'C{i}',fontsize=10)
+        key=(r.get('run_dir'),r.get('parameter_sha256'),r.get('measurement_dir'))
+        repeated=seen.get(key) if key[0] else None
+        if repeated is not None:
+            # final_best can be the identical measured checkpoint as an
+            # earlier milestone; show a star rather than overlapping labels
+            # and superposing the same error bars.
+            ax.scatter(x,y,marker='*',s=170,facecolors='none',edgecolors=f'C{i}',linewidths=1.5,zorder=4,
+                       label=f"{i}: {levels[i]} = {repeated} | {label(r)}")
+            ax.annotate(f'{i}={repeated}',(x,y),xytext=(8,-16),textcoords='offset points',color=f'C{i}',fontsize=9)
+        else:
+            seen[key]=i
+            xe=r.get(xkey+'_error'); ye=r.get(ykey+'_error')
+            ax.errorbar(x,y,xerr=xe if finite(xe) else None,yerr=ye if finite(ye) else None,
+                        fmt='o',color=f'C{i}',ms=8,capsize=2,zorder=3,
+                        label=f"{i}: {levels[i]} | {label(r)} (n={counts[i]})")
+            ax.annotate(str(i),(x,y),xytext=(7,7),textcoords='offset points',color=f'C{i}',fontsize=10)
     for prev,now in zip(coords,coords[1:]):
         if prev is not None and now is not None and prev!=now:
             ax.annotate('',xy=now,xytext=prev,arrowprops=dict(arrowstyle='->',lw=1.5,color='.4',
@@ -220,7 +235,11 @@ def plot(path,points,levels,counts,xkey,ykey,title,subtitle):
     if missing:
         ax.text(.02,.02,'Not available: '+', '.join(missing),transform=ax.transAxes,
                 ha='left',va='bottom',fontsize=8,color='.4',wrap=True)
-    ax.set(xlabel=xkey,ylabel=ykey,title=title)
+    names={"competition_LC_opposite_intertriangle_qmax":"LC opposite (intertriangle)",
+           "competition_LC_same_intertriangle_qmax":"LC same (intertriangle)",
+           "competition_CO_full_intertriangle_qmax":"CO full (intertriangle)",
+           "competition_CDW_full_intertriangle_qmax":"CDW full (intertriangle)"}
+    ax.set(xlabel=names.get(xkey,xkey),ylabel=names.get(ykey,ykey),title=title)
     ax.grid(alpha=.22)
     if ax.get_legend_handles_labels()[0]:
         ax.legend(fontsize=8,loc='best')
@@ -314,6 +333,20 @@ def main(argv=None):
                  info+(' | winner: '+label(chosen['best']) if chosen else ' | no completed candidate')
                  +'; absent/later stages are NA; final_best repeats the selected checkpoint')
             table(out/'symmetry_trajectory.csv',GLOBAL_LEVELS,winners,fixed,counts,gaps,a.x_order,a.y_order,len(candidates))
+            # Separate strict real-TR/nonself-TR-pair winner; an observed
+            # lower complex sibling is not silently substituted for it.
+            strict_candidates=sector_candidates(workflows,warnings,strict=True)
+            out_strict=dest/'strict_sector_winners'/f'model_{family}'/('V_'+f'{v:g}')
+            out_strict.mkdir(parents=True,exist_ok=True)
+            sw,sf,sc,sg,chosen_strict=select_global(strict_candidates)
+            info=f'{len(strict_candidates)} completed verified strict candidates; missing sectors are not excluded'
+            plot(out_strict/'lowest_each_symmetry_LC_CO.png',sw,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
+                 f'V={v:g}: lowest energy at each milestone among resolved candidates',info+'; seed may change')
+            plot(out_strict/'final_winner_seed_LC_CO.png',sf,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
+                 f'V={v:g}: fully symmetry-resolved winner ancestry',
+                 info+(' | strict winner: '+label(chosen_strict['best']) if chosen_strict else ' | no fully resolved candidate')
+                 +'; missing milestones are NA')
+            table(out_strict/'symmetry_trajectory.csv',GLOBAL_LEVELS,sw,sf,sc,sg,a.x_order,a.y_order,len(strict_candidates))
         (dest/'warnings.txt').write_text('\n'.join(warnings)+'\n' if warnings else 'No incomplete or invalid workflow manifests.\n')
         print(f'[symmetry scan] {len(groups)} V/model groups; {len(warnings)} warnings; {dest}',flush=True)
     return groups

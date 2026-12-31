@@ -139,6 +139,12 @@ CO Rhat 仍大于1.15，所以不能仅据能量误差判断关联收敛。
 −0.353581 t/site；相对较低母态的名义成本仅 0.000155±0.000151
 t/site（误差按独立估计），这是两态线性张成空间的有限尺寸试探态，
 不是新的单个 PF 优化态或真基态。
+同 Q/sg_A1 的实际 Slater 与 PF 两个已优化实态另做8192/state
+bridge：PF−Slater = −0.000708±0.000108 t/site，重叠 .980、
+差值 SE 比独立估计缩小3.15倍。此 Slater 是 restricted chart、
+PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低，
+不能把它当作所有 seed 或两种方法的普遍能量排序。
+
 这是有限系统 LC 对称恢复双态的强证据，不是排除别的低能 seed/sector
 或证明热力学长程序。详细数值见 README_GAUGE_SECTORS_zh.md。
 
@@ -152,9 +158,25 @@ t/site（误差按独立估计），这是两态线性张成空间的有限尺�
 
 | Ns/route | Slater 秒/步 | PF 秒/步 | PF/Slater |
 |---|---:|---:|---:|
+|72 raw, 72-site chart|2.93|6.37|2.17|
+|72 K/lg_A2, 72 images|42.86|68.70|1.60|
+|144 raw, chart|8.13|26.09|3.21|
+|144 M/lg_A1, chart, 24 images|48.36|72.73|1.50|
+|144 M/sg_B1, chart, 48 images|68.83|94.78|1.38|
+|144 raw, full space|10.98|24.72|2.25|
+|144 M/lg_A1, full space, 48 images|96.94|127.87|1.32|
 |288 raw, chart|22.15|56.34|2.54|
 |288 K/lg_A1, chart, 72 computed images|581.85|778.23|1.34|
 |288 K/lg_A1, chart, CONTROL_SUBSET=2048|442.69|656.30|1.48|
+
+以上同源基准 72 使用已做40 raw steps 的 LC fixture、其独立 raw
+能量已验证；不是额外求得的收敛物理态。72/144/288 所有 matched
+pairs 的样本 endpoint hash 完全一致，初始能量差小于数值精度。
+Slater 最明显的优势在 raw（约2.2–3.2倍）；恢复对称性后
+真实投影图像本身主导成本，所以不能将 raw 倍率外推到整个任务。
+在144实际默认 full-space Slater 路线，raw 2.25倍、普通投影
+1.32倍，不能把这些与 chart 数值混为一谈。
+
 
 在 144 的独立参数化对照，Slater raw 22.76→15.28s；同一非零
 Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
@@ -187,6 +209,12 @@ order 测量，以及可选的 CONTROL_SUBSET_SAMPLES，而非牺牲 SR 方向�
 实际能量训练与慢 CO 相关的采样可分开：建议先以 RAW_SWEEP_SIZE=55、
 VAP_SWEEP_SIZE=124、ORDER_SWEEP_SIZE=248（尤其 CO 混合慢时）做
 独立对照，保留 ESS/Rhat；不能把削减 sweep 当作无损提速。
+另一个实际144固定态4096 sample 的 chain-count 比较（16/32/64/128）
+表明增加到128条链不等同于更好混合：每链帧数降到32，burn 成本
+增加，若干 CO 对角代理 Rhat 升至1.25–1.49；16–32链在这两个
+状态的采样效率更好。8192 train 默认32链合理，最终误差以实际
+ESS/Rhat及完整 LC/CO/CDW 独立测量为准，对角代理不能替代 LC。
+
 `PROBES` 审核可用 benchmark_pf_image_probes.py 独立重复。
 另测试 determinant 低秩 lemma、L1 guard、rank4 展开、共享行权重；
 虽精确，但144/288投影提速不稳定，没有替换生产内核。
@@ -203,6 +231,13 @@ README 记录实际数值和反例。无需盲目加 CPU 或采样接受率。
 OUT_ROOT=results/slater_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_slater_symmetry_cpu.sh
 OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf_symmetry_cpu.sh
 ```
+两个 analyzer 新增 sector_coverage_by_V.csv、sector_coverage_totals.csv
+及 sector_missing_by_V.csv，区分 signed/ordinary、已优化/精确 TR
+伙伴/未完成标签，附缺失 label 的最强 raw/PAV 来源。Slater 的
+fixed_final_V*.png 只取最终严格恢复的最低能态真实父链；
+PF 增加 scan/symmetry_paths/strict_sector_winners/，与原 observed
+winner 轨迹分开。不凭空补齐未实际计算的阶段。
+
 新输出 strict_full_symmetry_winners.csv 和 strict_full_symmetry_per_seed.csv
 只列实际全部适用空间/TR 恢复结果；保留旧 observed/final best 作为
 有限步变分上界。energy_vs_order_all_V.png 以同一归一化比较 raw、最优

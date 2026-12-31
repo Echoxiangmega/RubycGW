@@ -749,3 +749,21 @@ SOURCE=results/.../release OUT_ROOT=results/quantum_check \
 ```
 `--plan` 和 `--index` 读取冻结能量复测计划。原始参数
 哈希与 projector 均需匹配，使用真实 chart quotient，不改变源文件。
+
+
+### 分扇区覆盖及实际祖先轨迹
+
+两种 ansatz 的分析脚本均输出 `sector_coverage_by_V.csv`（相同
+模型和 signed/ordinary family 分组的每个物理 Q/irrep），
+`sector_coverage_totals.csv`（已严格覆盖、待完成、缺失 labels）
+及 `sector_missing_by_V.csv`（缺失 label 的最强 raw support 或
+最低已分辨 PAV 来源）。TR 共轭 checkpoint 计为严格覆盖，不是
+独立训练或额外的独立 MC 统计。物理 labels 数不等于 TR-distinct
+随机种子数；有覆盖也不代表已经找到全局真基态。
+
+Slater `fixed_final_V*.png` 现在只选择严格恢复后实际最低能态，
+从其 source_run 追溯 raw/复 VAP/实 TR/release 的真实祖先；
+`fixed_strict_lineage_V*.csv` 给出每点数据。没有严格完成的态
+时不会用能量更低的未取实复态代替，也不混入另一个实相位的低能
+checkpoint。PF 保留原 observed winner 图，另输出
+`scan/symmetry_paths/strict_sector_winners/` 的严格同类祖先图。

@@ -1,0 +1,219 @@
+{
+  "slater_quantum_pipeline72": [
+    {
+      "geometry": "fullpf72",
+      "L1": "1",
+      "L2": "1",
+      "Ns": "72",
+      "Nf": "22",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "ansatz": "slater",
+      "projector_family": "signed",
+      "V": "4.0",
+      "screened_physical_labels": "36",
+      "strict_covered_labels": "2",
+      "missing_strict_labels": "34",
+      "independently_optimized_labels": "1",
+      "pending_labels": "0",
+      "coverage_fraction": "0.05555555555555555",
+      "caveat": "Coverage of physical labels from screened raw states; not proof of global variational or exact ground state."
+    }
+  ],
+  "slater_projected144": [
+    {
+      "geometry": "fullpf72",
+      "L1": "2",
+      "L2": "1",
+      "Ns": "144",
+      "Nf": "44",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "ansatz": "slater",
+      "projector_family": "ordinary",
+      "V": "4.0",
+      "screened_physical_labels": "36",
+      "strict_covered_labels": "2",
+      "missing_strict_labels": "34",
+      "independently_optimized_labels": "2",
+      "pending_labels": "0",
+      "coverage_fraction": "0.05555555555555555",
+      "caveat": "Coverage of physical labels from screened raw states; not proof of global variational or exact ground state."
+    }
+  ],
+  "pf_coverage_pipeline72": [
+    {
+      "geometry": "fullpf72",
+      "L1": "1",
+      "L2": "1",
+      "Ns": "72",
+      "Nf": "22",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "ansatz": "pfaffian",
+      "projector_family": "signed",
+      "V": "4.0",
+      "screened_physical_labels": "36",
+      "strict_covered_labels": "2",
+      "missing_strict_labels": "34",
+      "independently_optimized_labels": "1",
+      "pending_labels": "0",
+      "coverage_fraction": "0.05555555555555555",
+      "caveat": "Coverage of physical labels from screened raw states; not proof of global variational or exact ground state."
+    }
+  ],
+  "pf_coverage_pipeline72_TR": [
+    {
+      "geometry": "fullpf72",
+      "L1": "1",
+      "L2": "1",
+      "Ns": "72",
+      "Nf": "22",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "ansatz": "pfaffian",
+      "projector_family": "signed",
+      "V": "4.0",
+      "screened_physical_labels": "36",
+      "strict_covered_labels": "1",
+      "missing_strict_labels": "35",
+      "independently_optimized_labels": "1",
+      "pending_labels": "0",
+      "coverage_fraction": "0.027777777777777776",
+      "caveat": "Coverage of physical labels from screened raw states; not proof of global variational or exact ground state."
+    }
+  ],
+  "slater_quantum_pipeline72_strict_lineage": [
+    {
+      "seed": "lc_opposite",
+      "level": "raw",
+      "sector_id": "",
+      "E_per_site": "-0.21873523132880116",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_quantum_pipeline72/V_4/lc_opposite/raw"
+    },
+    {
+      "seed": "lc_opposite",
+      "level": "sector_vap",
+      "sector_id": "g015",
+      "E_per_site": "-0.23644265664927536",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_quantum_pipeline72/V_4/lc_opposite/sector_search/g015/complex_0"
+    }
+  ],
+  "slater_projected144_strict_lineage": [
+    {
+      "seed": "lc_opposite",
+      "level": "raw",
+      "sector_id": "",
+      "E_per_site": "-0.3502314217006685",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_trained144_fast/V_4/lc_opposite/raw"
+    },
+    {
+      "seed": "lc_opposite",
+      "level": "sector_vap",
+      "sector_id": "s003",
+      "E_per_site": "-0.3532854505534833",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/complex_0"
+    },
+    {
+      "seed": "lc_opposite",
+      "level": "time_reversal",
+      "sector_id": "s003",
+      "E_per_site": "-0.35367117650052693",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/lc_opposite/sector_search/s003/real_0"
+    }
+  ],
+  "pf_coverage_pipeline72_strict_lineage": [
+    {
+      "seed": "lc_opposite",
+      "level": "raw",
+      "sector": "none",
+      "E_per_site": "-0.2094571747083156",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72/V_4/lc_opposite/raw"
+    },
+    {
+      "seed": "lc_opposite",
+      "level": "sector_vap",
+      "sector": "q=0.333333,0.333333; lg_A2; TR=0",
+      "E_per_site": "-0.22039589498378967",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72/V_4/lc_opposite/sector_search/g015/complex_0/state"
+    },
+    {
+      "seed": "",
+      "level": "time_reversal",
+      "sector": "",
+      "E_per_site": "",
+      "run_dir": ""
+    },
+    {
+      "seed": "",
+      "level": "release",
+      "sector": "",
+      "E_per_site": "",
+      "run_dir": ""
+    },
+    {
+      "seed": "lc_opposite",
+      "level": "final_best",
+      "sector": "q=0.333333,0.333333; lg_A2; TR=0",
+      "E_per_site": "-0.22039589498378967",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72/V_4/lc_opposite/sector_search/g015/complex_0/state"
+    }
+  ],
+  "pf_coverage_pipeline72_warnings": "No incomplete or invalid workflow manifests.\n",
+  "pf_coverage_pipeline72_TR_strict_lineage": [
+    {
+      "seed": "random_0001",
+      "level": "raw",
+      "sector": "none",
+      "E_per_site": "-0.21312375428757094",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/V_4/random_0001/raw"
+    },
+    {
+      "seed": "random_0001",
+      "level": "sector_vap",
+      "sector": "q=0,0.5; sg_A1; TR=0",
+      "E_per_site": "-0.22208734803249788",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/V_4/random_0001/sector_search/g006/complex_0/state"
+    },
+    {
+      "seed": "random_0001",
+      "level": "time_reversal",
+      "sector": "q=0,0.5; sg_A1; TR=1",
+      "E_per_site": "-0.25291747301121187",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/V_4/random_0001/sector_search/g006/real_0/state"
+    },
+    {
+      "seed": "",
+      "level": "release",
+      "sector": "",
+      "E_per_site": "",
+      "run_dir": ""
+    },
+    {
+      "seed": "random_0001",
+      "level": "final_best",
+      "sector": "q=0,0.5; sg_A1; TR=1",
+      "E_per_site": "-0.25291747301121187",
+      "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/V_4/random_0001/sector_search/g006/real_0/state"
+    }
+  ],
+  "pf_coverage_pipeline72_TR_warnings": "No incomplete or invalid workflow manifests.\n",
+  "unit_tests": {
+    "coverage_summary_test.log": "PASS distinct model/projector families, strict/TR partner, pending and missing sector labels\n",
+    "test_slater_strict_lineage.log": "PASS actual strict winner parent lineage, no substitute lower-energy sibling\n",
+    "strict_ancestry_test.log": "[symmetry scan] 2 V/model groups; 0 warnings; /tmp/tmpinena5ik/scan/symmetry_paths\nPASS: stage-wise seed switching, fixed final seed, two V, TR incompatibility, hash validation\nPASS strict winner follows actual real sibling even when complex observed energy is lower\n",
+    "coverage_regression_test.log": "Collected 8 measured states in 1 model group(s): /tmp/tmp8s7v0uwi/projected/scan\nPASS: two V, two branches, original values unchanged and moved sources matched\n"
+  }
+}

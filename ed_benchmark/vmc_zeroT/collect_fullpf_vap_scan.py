@@ -315,11 +315,13 @@ def plot(path, rows, panels, all_branches=False):
 def write_sector_coverage(root,dest):
     import csv
     from vmc_symmetry_selection import completed_selection
+    from vmc_sector_coverage_summary import coverage_model,write_summary
     rows=[];strict_rows=[]
     for screen in sorted(root.rglob('raw_sector_screen.json')):
         data=read(screen)
         raw=Path(data.get('raw',''))
         cfg=read(raw/'config.json')
+        model_metadata=coverage_model(raw);family='signed' if data.get('identity',{}).get('gauge_sectors') or any(str(x.get('id','')).startswith('g') for x in data.get('sectors',[])) else 'ordinary'
         coverage=read(screen.parent/'sector_coverage.json')
         scheduled=set(coverage.get('scheduled',[]))
         selected={r['id']:r for r in coverage.get('selection',[])}
@@ -354,7 +356,7 @@ def write_sector_coverage(root,dest):
                         'parameter_sha256':h,'raw_run_dir':str(raw),'run_dir':str(state),'measurement_dir':str(measurement),
                         'E_per_site':ss.get('E_per_site'),'E_per_site_error':ss.get('chain_error_per_site'),
                         'full_symmetry_status':strict_status})
-            rows.append(dict(V=cfg.get('V',data.get('V')),seed=cfg.get('seed',data.get('seed')),raw=str(raw),
+            rows.append(dict(**model_metadata,projector_family=family,scheduled=sid in scheduled,V=cfg.get('V',data.get('V')),seed=cfg.get('seed',data.get('seed')),raw=str(raw),
                        full_symmetry_status=strict_status,best_full_symmetry_E_per_site=(strict or {}).get('E_per_site'),
                        best_full_symmetry_state=(strict or {}).get('state'),
                        momentum=sector['momentum'],point=sector['point'],
@@ -386,6 +388,7 @@ def write_sector_coverage(root,dest):
         with tmp.open('w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
         tmp.replace(path)
+        write_summary(dest,rows)
         print('Sector coverage:',sum(r['optimization_status']=='complete' for r in rows),'independently optimized,',sum(r['optimization_status']=='TR_equivalent_not_independently_optimized' for r in rows),'exact TR partners /',len(rows),'screened; shortlist is NOT an exhaustive ground-state proof',flush=True)
 
 def main(argv=None):
