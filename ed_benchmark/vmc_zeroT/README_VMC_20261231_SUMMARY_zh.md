@@ -143,7 +143,10 @@ t/site（误差按独立估计），这是两态线性张成空间的有限尺�
 bridge：PF−Slater = −0.000708±0.000108 t/site，重叠 .980、
 差值 SE 比独立估计缩小3.15倍。此 Slater 是 restricted chart、
 PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低，
-不能把它当作所有 seed 或两种方法的普遍能量排序。
+不能把它当作所有 seed 或两种方法的普遍能量排序。sg_B1 同样的
+8192/state bridge 对照 PF−Slater = −.000794±.000076，
+重叠 .982、SE 改善4.50倍。两态证实这两个已优化 PF trial 更低，
+仍须保留其它种子竞争。
 
 这是有限系统 LC 对称恢复双态的强证据，不是排除别的低能 seed/sector
 或证明热力学长程序。详细数值见 README_GAUGE_SECTORS_zh.md。
@@ -165,6 +168,10 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 |144 M/sg_B1, chart, 48 images|68.83|94.78|1.38|
 |144 raw, full space|10.98|24.72|2.25|
 |144 M/lg_A1, full space, 48 images|96.94|127.87|1.32|
+|144 M/sg_B1, full space, 96 images|120.89|154.98|1.28|
+|144 M/sg_B1, chart, subset gate|51.19|75.10|1.47|
+|144 CO-even raw, chart|6.60|31.50|4.77|
+|144 CO-even Γ/lg_A1, chart, 24 images|47.53|67.62|1.42|
 |288 raw, chart|22.15|56.34|2.54|
 |288 K/lg_A1, chart, 72 computed images|581.85|778.23|1.34|
 |288 K/lg_A1, chart, CONTROL_SUBSET=2048|442.69|656.30|1.48|
@@ -192,7 +199,9 @@ Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
 line search。实际144 LC 4步2048 train/512 gate，Slater1.23倍、
 PF1.14倍，并且本次分别与原路线最终 theta 逐位相同。真实288/8192 train、
 2048 subset 的同源一步也通过：Slater 581.85→442.69s (1.31倍)，
-PF 778.23→656.30s (1.19倍)，两者各自的初始 E、样本 endpoint、
+PF 778.23→656.30s (1.19倍)。144 signed chart 48 images 的
+实际8192/2048 subset 对照也通过：Slater 68.83→51.19s (1.34倍)，
+PF 94.78→75.10s (1.26倍)，同初始构型、梯度和首次接受。288 对照中两种方法各自的初始 E、样本 endpoint、
 梯度范数与原路线一致且都首次接受；control 分别260.09→96.64s、
 332.28→149.50s。候选 E 是明确标记的 subset estimate。
 这是可选随机
@@ -251,7 +260,11 @@ measure_vmc_quantum_numbers.py 检验，不训练、不测 SC。
 用 remeasure_vmc_competitors.py plan 冻结实际 checkpoint、物理 projector
 和哈希；若只比较严格全适用对称性恢复的候选，直接使用
 scan/strict_full_symmetry_candidates.csv 作为输入（保留各已完成 sector，
-不只是每个 seed 的一个最低态）。选择能差小、强 LC/CO 或不同扇区的候选，再用
+不只是每个 seed 的一个最低态）。选择能差小、强 LC/CO 或不同扇区的候选。若 V-scan 很耗时，
+可先设 ORDER_SAMPLES=2048–4096 作为所有候选的初步关联图，
+能量独立测量仍维持大样本；之后只对冻结的竞争态使用
+MEASURE_ORDERS=1、ORDER_SAMPLES=16384 或更大预算（可与
+能量复测表合并）。初步小样本关联不能替代出版级复测。能量复测可用
 slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
 分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
