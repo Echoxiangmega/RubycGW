@@ -1,0 +1,12 @@
+72 1108 0.0 0.0
+144 1194 0.0 0.0
+288 1235 0.0 0.0
+gamma c3 True True nodes 0 image nodes 0 max error 1.1102270375142258e-15
+K c3+ False True nodes 0 image nodes 0 max error 5.859634131693195e-16
+off none False False nodes 0 image nodes 0 max error 3.8859207900619657e-16
+gamma A2 False False nodes 0 image nodes 0 max error 1.8873808718876887e-15
+gamma A1 True True nodes 27 image nodes 0 max error 7.771568727568498e-16
+gamma none False False nodes 141 image nodes 24 max error 2.7879758679332684e-17
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 False False nodes 0 max pair 6.23068264578742e-17 AB-even cross 0.03049733852030273
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A1 True False nodes 0 max pair 1.5265566588595902e-16 AB-even cross 0.008927340335829988
+PASS signed full bond/one-body/pair/joint/native vs direct Fock sg_A2 False True nodes 528 max pair 5.102694996447305e-18 AB-even cross 0.0

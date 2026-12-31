@@ -9,7 +9,8 @@ from time import perf_counter
 import numpy as np
 from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _pair_products)
 from fullpf_kernels import _checked_green, _hop_support, _fill_local
-from fullpf_transitions import incoming, workspace, jastrow_field
+from fullpf_transitions import incoming, workspace, jastrow_field, jastrow_change
+from fullpf_lc_cache import make_cache,cache_single,additive,pair_cached
 from fullpf_projected_sampler import _gauge_parity
 from fullpf_projected_sampler import _parts
 from fullpf_projected_order import _weighted, _add_order_image, _operator_gauge_sign
@@ -154,7 +155,7 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
 
 @jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None,reuse_lc=True):
     m, nt, ne = len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
     mirror=lc_only and len(anchors)==nt
@@ -168,6 +169,8 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
     index = np.empty(len(s[0]),np.int64)
     reverse = incoming(s)
     work = workspace(s,reverse)
+    reuse_lc=reuse_lc and lc_only and len(s[0])>=144 and s[1].shape[1]>1
+    cache=make_cache(s,reverse,nt*9 if reuse_lc else 0)
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
     local = None
     if (order is None and len(s[0])>=144 and 40<=roots.shape[1]<=192
@@ -177,6 +180,11 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
         amp,den,scale,_ = _parts(logs[b],coeff,real)
         if den == 0:
             raise ValueError('Projected node in correlations')
+        # In a nearly cancelled projected root, even tiny roundoff in
+        # algebraically identical reused minors can be magnified by 1/Phi.
+        # Preserve the original full transition calculation in that case.
+        # This is a numerical fallback, not a modification of the estimator.
+        can_reuse = reuse_lc and abs(den) > 1.e-6*np.sum(np.abs(amp))
         # Linear direct O_a O_b, optional unbiased quadrature, never
         # multiply stochastic image estimates.
         w = probe_weights(amp,probes,offsets[b])
@@ -207,6 +215,8 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                 _add_order_image(s,reverse,work,index,x,r,a,inv,gt,h,field,safe,p,
                                  weight,node,constant-scale,real,ids,bonds,
                                  differences,spatial,pair,rho,None,signed)
+            cached=can_reuse and safe and not node
+            if cached:cache[0][:]=0
             single = np.zeros((nt,3,3),np.complex128)
             active = np.zeros((nt,3,3),np.bool_)
             for ti in range(nt):
@@ -220,8 +230,12 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                         if i == k:
                             value = contact
                         elif index[k] < 0:
-                            value = _weighted(s,reverse,work,index,x,r,a,inv,gt,h,field,safe,
-                                              i,k,-1,-1,weight,node,constant-scale)
+                            ratio=cache_single(s,reverse,index,r,inv,gt,h,i,k,cache,9*ti+3*aa+bb) if cached else complex(np.nan,0.)
+                            if np.isfinite(ratio) and abs(ratio)>=1.e-10:
+                                value=weight*(np.conj(ratio)*np.exp(jastrow_change(s[4],field,i,k,-1,-1)))
+                            else:
+                                value = _weighted(s,reverse,work,index,x,r,a,inv,gt,h,field,safe,
+                                                  i,k,-1,-1,weight,node,constant-scale)
                         else:
                             continue
                         active[ti,aa,bb] = True
@@ -261,8 +275,14 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                                         elif j == l:
                                             value = single[ti,aa,bb]
                                         else:
-                                            value = _weighted(s,reverse,work,index,x,r,a,inv,gt,h,
-                                                field,safe,i,k,j,l,weight,node,constant-scale)
+                                            ratio=complex(np.nan,0.)
+                                            if cached and additive(s,i,k,j,l):
+                                                ratio=pair_cached(s,inv,gt,h,cache,9*ti+3*aa+bb,9*tj+3*cc+dd,work[-1])
+                                            if np.isfinite(ratio) and abs(ratio)>=1.e-10:
+                                                value=weight*(np.conj(ratio)*np.exp(jastrow_change(s[4],field,i,k,j,l)))
+                                            else:
+                                                value = _weighted(s,reverse,work,index,x,r,a,inv,gt,h,
+                                                    field,safe,i,k,j,l,weight,node,constant-scale)
                                     else:
                                         ii,kk,jj,ll = _sequential(index,i,k,j,l)
                                         if ii == -2:
