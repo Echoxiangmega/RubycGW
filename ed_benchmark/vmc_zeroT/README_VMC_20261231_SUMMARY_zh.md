@@ -680,3 +680,15 @@ pilot 的成本**；PF 此次争用机器 wall 362.93→351.81s，Slater 227.63�
 `reference_results/vmc_20261231_pm/pm_cv144_*_audit.json`。
 最终竞争态若差值接近误差，仍建议完整 P 的独立262144样本复测确认；
 CV 不是提前删扇区、缩减物理投影或证明 LC 竞争态最优的理由。
+
+### 下午追加：PF 完整独立三角形关联
+
+已有 LC-only 精确缓存已扩展到 standalone 四通道 LC/pseudospin/CO 关联；
+raw 全 anchor 的不同三角形双线性双算符同样采用精确 Gram 镜像。
+144-site 固定 LC/CO 样本池，raw 完整关联 kernel CPU 2.84/2.87倍；
+合法投影的 LC/CO 完整关联 kernel 1.30/1.24倍。投影输出逐位相同，
+raw 最大差1.31e−15；含内禀节点的 ordinary/signed 和精确 Fock 回归通过。
+联合 pairing+LC 测量时主要耗时在 pair kernel，试验没有稳定整体加速，
+因此默认不启用新增联合缓存路径。参考
+`reference_results/pf_full_correlation_cache_20261231_pm/README.md`。
+两种 ansatz 都没有削减扇区或 Monte Carlo 样本数。

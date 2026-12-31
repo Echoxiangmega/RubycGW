@@ -155,10 +155,10 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
 
 @jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None,reuse_lc=True):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None,reuse_lc=True,mirror_full=True):
     m, nt, ne = len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
-    mirror=lc_only and len(anchors)==nt
+    mirror=(lc_only or mirror_full) and len(anchors)==nt
     if mirror:
         for ar,ti in enumerate(anchors):
             if ar!=ti:mirror=False
@@ -169,7 +169,10 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
     index = np.empty(len(s[0]),np.int64)
     reverse = incoming(s)
     work = workspace(s,reverse)
-    reuse_lc=reuse_lc and lc_only and len(s[0])>=144 and s[1].shape[1]>1
+    # The shared joint pair-origin kernel is dominated by pair
+    # transitions and showed no stable benefit from this LC cache.
+    # Keep its established path; standalone full channels do benefit.
+    reuse_lc=reuse_lc and order is None and len(s[0])>=144 and s[1].shape[1]>1
     cache=make_cache(s,reverse,nt*9 if reuse_lc else 0)
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
     local = None
@@ -299,14 +302,19 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
                                     for c in range(nc):
                                         v = op[ti,aa,bb,c]*value
                                         for d in range(nc):
-                                            gram[ar,c,tj,d] += sample_weights[b]*v*op[tj,cc,dd,d]
+                                            term=sample_weights[b]*v*op[tj,cc,dd,d]
+                                            gram[ar,c,tj,d] += term
+                                            if mirror and not lc_only and ti!=tj:
+                                                # Every number-preserving
+                                                # bilinear on one triangle
+                                                # commutes with every other
+                                                # triangle bilinear. Reverse
+                                                # operator order transposes
+                                                # both site and channel.
+                                                gram[tj,d,ti,c] += term
                                     v = op[ti,aa,bb,0]*op[tj,cc,dd,0]*value
-                                    # Disjoint triangle currents are even fermion
-                                    # operators and commute for every ket. With
-                                    # all triangles explicit, mirror the exact
-                                    # product instead of evaluating it twice.
                                     if mirror and ti!=tj:
-                                        gram[tj,0,ti,0]+=sample_weights[b]*v
+                                        if lc_only:gram[tj,0,ti,0]+=sample_weights[b]*v
                                         v*=2.
                                     jseconds[b,0] += v
                                     sign = 1 if sites[ti,0]%6//3 == sites[tj,0]%6//3 else -1

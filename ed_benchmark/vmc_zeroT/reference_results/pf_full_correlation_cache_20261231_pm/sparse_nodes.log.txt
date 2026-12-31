@@ -1,0 +1,6 @@
+projected sparse nodes lg_A1 7 323 errors [0.0, 0.0, 0.0, 0.0]
+full channels sparse nodes lg_A1 errors [0.0, 0.0, 0.0, 0.0]
+projected sparse nodes sg_A1 5 465 errors [0.0, 0.0, 0.0, 0.0]
+full channels sparse nodes sg_A1 errors [0.0, 0.0, 0.0, 0.0]
+nearly cancelled root fallback exact
+all-anchor full raw mirror 48 errors [0.0, 0.0, 2.775558306025343e-17, 2.710505431213761e-20]

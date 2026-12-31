@@ -59,6 +59,15 @@ def test_projected_nodes():
         for q,r in zip(old,new):np.testing.assert_allclose(q,r,rtol=1.e-10,atol=1.e-10)
         print('projected sparse nodes',sec.point,len(x),np.sum(~np.isfinite(logs.real)),
               'errors',[float(np.max(abs(q-r),initial=0.)) for q,r in zip(old,new)],flush=True)
+        # Full standalone four-channel correlations use the same cached
+        # ratios; preserve all bond and pseudospin outputs at image nodes.
+        edges=np.asarray([(e.i,e.j) for e in t.g.edges],np.int64)
+        args_full=(s,x,logs,sec.inverse,sec.coeff,sec.real,prep.jconstant,sites,op,anchors,
+                   edges,w,0,np.zeros(len(x)),None,None,False,getattr(sec,'gauge_mask',None))
+        old,new=_corr_kernel(*args_full,False,False),_corr_kernel(*args_full,True,True)
+        for q,r in zip(old,new):np.testing.assert_allclose(q,r,rtol=1.e-10,atol=1.e-10)
+        print('full channels sparse nodes',sec.point,'errors',
+              [float(np.max(abs(q-r),initial=0.)) for q,r in zip(old,new)],flush=True)
     # Deliberately near-zero linear combination of identical intrinsic
     # amplitudes, not a physical projector. Verify the numerical fallback
     # gives the *same* original calculation, without flooring the ratio.
@@ -72,6 +81,16 @@ def test_projected_nodes():
     old,new=_corr_kernel(*args,False),_corr_kernel(*args,True)
     for q,r in zip(old,new):np.testing.assert_array_equal(q,r)
     print('nearly cancelled root fallback exact',flush=True)
+    # Explicit all-anchor raw Gram mirroring: no same-triangle reversal,
+    # transpose both physical site and pseudospin/current channel.
+    x=roots[:4];logs=image_logs(prep,sec,x);w=np.full(len(x),1./len(x))
+    sites,op,anchors,_=plans(t,OrderAccumulator(t,w),False)
+    args=(s,x,logs,sec.inverse,sec.coeff,False,prep.jconstant,sites,op,anchors,
+          np.asarray([(e.i,e.j) for e in t.g.edges],np.int64),w,0,np.zeros(len(x)),None,None,False,None)
+    old,new=_corr_kernel(*args,False,False),_corr_kernel(*args,True,True)
+    for q,r in zip(old,new):np.testing.assert_allclose(q,r,rtol=1.e-10,atol=1.e-10)
+    print('all-anchor full raw mirror',len(anchors),'errors',
+          [float(np.max(abs(q-r),initial=0.)) for q,r in zip(old,new)],flush=True)
 
 if __name__=='__main__':
     test()
