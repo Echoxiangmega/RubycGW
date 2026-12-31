@@ -231,6 +231,28 @@ Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
 288 样本 SR 固定 shift 精度失败后错误地进入更大的自适应阻尼并
 重算，守住原 residual 的精确重试后实际 148.15→61.36s，阻尼 .05
 而非5.0。不能把两条不同阻尼更新称为逐项相同的优化轨迹。
+下午 PF sampler 新增**精确 deferred inverse products**。对 rank2/3
+单粒子 backflow 更新，只在提议阶段计算 Pfaffian minor 所需收缩，
+完整 U/A^{-1} 及最后一个 D/A^{-1} 乘积在接受后才计算。小 minor
+发生消去时回退原来的完整收缩，保留原 residual 检验和 rebuild
+间隔；没有近似或图像/采样截断。Nf≥40 默认启用。144/288 LC/CO
+八种实际 raw 8192-sample（32 chains、sweep124、2 CPU）旧/新相同
+所有构型、接受和 rebuild 统计，sampler CPU 倍率：
+
+| PF raw | uniform | balanced=.4 |
+|---|---:|---:|
+|144 LC|1.187|1.079|
+|144 CO|1.181|1.209|
+|288 LC|1.228|1.198|
+|288 CO|1.335|1.242|
+
+另外实际144 LC full raw 和 signed 96-image projected 各一步
+2048 samples，旧/新 E、gradient norm、端点和最终参数逐位一致；
+projected sampler wall 27.13→23.57s，整步 CPU138.20→128.74s，
+即整步约1.07倍。其它 wall 差有共享机器负载影响，不能将 sampler
+倍数外推为整步加速。144/288原始 dense hop/commit 及 raw/projected
+7/55/124 sweep regression 验证通过。详见
+reference_results/pf_lazy_move_products_20261231_pm/README.md。
 
 最大的 projected 成本是所有真实图像的局域能/梯度和能量验收。
 新增可选 CONTROL_SUBSET_SAMPLES=2048 (在 8192 train 下)：

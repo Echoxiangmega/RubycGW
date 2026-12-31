@@ -349,7 +349,7 @@ def _move_workspace(n,ns):
 
 
 @jit
-def _move(s, x, r, a, inv, y, ry, slot, work=None):
+def _move_components(s,x,r,a,inv,y,ry,slot,work=None):
     """Exact rank <= 3 backflow update for one particle hop.
 
     Excluding the moving slot, R changes only in columns src and dst.
@@ -428,13 +428,20 @@ def _move(s, x, r, a, inv, y, ry, slot, work=None):
     wt[:rank] = 0.
     small = buf[:4*rank*rank].reshape(2*rank,2*rank)
     small[:] = 0.
+    return ids,vals,counts,d,small,wt
+
+
+@jit
+def _move_full_contractions(inv,ids,vals,counts,d,small,wt):
+    rank,n=d.shape
     if rank == 1:
+        slot=ids[0,0]
         ratio = 1.+0j
         for j in range(n):
             ratio -= d[0,j]*inv[slot,j]
             wt[0,j] = -inv[slot,j]
         small[1,0], small[0,1] = ratio,-ratio
-        return ratio,ids,vals,counts,d,small,wt
+        return ratio
     for l in range(rank):
         for p in range(counts[l]):
             i, v = ids[l,p], vals[l,p]
@@ -463,6 +470,75 @@ def _move(s, x, r, a, inv, y, ry, slot, work=None):
     sign = -1. if rank*(rank+1)//2 % 2 else 1.
     value,safe = small_pf_value(small,2*rank)
     ratio = sign*(value if safe else np.exp(logpf(small)))
+    return ratio
+
+
+@jit
+def _move_lazy_contractions(inv,ids,vals,counts,d,small,wt):
+    rank,n=d.shape
+    # U columns each have only a few particle slots; only the first r-1
+    # rows of D inv are needed for off-diagonal D inv D.T. Build the
+    # complete inverse products only when an accepted update needs them.
+    np.dot(d[:-1],inv,wt[rank:-1])
+    for l in range(rank-1):
+        for j in range(n):
+            wt[rank+l,j]=-wt[rank+l,j]
+    for l in range(rank):
+        for k in range(rank):
+            h=1.+0j if l==k else 0j
+            if l<rank-1:
+                for p in range(counts[k]):
+                    i,v=ids[k,p],vals[k,p]
+                    h-=v*wt[rank+l,i]
+            else:
+                # U.T inv D = - D.T inv U, with no conjugation.
+                for p in range(counts[k]):
+                    i,v=ids[k,p],vals[k,p]
+                    z=0j
+                    for j in range(n):
+                        z+=inv[i,j]*d[l,j]
+                    h-=v*z
+            small[rank+l,k],small[k,rank+l]=h,-h
+            if k<l:
+                z=0j
+                for p in range(counts[l]):
+                    i,v=ids[l,p],vals[l,p]
+                    w=0j
+                    for q in range(counts[k]):
+                        w+=inv[i,ids[k,q]]*vals[k,q]
+                    z+=v*w
+                small[l,k],small[k,l]=z,-z
+                z=0j
+                if l<rank-1:
+                    for j in range(n):
+                        z+=wt[rank+k,j]*d[l,j]-wt[rank+l,j]*d[k,j]
+                    z*=.5
+                else:
+                    # The other orientation is its negative exactly.
+                    for j in range(n):
+                        z+=wt[rank+k,j]*d[l,j]
+                small[rank+l,rank+k],small[rank+k,rank+l]=z,-z
+    value,safe=small_pf_value(small,2*rank)
+    sign=-1. if rank*(rank+1)//2%2 else 1.
+    return sign*value,safe
+
+
+@jit
+def _move(s,x,r,a,inv,y,ry,slot,work=None,lazy=False):
+    """Exact low-rank proposal; optionally defer unused inverse products.
+
+    Lazy and full paths use the same D construction, and retain the same
+    magnitude/cancellation guard before using a small Pfaffian polynomial.
+    An unsafe lazy result is recomputed with the complete contractions.
+    """
+    ids,vals,counts,d,small,wt=_move_components(s,x,r,a,inv,y,ry,slot,work)
+    if lazy and len(d)>1:
+        ratio,safe=_move_lazy_contractions(inv,ids,vals,counts,d,small,wt)
+        if safe:
+            return ratio,ids,vals,counts,d,small,wt
+        # U work may not have been populated by the lazy route.
+        wt[:len(d)]=0.
+    ratio=_move_full_contractions(inv,ids,vals,counts,d,small,wt)
     return ratio,ids,vals,counts,d,small,wt
 
 
@@ -517,7 +593,7 @@ def _skew_update(inv, small, wt):
 
 
 @jit
-def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
+def _commit_move(a, inv, ids, vals, counts, d, small, wt, check, lazy=False):
     rank, n = d.shape
     if rank == 1:
         wt[1] = -(d[0] @ inv)
@@ -527,8 +603,17 @@ def _commit_move(a, inv, ids, vals, counts, d, small, wt, check):
             _pair_update(inv[i,:i],wt[1,:i],wt[0,:i],u,v)
             for j in range(i):
                 inv[j,i] = -inv[i,j]
-    elif not _skew_update(inv,small,wt):
-        return False
+    else:
+        if lazy:
+            wt[:rank]=0.
+            for l in range(rank):
+                for p in range(counts[l]):
+                    i,v=ids[l,p],vals[l,p]
+                    for j in range(n):
+                        wt[l,j]-=v*inv[i,j]
+            wt[-1]=-(d[-1]@inv)
+        if not _skew_update(inv,small,wt):
+            return False
     for l in range(rank):
         for p in range(counts[l]):
             i, v = ids[l,p], vals[l,p]
@@ -598,9 +683,9 @@ def balance_choices(rng, shape, probability, global_probability):
 @jit
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
            sweep_size, burn, thin, frames, dense, balance=None, global_filter=False,
-           local_filter=False):
+           local_filter=False,lazy=False):
     result,_ = _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
-                            sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter)
+                            sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,None,lazy)
     return result
 
 
@@ -647,7 +732,7 @@ def _local_rows(s,x,r,y,ry,filled,slot):
 @jit
 def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                    sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,
-                   resume=None):
+                   resume=None,lazy=False):
     # The caller may retain the most recent accepted endpoint *within*
     # one fixed-theta walk. Particle labels change on sorting the physical
     # configuration. Permute both indices of both skew matrices together.
@@ -726,7 +811,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             _local_rows(s,x,r,y,ry,filled,slots[step])
         full = dense or gi >= 0 or not safe
         if not full:
-            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work)
+            ratio, ids, vals, counts, d, small, wt = _move(s, x, r, a, inv, y, ry, slots[step], work, lazy)
             delta = np.log(abs(ratio)) + dj
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
@@ -753,7 +838,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                 for u in x:filled[u]=True
             since += 1
             lp += delta
-            if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0):
+            if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0,lazy):
                 a = _matrix(s, x, r)
                 logabs,inv,safe = _rebuild(a)
                 lp = logabs + _jastrow(s,x)
@@ -817,7 +902,8 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
                       sampler.sweep_size, burn, thin, frames, dense, balance[b],
-                      getattr(trial,'global_filter',False),getattr(trial,'local_filter',False))
+                      getattr(trial,'global_filter',False),getattr(trial,'local_filter',False),
+                      getattr(trial,'pf_lazy_moves',trial.nf>=40))
     results = _map(run, list(range(chains)), trial.pf_threads)
     sampler.occ = np.stack([r[1] for r in results])
     accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck, screened = np.sum(

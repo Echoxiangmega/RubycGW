@@ -141,7 +141,7 @@ def correction_schedule(burn, thin, frames, micro, span):
 @jit
 def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
-          boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None):
+          boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None,lazy=False):
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:
@@ -170,7 +170,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
             if length<=24:
                 cache = last if idx==previous_image else None
                 result,last = _chain_segment(s,inverse[idx,x],slots[sl],empties[sl],glob[sl],repl,
-                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,cache)
+                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,cache,lazy)
                 previous_image = idx
             else:
                 # Long segments usually reach the rebuild interval anyway.
@@ -178,7 +178,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
                 previous_image = -1
                 last = None
                 result = _chain(s,inverse[idx,x],slots[sl],empties[sl],glob[sl],repl,
-                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter)
+                                logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,lazy)
             inner += result[2]
             screened += result[10]
             y = np.sort(forward[idx,result[1]])
@@ -207,7 +207,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
 
 @jit
 def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
-                   boundaries,burn,thin,frames,global_filter,local_filter):
+                   boundaries,burn,thin,frames,global_filter,local_filter,lazy=False):
     """One-image identity projector: the outer correction is exactly one.
 
     Preserve the same proposal boundaries and sorting as the general
@@ -225,7 +225,7 @@ def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
         sl = slice(boundaries[step],boundaries[step+1])
         length = sl.stop-sl.start
         result,last = _chain_segment(s,x,slots[sl],empties[sl],glob[sl],repl,
-                 logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,last)
+                 logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,last,lazy)
         inner += result[2]
         screened += result[10]
         y = result[1]
@@ -335,12 +335,14 @@ class ProjectedSampler:
             if identity:
                 return _walk_identity(s,prep.jconstant,self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],bounds,warm,stride,frames,
-                         getattr(self.trial,'global_filter',False),getattr(self.trial,'local_filter',False))
+                         getattr(self.trial,'global_filter',False),getattr(self.trial,'local_filter',False),
+                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40))
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,
                          self.direct,getattr(self.trial,'global_filter',False),
-                         getattr(self.trial,'local_filter',False),getattr(sec,'gauge_mask',None))
+                         getattr(self.trial,'local_filter',False),getattr(sec,'gauge_mask',None),
+                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40))
         results = _map(run,list(range(self.chains)),self.trial.pf_threads)
         occ = np.stack([v[0] for v in results],axis=1).reshape(samples,-1)
         self.occ = occ[-self.chains:].copy()

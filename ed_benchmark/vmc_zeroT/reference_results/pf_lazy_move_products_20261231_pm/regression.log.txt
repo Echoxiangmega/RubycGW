@@ -1,0 +1,21 @@
+72 {3: 273, 2: 182, 1: 25} 9.047849369663701e-15 4.3668509472732826e-14 0.0
+144 {2: 186, 3: 269, 1: 25} 2.035218489265329e-14 6.574287666852544e-14 0.0
+288 {2: 178, 3: 285, 1: 17} 1.746478656486645e-14 7.126656696185046e-14 0.0
+72 raw 7 2 False exact configurations/counters/RNG
+72 raw 55 1 True exact configurations/counters/RNG
+72 raw 124 1 False exact configurations/counters/RNG
+72 projected 7 2 False exact configurations/counters/RNG
+72 projected 55 1 True exact configurations/counters/RNG
+72 projected 124 1 False exact configurations/counters/RNG
+144 raw 7 2 False exact configurations/counters/RNG
+144 raw 55 1 True exact configurations/counters/RNG
+144 raw 124 1 False exact configurations/counters/RNG
+144 projected 7 2 False exact configurations/counters/RNG
+144 projected 55 1 True exact configurations/counters/RNG
+144 projected 124 1 False exact configurations/counters/RNG
+288 raw 7 2 False exact configurations/counters/RNG
+288 raw 55 1 True exact configurations/counters/RNG
+288 raw 124 1 False exact configurations/counters/RNG
+288 projected 7 2 False exact configurations/counters/RNG
+288 projected 55 1 True exact configurations/counters/RNG
+288 projected 124 1 False exact configurations/counters/RNG
