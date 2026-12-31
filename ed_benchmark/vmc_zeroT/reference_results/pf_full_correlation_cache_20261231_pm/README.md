@@ -52,3 +52,20 @@ python test_fullpf_lc_cache.py
 python test_fullpf_projected_correlations.py
 python test_gauge_vmc_full_orders.py
 ```
+
+## 288-site embedded-state replay (additional evidence)
+
+The source checkpoints here are frozen Slater states converted via the
+exact determinant/Pfaffian embedding, **not trained 288-site PF ground
+states**. Same backflow and Jastrow. Raw runs:64 draws, all96 anchors.
+Projected runs:16 draws, two anchors, actual independently established
+supported primitive sectors; two alternated CPU timings.
+
+| state | mode | computed images | unique | old/new median CPU s | gain | max output difference |
+|---|---|---:|---:|---:|---:|---:|
+| LC opposite | raw | 1 | 64 | 7.348/2.826 | 2.600x | 1.89e-15 |
+| CO even | raw | 1 | 64 | 8.064/3.495 | 2.307x | 3.92e-16 |
+| LC opposite | K/lg_A1 quotient | 72 | 16 | 6.079/5.235 | 1.161x | 0 |
+| CO even | Q=(3/4,1/4), none | 48 | 14 | 3.880/3.412 | 1.137x | 0 |
+
+Both projected outputs bitwise equal. Gamma is excluded for the CO raw fixture (nonzero supercell Bloch character); no forced-Gamma comparison. The benchmark now requires explicit --embedded-projectors for raw Slater input. These are isolated full-channel correlation kernel timings, not whole-VAP speedup.

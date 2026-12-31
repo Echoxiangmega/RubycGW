@@ -692,3 +692,41 @@ raw 最大差1.31e−15；含内禀节点的 ordinary/signed 和精确 Fock 回�
 因此默认不启用新增联合缓存路径。参考
 `reference_results/pf_full_correlation_cache_20261231_pm/README.md`。
 两种 ansatz 都没有削减扇区或 Monte Carlo 样本数。
+
+### 下午追加：Slater→PF 对照及有针对性的提升计划
+
+两类结果分别运行分析 sh 后，可直接对比各个 *相同实际扇区* 的严格候选：
+```bash
+python ed_benchmark/vmc_zeroT/compare_vmc_ansatz_promotions.py \
+  results/slater_signed144 results/pf_signed144 \
+  --output results/compare_slater_pf144
+```
+读取各自 `scan/strict_full_symmetry_candidates.csv`，也可输入已经冻结的
+remeasurement plan。使用实际 torus、Nf、Hamiltonian、Jastrow/backflow 和 Q/irrep，
+根据真实 character 判断是否需要实 TR（不是简单假定 Q=−Q 就要求实态）。
+输出 `ansatz_sector_comparison.csv`、按 V/模型分组的 LC/CO vs E 对照图，以及
+`slater_to_pf_promotion_plan.json`。计划保留最优 Slater、能量有竞争力但 PF
+覆盖缺失/未显著更低的扇区及强 LC/CO 分支；奇数 Nf 不尝试不支持的 PF chart。
+可加 `--all-missing` 扩展所有 Slater 已看到但 PF 未覆盖的扇区。
+这只是建议补算的路线，不能把未入计划的 PF-only 态排除掉。
+
+```bash
+PROMOTION_PLAN=results/compare_slater_pf144/slater_to_pf_promotion_plan.json \
+OUT_ROOT=results/compare_slater_pf144/pf_promoted \
+sbatch --array=0-2 ed_benchmark/vmc_zeroT/slurm_promote_slater_to_pf_cpu.sh
+```
+数组范围按 planner 打印为准。实际 144 signed Q=(0,1/2),sg_A1 的两个冻结
+候选 PF−Slater=−0.0002280±0.0003221 t/site，尚无显著差别；新 plan 实际
+export 精确 Slater→PF 后完整投影幅度比误差6.4e−14、总局域能误差7.82e−14。
+72-site 两类 strict 候选的不同扇区不会强行比较。已精确嵌入的同一波函数
+标为 exact_embedded_same_wavefunction，不当成两个独立统计结果。
+真正确定最优结果仍需要独立 PF seeds、完整扇区恢复与独立复测。
+
+进一步完整测量验证：Slater raw 144/288，1024/512 样本，实际独立
+order 测量包括 Gram 全通道、密度、图和输出，CPU 20.05→12.14s、
+43.93→25.70s（1.65/1.71倍）；加上共同采样成本分别1.43/1.43倍。
+输出数组逐项对照。PF 的 288-site 补测试（**冻结 Slater 的精确 PF 嵌入，
+不称为优化后的 PF 基态**）：raw 64样本/96 anchors 的 LC/CO kernel
+CPU 2.60/2.31倍；合法投影16样本的 K/lg_A1 quotient72 LC 与非 Γ
+(3/4,1/4)/none CO，CPU 1.16/1.14倍，投影数组逐位相同。
+这些都是关联测量速度而非训练迭代速度。

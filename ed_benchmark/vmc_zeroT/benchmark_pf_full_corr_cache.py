@@ -15,10 +15,23 @@ def main():
     p.add_argument('--samples',type=int,default=64);p.add_argument('--chains',type=int,default=8)
     p.add_argument('--repeats',type=int,default=3);p.add_argument('--output',type=Path,required=True)
     p.add_argument('--modes',nargs='+',default=['raw','projected','joint'])
-    a=p.parse_args();rows=[]
+    p.add_argument('--embedded-projectors',nargs='*',default=[],help='Explicit supported momentum:point for each raw Slater fixture')
+    a=p.parse_args();rows=[];embedded_index=0
     for path in a.sources:
         rep=json.loads((path/'summary.json').read_text());c=source(dict(run_dir=str(path),V=rep['V'],E_per_site=rep['E_per_site']))
         t,theta,physical,desc=prepare(c,1)
+        if c['ansatz']=='slater':
+            from slater_correlations import embedded
+            from fullpf_periodic_projection import periodic_trial,restrict,quotient
+            if embedded_index>=len(a.embedded_projectors):raise ValueError('Specify actual supported projector')
+            mom,point=a.embedded_projectors[embedded_index].split(':');embedded_index+=1
+            t,theta=embedded(t,theta);t.pf_threads=1
+            physical=projectors(t.g,mom,point);desc=physical.description()
+            try:
+                cfg=json.loads((path/'config.json').read_text())
+                chart=periodic_trial(t,dict(cfg,ansatz='pfaffian',trial_kind='fullpf_only'))
+                restrict(t,chart,theta);physical=quotient(chart,physical)
+            except ValueError:pass
         for mode in a.modes:
             sec=projectors(t.g,'off','none') if mode=='raw' else physical
             x,logs,_=ProjectedSampler(t,sec,20261231,a.chains,124,False,.01,.4,0,1).draw(theta,a.samples,12,1)
@@ -53,7 +66,7 @@ def main():
                     st,pc=time.perf_counter(),time.thread_time();run(bool(k),bool(k))
                     times[k].append(time.perf_counter()-st);cpus[k].append(time.thread_time()-pc)
             row=dict(seed=c['seed'],Ns=t.g.Ns,Nf=t.nf,mode=mode,samples=a.samples,unique=len(x),
-                physical=sec.description(),images=len(sec.coeff),anchors=len(anchors),errors=errors,
+                physical=sec.description(),source_ansatz=c["ansatz"],full_physical=desc,images=len(sec.coeff),anchors=len(anchors),errors=errors,
                 input_sha=hashlib.sha256(x.tobytes()).hexdigest(),wall=times,cpu=cpus,
                 cpu_speedup=float(np.median(cpus[0])/np.median(cpus[1])))
             print(json.dumps(row),flush=True);rows.append(row);a.output.write_text(json.dumps(rows,indent=2)+'\n')

@@ -1,0 +1,120 @@
+[
+  {
+    "seed": "lc_opposite",
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "samples": 16,
+    "unique": 16,
+    "physical": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 72
+    },
+    "source_ansatz": "slater",
+    "full_physical": {
+      "q": [
+        0.3333333333333333,
+        0.3333333333333333
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 288
+    },
+    "images": 72,
+    "anchors": 2,
+    "errors": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "input_sha": "82e1273fdead2f7797b123f4407ec6a8d87ce9fea1c90be90e6e06159cea3a8d",
+    "wall": {
+      "0": [
+        8.013323210000635,
+        7.852687665999838
+      ],
+      "1": [
+        5.155040795999412,
+        9.218434489999709
+      ]
+    },
+    "cpu": {
+      "0": [
+        5.968017731,
+        6.189786389999995
+      ],
+      "1": [
+        4.578347295999997,
+        5.891828412000002
+      ]
+    },
+    "cpu_speedup": 1.1611843449494854
+  },
+  {
+    "seed": "ps_co_even",
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "samples": 16,
+    "unique": 14,
+    "physical": {
+      "q": [
+        0.75,
+        0.25
+      ],
+      "point": "none",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "source_ansatz": "slater",
+    "full_physical": {
+      "q": [
+        0.75,
+        0.25
+      ],
+      "point": "none",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "images": 48,
+    "anchors": 2,
+    "errors": [
+      0.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    "input_sha": "6bac92d88e685f27e4f4cec048c9b6c21a0b2db6b1d7394867068874d19f9edc",
+    "wall": {
+      "0": [
+        8.245942825000384,
+        8.591196416000457
+      ],
+      "1": [
+        6.987082080999244,
+        8.326741592999497
+      ]
+    },
+    "cpu": {
+      "0": [
+        3.9170515690000016,
+        3.8436255509999953
+      ],
+      "1": [
+        3.1194515170000017,
+        3.70433431
+      ]
+    },
+    "cpu_speedup": 1.137297874926401
+  }
+]
