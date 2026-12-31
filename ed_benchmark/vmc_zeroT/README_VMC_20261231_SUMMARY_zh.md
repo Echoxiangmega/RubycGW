@@ -94,7 +94,13 @@ H_xy 把该项 Hψ(y)*Pψ(y) 重新分配给 raw support，采用未排序
 一致至1e−10；两种实际 Slurm 入口72-site流程也跑通。
 实际144 CO Slater 2048样本1 CPU 原 direct 43.08→commuted10.78 CPU秒
 (4.00倍)，PF144 LC underlying raw 1024样本2 CPU 53.07→12.24
-CPU秒 (4.33倍)，两例的 shortlist 相同，权重逐项一致。但 PF
+CPU秒 (4.33倍)，两例的 shortlist 相同，权重逐项一致。
+实际288 LC Slater 1024样本、1 CPU、144个不同 image roots：
+direct290.25→commuted53.66 CPU秒 (5.41倍)，相同 shortlist
+K/lg_A1 与 (1/6,2/3)/lg_A2。该初值只有 K/lg_A1 权重充分解析
+(.9832)，另一扇区为探索候选，不能误解成两个精确能量排序。
+K PAV E/site −.337171(.00074) 与 −.337123(.00075)，权重及
+Hamiltonian completeness ~1e−15。见 pm_screen_commuted288_slater_LC.json。但 PF
 弱权重扇区 PAV 方差可明显增加，故**默认仍为 direct**。
 `SECTOR_SCREEN_METHOD=commuted-guarded` 会在任一已解析 PAV
 能量误差>0.01|t|/site 或数值检查失败时重新使用完整 direct
@@ -519,3 +525,45 @@ Slater determinant 以两个 SO(Nf) 轨道基嵌入 PF；初始波函数相同�
 README_GAUGE_SECTORS_zh.md、README_ALL_SECTORS_zh.md；
 reference_results/slater_symmetry_speedups_20261231 和
 reference_results/gauge_symmetry_20261231 含数值及 Fock 检查。
+
+
+### 同一 V 的针对性 refinement（少算不代表排除相）
+
+先对所有初值/扇区做 scout 优化，保证 momentum/irrep coverage；
+如果每个 seed 都跑高精度长 VAP 很耗时，可以冻结各 V 的实际候选，
+再只给竞争态额外步数。以下保留每个**已测量**物理扇区的最低观测态、
+强 LC/CO、能量在统计误差窗口内的候选；尚未探索的扇区仍需检查。
+不同 V 的候选可放在同一个 Slurm array，无需手工指定 TARGET_V：
+
+```bash
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+ --csv results/slater_signed144/scan/strict_full_symmetry_candidates.csv \
+       results/pf_signed144/scan/strict_full_symmetry_candidates.csv \
+ --plan results/scout_refine_plan.json --top 3 --within-sigma 3 \
+ --order-window .8 --sector-winners
+
+# 假设 plan 输出 12 项，按实际索引范围替换 0-11。
+PLAN_PATH=results/scout_refine_plan.json OUT_ROOT=results/refine_same_V \
+REFINE_SAME_V=1 STEPS=80 CHECK_INITIAL_SAMPLES=16384 \
+SAMPLES=8192 EVAL_SAMPLES=65536 \
+sbatch --array=0-11 ed_benchmark/vmc_zeroT/slurm_continue_vmc_sector_cpu.sh
+
+# 中途可收集；全部完成后可 REQUIRE_COMPLETE=1
+PLAN_PATH=results/scout_refine_plan.json OUT_ROOT=results/refine_same_V \
+sbatch ed_benchmark/vmc_zeroT/slurm_collect_vmc_refinements_cpu.sh
+
+# 强竞争态和近简并态再高精度复测，自动保留所选 refinement 的父/子两态。
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+ --csv results/refine_same_V/refinement_candidates.csv \
+ --plan results/refine_pair_remeasure.json --top 3 --within-sigma 3 --order-window .8
+```
+
+输出 refinement_candidates.csv、refinement_comparison.csv、
+refinement_status.json 和 refinement_energy_order.png（每个 V 的
+LC/CO 横坐标、相对 E/N 纵坐标、父态→更新态箭头）。父态和更新态
+始终保留，进入最终选择的 refinement pair 不再因同 seed/sector
+去重而隐含丢掉另一态；尤其需要区分统计波动和实际能量下降。
+实际混合 V 的72-site Slater V=3.9、PF V=3.8 两个1-step smoke 均从
+新 Slurm 入口完成，四个冻结候选、成对计划和图全部通过验证。
+这是一条可选减少总体训练成本的 refinement 流程，不是证明较高能
+seed 不会在更多迭代后胜出的严格剪枝。

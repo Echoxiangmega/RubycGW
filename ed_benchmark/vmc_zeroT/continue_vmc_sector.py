@@ -100,6 +100,7 @@ def locked(a,c,dest):
     if not settings.get('control_subset_samples'):
         settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
     if not settings.get('control_subset_progressive',False):settings.pop('control_subset_progressive',None)
+    if not settings.get('same_v',False):settings.pop('same_v',None)
     identity=dict(source=c,target_V=a.target_v,release_chart=release,steps=a.steps,options=settings)
     meta=dest/'continuation.json'
     if meta.exists() and read(meta)!=identity:raise ValueError('Existing continuation has different source or options')
@@ -148,6 +149,7 @@ def locked(a,c,dest):
         r.write_json(state/'summary.json',rep)
     else:raise ValueError('Unsupported ansatz')
     result=dict(source_run=str(src),source_V=c['model']['V'],target_V=a.target_v,
+                same_V_refinement=bool(getattr(a,'same_v',False)),
                 source_parameter_sha256=c['parameter_sha256'],final_parameter_sha256=rep['final_parameter_sha256'],
                 run_dir=str(state),projection=physical,source_ansatz=c['ansatz'],seed=c['seed'],model=dict(c['model'],V=a.target_v),
                 E_per_site=rep['E_per_site'],chain_error_per_site=rep.get('chain_error_per_site'),
@@ -190,6 +192,7 @@ def branch_scan(a,c,dest):
         if not settings.get('control_subset_samples'):
             settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
         if not settings.get('control_subset_progressive',False):settings.pop('control_subset_progressive',None)
+        if not settings.get('same_v',False):settings.pop('same_v',None)
         identity=dict(source=c,V_values=list(a.V_values),settings=settings)
         meta=dest/'branch_scan.json'
         if meta.exists() and read(meta)!=identity:raise ValueError('Existing branch scan source/grid/options differ')
@@ -264,6 +267,7 @@ def main():
     p.add_argument('--index',type=int,default=0);p.add_argument('--output',type=Path,required=True)
     vgroup=p.add_mutually_exclusive_group(required=True)
     vgroup.add_argument('--target-v',type=float);vgroup.add_argument('--V-values','--v-values',type=float,nargs='+',help='Continue the same physical sector sequentially through each V')
+    vgroup.add_argument('--same-v',action='store_true',help='Refine each frozen candidate at its own source V, including mixed-V plans')
     p.add_argument('--release-chart',action='store_true')
     for k,v in dict(steps=40,samples=8192,eval_samples=65536,order_samples=16384,chains=32,threads=3,
         micro=124,thin=1,eval_thin=2,burn=6,eval_burn=96,raw_burn=64,seed=93021,
@@ -279,7 +283,7 @@ def main():
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('Projected overlap fraction needs 0<=fraction<1 and energy control')
     if a.control_subset_progressive and not a.control_subset_samples:p.error('Progressive subset requires --control-subset-samples')
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.control!='energy' or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=a.samples or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control requires energy control, 4 complete chain frames, fewer than training samples, sigma >=3')
-    grid=a.V_values if a.V_values is not None else [a.target_v]
+    grid=a.V_values if a.V_values is not None else [] if a.same_v else [a.target_v]
     if (not np.isfinite(grid).all() or len(set(grid))!=len(grid) or a.steps<0 or min(a.threads,a.chains,a.micro,a.thin,a.eval_thin)<1
             or a.chains<4 or min(a.samples,a.order_samples)<a.chains or a.eval_samples<4*a.chains
             or any(n%a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.check_initial_samples))
@@ -294,6 +298,7 @@ def main():
         plan=read(a.plan)
         if not 0<=a.index<len(plan['candidates']):p.error('Candidate index out of range')
         c=plan['candidates'][a.index];dest=a.output/f'candidate_{a.index:04d}'
+    if a.same_v:a.target_v=float(c['model']['V'])
     if a.V_values is not None:
         if c['model']['V'] in a.V_values:p.error('Omit the original V from the branch V-values; it is included automatically')
         branch_scan(a,c,dest)

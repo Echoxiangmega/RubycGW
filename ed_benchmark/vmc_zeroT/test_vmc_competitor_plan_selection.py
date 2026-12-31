@@ -28,5 +28,11 @@ def test_selector():
     y=dict(x,V='4',t='1',Ns='144.0')
     assert model_group(x,'slater')==model_group(y,'slater')
     assert row_energy_error({'chain_error_per_site':'','E_per_site_error':'0.0002'})==.0002
+    paired=[dict(row('parent',-.349,'lc','s0',.4,.02,.001),refinement_pair_id='pair0',refinement_role='frozen_parent'),
+            dict(row('update',-.350,'lc','s0',.41,.02,.001),refinement_pair_id='pair0',refinement_role='refined')]
+    chosen={r['run_dir']:why for r,why in select_candidate_rows(paired,1,[])}
+    assert set(chosen)=={'parent','update'}
+    assert 'retained_refinement_pair_frozen_parent' in chosen['parent']
+    print('PASS selected same-V refinements retain BOTH immutable candidates')
     print('PASS optional gap/combined SE/actual-order/physical-sector selectors and numeric model grouping')
 if __name__=='__main__':test_selector()

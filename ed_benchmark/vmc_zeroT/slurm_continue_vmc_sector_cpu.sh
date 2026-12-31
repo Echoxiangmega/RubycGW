@@ -27,14 +27,19 @@ args=(--output "$OUT_ROOT" --steps "${STEPS:-40}"
       --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}"
       --max-mib "${MAX_MIB:-8192}" --correction-span "${CORRECTION_SPAN:-1}"
       --check-initial-samples "${CHECK_INITIAL_SAMPLES:-0}" --seed "${RNG_SEED:-93021}")
-if [[ -n "${TARGET_V:-}" && -n "${V_VALUES:-}" ]] || [[ -z "${TARGET_V:-}${V_VALUES:-}" ]]; then
-    echo "Choose TARGET_V or V_VALUES" >&2; exit 2
-fi
-if [[ -n "${V_VALUES:-}" ]]; then
-    read -r -a vals <<< "$V_VALUES"
-    args+=(--V-values "${vals[@]}")
+if [[ "${REFINE_SAME_V:-0}" == 1 ]]; then
+    if [[ -n "${TARGET_V:-}${V_VALUES:-}" ]]; then echo "Choose REFINE_SAME_V or TARGET_V/V_VALUES" >&2;exit 2;fi
+    args+=(--same-v)
 else
-    args+=(--target-v "$TARGET_V")
+    if [[ -n "${TARGET_V:-}" && -n "${V_VALUES:-}" ]] || [[ -z "${TARGET_V:-}${V_VALUES:-}" ]]; then
+        echo "Choose TARGET_V or V_VALUES" >&2; exit 2
+    fi
+    if [[ -n "${V_VALUES:-}" ]]; then
+        read -r -a vals <<< "$V_VALUES"
+        args+=(--V-values "${vals[@]}")
+    else
+        args+=(--target-v "$TARGET_V")
+    fi
 fi
 if [[ -n "${SOURCE_RUN:-}" ]]; then
     args+=(--source "$SOURCE_RUN")

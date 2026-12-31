@@ -1,0 +1,171 @@
+{
+  "format": "frozen_vmc_remeasurement_v1",
+  "candidates": [
+    {
+      "run_dir": "smoke_refinement/candidate_0001/state",
+      "ansatz": "pfaffian",
+      "seed": "lc_opposite",
+      "model": {
+        "Ns": 72,
+        "Nf": 22,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 3.8,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "parameter_sha256": "1341181cf1650e509a4d669368de16d6c8003b43c6b1dea1d06eab4178e59d2e",
+      "prior_E_per_site": -0.2724644490701993,
+      "prior_error_per_site": 0.010534757021169482,
+      "LC": 0.1789550324313261,
+      "CO": 0.10044128086459844,
+      "restricted_chart": false,
+      "restricted_periodic72": false,
+      "reason": [
+        "lowest_seed_sector",
+        "within_combined_SE",
+        "preset_lc_opposite",
+        "strongest_LC",
+        "lowest_high_LC",
+        "strongest_CO",
+        "lowest_high_CO",
+        "retained_refinement_pair_refined"
+      ],
+      "refinement_pair_id": "37e7e94e01cd4284ec762839128c5d074dc9aa472a758123198597b0081ca7c5",
+      "refinement_role": "refined",
+      "index": 0
+    },
+    {
+      "run_dir": "smoke_refinement/candidate_0001/initial_state",
+      "ansatz": "pfaffian",
+      "seed": "lc_opposite",
+      "model": {
+        "Ns": 72,
+        "Nf": 22,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 3.8,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "parameter_sha256": "d2f0db3c7e45905f8798179623826f1f5a1de17808e70ac736419d8ad7599494",
+      "prior_E_per_site": -0.2704365624100726,
+      "prior_error_per_site": 0.005694184517064788,
+      "LC": 0.177367027237908,
+      "CO": 0.06828136480240994,
+      "restricted_chart": false,
+      "restricted_periodic72": false,
+      "reason": [
+        "retained_refinement_pair_frozen_parent"
+      ],
+      "refinement_pair_id": "37e7e94e01cd4284ec762839128c5d074dc9aa472a758123198597b0081ca7c5",
+      "refinement_role": "frozen_parent",
+      "index": 1
+    },
+    {
+      "run_dir": "smoke_refinement/candidate_0000/state",
+      "ansatz": "slater",
+      "seed": "lc_opposite",
+      "model": {
+        "Ns": 72,
+        "Nf": 22,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 3.9,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "parameter_sha256": "88df28e2dd77adb03440863e07955d83d2d06afde8465a31dd023091fd7c28d9",
+      "prior_E_per_site": -0.2595710033437608,
+      "prior_error_per_site": 0.007754344781099046,
+      "LC": 0.1511775413925503,
+      "CO": 0.06643550733889998,
+      "restricted_chart": false,
+      "restricted_periodic72": false,
+      "reason": [
+        "lowest_seed_sector",
+        "within_combined_SE",
+        "preset_lc_opposite",
+        "strongest_LC",
+        "lowest_high_LC",
+        "strongest_CO",
+        "lowest_high_CO",
+        "retained_refinement_pair_refined"
+      ],
+      "refinement_pair_id": "7aa0bf848b873103f7d4e12e78854c1ec02745dcf6d056012b7bb3b36fbcff52",
+      "refinement_role": "refined",
+      "index": 2
+    },
+    {
+      "run_dir": "smoke_refinement/candidate_0000/initial_state",
+      "ansatz": "slater",
+      "seed": "lc_opposite",
+      "model": {
+        "Ns": 72,
+        "Nf": 22,
+        "t": 1.0,
+        "t1": -0.5,
+        "t2": 0.5,
+        "V": 3.9,
+        "backflow": "bond",
+        "jastrow_shells": 4
+      },
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "parameter_sha256": "0139a8f4865c0ff1122b4cb7f77dd5e8c162c822b615d9d8ea31d835abaa3595",
+      "prior_E_per_site": -0.24224488245383202,
+      "prior_error_per_site": 0.008261712279383219,
+      "LC": 0.12455328199920644,
+      "CO": 0.06741161289523404,
+      "restricted_chart": false,
+      "restricted_periodic72": false,
+      "reason": [
+        "retained_refinement_pair_frozen_parent"
+      ],
+      "refinement_pair_id": "7aa0bf848b873103f7d4e12e78854c1ec02745dcf6d056012b7bb3b36fbcff52",
+      "refinement_role": "frozen_parent",
+      "index": 3
+    }
+  ]
+}

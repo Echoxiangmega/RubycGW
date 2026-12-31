@@ -127,6 +127,13 @@ def select_candidate_rows(rr,top,include_seeds,include_raw=False,within_sigma=No
             sec=skey(r)
             if sec not in seen:
                 use(r,'lowest_observed_physical_sector');seen.add(sec)
+    # A selected refinement candidate is a PAIR, not a noisy winner.
+    # Preserve the actual immutable parent and update even if the usual
+    # same-seed/same-sector deduplication keeps only one.
+    selected_pairs={r.get('refinement_pair_id') for r,_ in wanted.values() if r.get('refinement_pair_id')}
+    for r in allrows:
+        if r.get('refinement_pair_id') in selected_pairs:
+            use(r,'retained_refinement_pair_'+str(r.get('refinement_role','member')))
     return list(wanted.values())
 
 def make_plan(a):
@@ -165,7 +172,11 @@ def make_plan(a):
         selected=select_candidate_rows(rr,a.top,a.include_seeds,a.include_raw,
             getattr(a,'within_sigma',None),getattr(a,'within_gap',None),getattr(a,'order_window',None),
             getattr(a,'sector_winners',False),keyfunc)
-        for r,why in selected:chosen.append(dict(source(r),reason=why))
+        for r,why in selected:
+            item=dict(source(r),reason=why)
+            if r.get('refinement_pair_id'):
+                item.update(refinement_pair_id=r['refinement_pair_id'],refinement_role=r.get('refinement_role'))
+            chosen.append(item)
     if not chosen:raise ValueError('No completed candidates matching the requested V')
     for i,r in enumerate(chosen):r['index']=i
     p=Path(a.plan).resolve();p.parent.mkdir(parents=True,exist_ok=True)
