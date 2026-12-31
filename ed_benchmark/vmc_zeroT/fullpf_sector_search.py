@@ -125,6 +125,29 @@ def select_shortlist(rows,budget=2,target_q=None,target_sector_id=None):
             add(max(remaining,key=lambda g:(g['weight'],g['rep']['id'])),'unresolved_pav_exploratory_weight')
     return selected
 
+def select_explicit_sectors(rows, labels):
+    """Request specific physical sectors without changing the screen roster.
+
+    Each label is the stable sector id or exact momentum:point from the
+    coverage CSV. Unlike the exploratory shortlist, never substitute a
+    different momentum/irrep merely because its projected weight is larger.
+    """
+    byid={r['id']:r for r in rows}
+    bylabel={f"{r['momentum']}:{r['point']}":r for r in rows}
+    partners=conjugate_sector_pairs(rows);out=[];seen=set()
+    for label in labels:
+        r=byid.get(label) or bylabel.get(label)
+        if r is None and label.startswith('gamma:'):
+            r=bylabel.get('0,0:'+label.split(':',1)[1])
+        if r is None:raise ValueError(f'Unknown physical sector {label}; use id or momentum:point from the screen')
+        if r['id'] in seen:continue
+        seen.add(r['id']);p=byid[partners[r['id']]]
+        out.append(dict(r,selection_reason='explicit_coverage_fill',tr_partner=p['id'],
+                        tr_partner_momentum=p['momentum'],tr_partner_point=p['point']))
+    if not out:raise ValueError('No explicit physical sector selected')
+    return out
+
+
 def chain_estimate(weights,numerators,chains):
     """Independent-chain ratio SE retaining E/weight covariance."""
     wc=np.asarray(weights).real.reshape(-1,chains).mean(axis=0)

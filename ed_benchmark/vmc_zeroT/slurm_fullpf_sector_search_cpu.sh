@@ -12,9 +12,18 @@ if [[ -n "${CONDA_BASE:-}" ]]; then
     conda activate "${CONDA_ENV:-rubycgw}"
 fi
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
-: "${SECTOR_PLAN:?Supply SECTOR_PLAN pointing to a frozen sector plan JSON}"
+if [[ -n "${RAW_INPUT:-}" ]];then
+    [[ "${SLURM_ARRAY_TASK_COUNT:-1}" == 1 ]] || { echo "RAW_INPUT mode requires one task, not an array" >&2;exit 2; }
+    [[ -z "${SECTOR_PLAN:-}" ]] || { echo 'Choose RAW_INPUT or SECTOR_PLAN' >&2;exit 2; }
+    mode=(--raw "$RAW_INPUT")
+    if [[ -n "${OUT_ROOT:-}" ]];then mode+=(--output "$OUT_ROOT");fi
+    if [[ -n "${SECTOR_LABELS:-}" ]];then read -r -a labels <<< "$SECTOR_LABELS";mode+=(--sector-labels "${labels[@]}");fi
+else
+    : "${SECTOR_PLAN:?Supply SECTOR_PLAN pointing to a frozen sector plan JSON, or RAW_INPUT}"
+    mode=(--plan "$SECTOR_PLAN" --job-index "${SLURM_ARRAY_TASK_ID:-0}")
+fi
 threads="${SLURM_CPUS_PER_TASK:-3}"
-args=(--plan "$SECTOR_PLAN" --job-index "${SLURM_ARRAY_TASK_ID:-0}"
+args=("${mode[@]}"
       --sector-steps "${SECTOR_STEPS:-60}" --tr-steps "${TR_STEPS:-24}"
       --release-steps "${RELEASE_STEPS:-12}" --intermediate-order-samples "${INTERMEDIATE_ORDER_SAMPLES:-2048}"
       --screen-samples "${SECTOR_SCREEN_SAMPLES:-1024}"
@@ -42,4 +51,4 @@ if [[ "${CONTROL_SUBSET_PROGRESSIVE:-0}" == 1 ]]; then args+=(--control-subset-p
 if [[ -n "${SECTOR_SCREEN_METHOD:-}" ]]; then args+=(--sector-screen-method "$SECTOR_SCREEN_METHOD"); fi
 if [[ -n "${TR_PHASE_BUDGET:-}" ]]; then args+=(--tr-phase-budget "$TR_PHASE_BUDGET"); fi
 if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
-python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"
+exec python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"

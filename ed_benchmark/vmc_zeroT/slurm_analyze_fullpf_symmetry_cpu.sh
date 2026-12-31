@@ -27,3 +27,4 @@ for csv in "$OUT_ROOT"/scan/correlation_scan.csv "$OUT_ROOT"/scan/model_*/correl
     python -u "$code/plot_vmc_energy_vs_order.py" "$csv" --output "$(dirname "$csv")/energy_vs_order_all_V.png"
 done
 python -u ed_benchmark/vmc_zeroT/report_vmc_runtime.py "$OUT_ROOT"
+python -u ed_benchmark/vmc_zeroT/report_vmc_convergence.py "$OUT_ROOT"

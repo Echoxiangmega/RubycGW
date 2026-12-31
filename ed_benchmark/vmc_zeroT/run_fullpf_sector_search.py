@@ -12,7 +12,7 @@ import numpy as np
 import run_fullpf_symmetry_stages as staged
 import run_fullpf_vap as vap
 from run_unrestricted_vmc import geometry,write_json
-from fullpf_sector_search import enumerate_sectors,overlap_screen,ESTIMATOR_VERSION,select_shortlist
+from fullpf_sector_search import enumerate_sectors,overlap_screen,ESTIMATOR_VERSION,select_shortlist,select_explicit_sectors
 from fullpf_symmetry import projectors
 
 def seed_for(*values):
@@ -85,6 +85,15 @@ def screen_raw(raw,root,a,rows,samples,verified=None):
                 if archived.exists():raise ValueError(f'Legacy screen already archived: {archived}')
                 path.replace(archived)
             else:raise ValueError(f'Screen settings changed: use a new output root ({path})')
+        for name in ('sector_search','gauge_sector_search'):
+            prior=raw.parent/name/'raw_sector_screen.json'
+            if prior.resolve()==path.resolve() or not prior.is_file():continue
+            cached=staged.read(prior)
+            if (cached.get('identity')==identity and cached.get('V')==cfg['V'] and cached.get('seed')==cfg['seed']
+                    and cached.get('context')==context):
+                write_json(path,cached)
+                print('[reused exact sector screen]',prior,flush=True)
+                return cached
         t,theta,cfg,_=vap.read_start(raw,a['threads'])
         seed=seed_for(sha,'sector-screen');reason=None
         if method!='direct':
@@ -492,7 +501,7 @@ def options(a):
     # These must be full, exact samples even when the legacy path used probes.
     return {**dict(defer_release=True,release_steps=12,intermediate_order_samples=2048),**a,**dict(probes=0,eval_probes=0,full_from=0,order_probes=0,correlation_probes=0)}
 
-def run_all(raw,root,a,steps,screen_samples,budget=2):
+def run_all(raw,root,a,steps,screen_samples,budget=2,explicit=None):
     raw=Path(raw).resolve();root=Path(root).resolve();a=options(a)
     verified=staged.complete_raw(raw)
     g,nf=geometry(verified[0])
@@ -503,10 +512,10 @@ def run_all(raw,root,a,steps,screen_samples,budget=2):
     meta=verified[0].get('momentum_seed') or {}
     tid=meta.get('target_sector_id')
     if tid not in {r['id'] for r in rows}:tid=None
-    selected=select_shortlist(screen['sectors'],budget,meta.get('target_q'),tid)
+    selected=select_explicit_sectors(screen['sectors'],explicit) if explicit else select_shortlist(screen['sectors'],budget,meta.get('target_q'),tid)
     scheduled={r['id'] for r in selected}
     write_json(root/'sector_coverage.json',dict(expected=len(rows),scheduled=sorted(scheduled),selection=selected,
-        screening_only=bool(budget and budget<len(rows)),not_scheduled=[r['id'] for r in rows if r['id'] not in scheduled]))
+        screening_only=bool(len(selected)<len(rows)),not_scheduled=[r['id'] for r in rows if r['id'] not in scheduled]))
     byid={r['id']:r for r in rows}
     for r in selected:run_candidate(raw,root,a,selected_row(byid[r['id']],r),steps)
 
@@ -574,6 +583,7 @@ def main(argv=None):
     p.add_argument('--output',type=Path,help='New per-raw analysis directory (default raw parent/sector_search)')
     p.add_argument('--sector-steps',type=int,default=60)
     p.add_argument('--screen-samples',type=int,default=1024)
+    p.add_argument('--sector-labels',nargs='+',help='Explicit sector ids or momentum:point for direct --raw coverage fill')
     p.add_argument('--sector-budget',type=int,default=2,help='Default 2 TR-distinct exploratory sectors, 0 exhaustive')
     p.add_argument('--release-steps',type=int,default=12,help='Full-space steps at end of compatible sector VAP (included in sector-steps)')
     p.add_argument('--defer-release',action=argparse.BooleanOptionalAction,default=True)
@@ -587,6 +597,11 @@ def main(argv=None):
     p.add_argument('--order-competition-only',action='store_true')
     staged.add_options(p)
     z=p.parse_args(argv)
+    if z.sector_labels:
+        if z.raw is None or z.plan is not None or z.screen_only or z.output is None:
+            p.error('--sector-labels requires direct --raw VAP and a separate --output')
+        if z.output.resolve() in [(z.raw.resolve().parent/name).resolve() for name in ('sector_search','gauge_sector_search')]:
+            p.error('Use a separate output root for explicit coverage fill')
     if not 0<=z.sr_mixed_iterations<=300:p.error('Mixed SR iterations must be in 0..300')
     if z.write_plan is not None:
         if z.raw_root is None:p.error('--write-plan needs --raw-root')
@@ -649,7 +664,7 @@ def main(argv=None):
         if z.screen_only:
             verified=staged.complete_raw(raw);g,nf=geometry(verified[0])
             screen_raw(raw,root,a,enumerate_sectors(g,bool(a.get('gauge_sectors') or verified[0].get('gauge_sectors')),nf),z.screen_samples,verified)
-        else:run_all(raw,root,a,z.sector_steps,z.screen_samples,z.sector_budget)
+        else:run_all(raw,root,a,z.sector_steps,z.screen_samples,z.sector_budget,z.sector_labels)
     else:p.error('Supply --raw or --plan, or --raw-root with --write-plan')
     if a['auto_scan'] and not z.screen_only:
         staged.scan(raw.parent,a)

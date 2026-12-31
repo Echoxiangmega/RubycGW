@@ -152,7 +152,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_screen_method','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_labels','sector_screen_samples','sector_screen_method','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
@@ -366,7 +366,15 @@ def scan(a,seed):
         elif a.start_raw_root:
             if any(src.get(k)!=cfg.get(k) for k in ('geometry','L1','L2','Ns','Nf','t','t1','t2','V','seed','ansatz','backflow','jastrow_shells','rng_seed')):
                 raise ValueError('Imported raw model mismatch')
-            theta=np.load(source/'final_params.npz')['theta']
+            if old.get('steps_completed')!=src.get('steps'):
+                raise ValueError('Imported raw summary is incomplete or stale')
+            if (src.get('projection') or {}).get('q') is not None:
+                raise ValueError('Imported raw source is a projected state')
+            if (source/'checkpoint.npz').exists():
+                with np.load(source/'checkpoint.npz',allow_pickle=False) as cp:
+                    if 'step' in cp and int(cp['step'])!=old['steps_completed']:
+                        raise ValueError('Imported raw checkpoint is ahead of summary')
+            theta=np.load(source/'final_params.npz',allow_pickle=False)['theta']
             if io.digest(theta)!=old['final_parameter_sha256']:raise ValueError('Imported raw hash mismatch')
             if chart is not None:
                 if src.get('bloch_counts')!=chart.counts:raise ValueError('Imported Bloch counts mismatch')
@@ -389,11 +397,22 @@ def scan(a,seed):
         if getattr(a,'gauge_sectors',False):ident['gauge_sectors']=True
         method=getattr(a,'sector_screen_method','direct')
         if method!='direct':ident['screen_method']=method
+        allrows=enumerate_sectors(t.g,getattr(a,'gauge_sectors',False),t.nf)
+        def same_roster(saved):
+            actual=saved.get('sectors',[])
+            if len(actual)!=len(allrows):return False
+            return all(all(z.get(k)==r.get(k) for k in ('id','momentum','q','point','real_sector','projection'))
+                       for z,r in zip(actual,allrows))
+        prior=raw.parent/'sector_search'/'raw_sector_screen.json'
+        if (not screenfile.exists() and prior.resolve()!=screenfile.resolve() and prior.is_file()):
+            cached=read(prior)
+            if cached.get('identity')==ident and cached.get('seed')==seed and cached.get('V')==V and same_roster(cached):
+                runner.write_json(screenfile,cached)
+                print('[reused exact sector screen]',prior,flush=True)
         if screenfile.exists():
             data=read(screenfile)
-            if data.get('identity')!=ident:raise ValueError(f'Incompatible sector screen {screenfile}')
+            if data.get('identity')!=ident or not same_roster(data):raise ValueError(f'Incompatible sector screen/roster {screenfile}')
         else:
-            allrows=enumerate_sectors(t.g,getattr(a,'gauge_sectors',False),t.nf)
             def screen_chain():return chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
             reason=None
             if method!='direct':
@@ -409,9 +428,12 @@ def scan(a,seed):
             data.update(identity=ident,seed=seed,V=V,raw=str(raw))
             runner.write_json(screenfile,data)
         runner.write_csv(dest/'raw_sector_screen.csv',data['sectors'])
-        candidates=shortlist(data['sectors'],a.sector_budget,target)
+        if getattr(a,'sector_labels',None):
+            from fullpf_sector_search import select_explicit_sectors
+            candidates=select_explicit_sectors(data['sectors'],a.sector_labels)
+        else:candidates=shortlist(data['sectors'],a.sector_budget,target)
         runner.write_json(dest/'sector_coverage.json',dict(scheduled=[r['id'] for r in candidates],
-                        enumerated=len(data['sectors']),budget=a.sector_budget,shortlist=candidates))
+                        enumerated=len(data['sectors']),budget=a.sector_budget,explicit_sectors=getattr(a,'sector_labels',None),shortlist=candidates))
         for rank,r in enumerate(candidates):
             candidate=dest/r['id'];candidate.mkdir(exist_ok=True)
             sec=projectors(t.g,r['momentum'],r['point'])
@@ -547,7 +569,7 @@ def parser():
     p.add_argument('--sector-mode',choices=('all','raw-only'),default='all')
     p.add_argument('--sector-steps',type=int,default=90);p.add_argument('--sector-screen-samples',type=int,default=4096)
     p.add_argument('--sector-screen-method',choices=('direct','commuted','commuted-guarded'),default='direct')
-    p.add_argument('--sector-budget',type=int,default=2);p.add_argument('--tr-steps',type=int,default=40)
+    p.add_argument('--sector-labels',nargs='+',help='Explicit sector ids or momentum:point from coverage CSV');p.add_argument('--sector-budget',type=int,default=2);p.add_argument('--tr-steps',type=int,default=40)
     p.add_argument('--tr',action=argparse.BooleanOptionalAction,default=True)
     p.add_argument('--samples',type=int,default=8192);p.add_argument('--eval-samples',type=int,default=16384)
     p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--intermediate-order-samples',type=int,default=2048)
@@ -603,6 +625,9 @@ def main(argv=None):
     if any(v is not None and v<1 for v in (a.order_micro,a.order_thin)):p.error('Invalid order sampling override')
     if a.competition_only and a.correlation_engine=='direct':p.error('Competition-only needs native or embedding engine')
     if a.start_legacy_root and a.start_raw_root:p.error('Choose only one raw source')
+    if a.sector_labels:
+        if a.sector_mode=='raw-only' or not a.start_raw_root:p.error('Explicit coverage fill requires --start-raw-root and projected VAP')
+        if Path(a.start_raw_root).resolve()==Path(a.output).resolve():p.error('Use a separate output root for explicit coverage fill')
     if a.seed_index is not None:
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]

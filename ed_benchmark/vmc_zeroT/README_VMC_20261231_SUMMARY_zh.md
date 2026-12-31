@@ -571,3 +571,72 @@ seed 不会在更多迭代后胜出的严格剪枝。
 ### 下午追加：PF 的精确 LC 关联矩阵缓存
 
 在保持原有完整投影和物理扇区不变、无 probes 的条件下，竞争序 LC 的双跃迁关联可复用同一批单跃迁 Pfaffian 小矩阵。新实现对活跃 backflow、至少 144-site 的适用路径自动启用；投影幅度近乎抵消时回退至原算法。四个实际可支持的 144/288-site LC/CO 冻结样本池，关联值与旧核最大差 (1.11\times10^{-16})，LC 关联核的 CPU 加速约 1.19–1.35 倍（加入额外保守回退前的匹配计时，非整个训练任务）。独立含本征节点、近抵消节点、signed/TR 的 Fock 与随机跃迁回归测试也通过。参考 `reference_results/pf_lc_minor_cache_20261231_pm/README.md`。不改变采样预算、扇区数、目标波函数或序参量定义。
+
+### 下午追加：只补缺失物理扇区，不重算 raw
+
+分析输出的 `sector_missing_by_V.csv` 有 momentum、point 与建议 raw 来源。可用
+`SECTOR_LABELS="1/3,1/3:lg_E1"`（实际以 CSV 的 momentum:point 为准，或实际 sector ID），
+显式选择这个扇区，而不是再由 top-2 筛选。原 raw 以及旧结果不改；新输出中
+若 raw hash、完整扇区表、筛查参数与物理模型兼容，自动复用已完成的筛查。
+Slater 继续使用原始 seed array 索引、参数和原 raw 根目录：
+
+```bash
+START_RAW_ROOT=results/slater_signed144 OUT_ROOT=results/slater_signed144/coverage_fill \
+SECTOR_LABELS="1/3,1/3:lg_E1" V_VALUES="4" GAUGE_SECTORS=1 \
+NF=44 L1=2 L2=1 AUTO_SCAN=0 \
+sbatch --array=0-0 ed_benchmark/vmc_zeroT/slurm_slater_symmetry_cpu.sh
+```
+
+上面索引 0 仅为示例，必须替换为 CSV 建议 raw 对应的原索引，并保留原始
+RNG_SEED、PRESET_SEEDS、RANDOM_SEEDS、模型和 screening 设置。PF 可直接指定
+单个完成的 raw 目录（不是 array）：
+
+```bash
+RAW_INPUT=results/pf_signed144/task_0/V_4/lc_opposite/raw \
+OUT_ROOT=results/pf_signed144/coverage_fill/seed0_V4 \
+SECTOR_LABELS="1/3,1/3:lg_E1" GAUGE_SECTORS=1 \
+sbatch ed_benchmark/vmc_zeroT/slurm_fullpf_sector_search_cpu.sh
+```
+
+以 72-site 两个实际 Slurm 路径检验指定 g016，复用原 screen，不重训 raw。
+不自动把这个指定扇区与低能竞争态等同；支持弱也不等于物理扇区不存在。
+普通/签名完整小系统 roster 的 ID、momentum:point 和 TR partner 单测通过。
+
+### 下午追加：精细复测分阶段分配、训练诊断
+
+所有候选可设定最终 `EVAL_SAMPLES=262144 CHUNK_SAMPLES=8192 MAX_CHUNKS=2`，
+先各自存 16384 samples 的精确能量检查点。然后读已有 frozen plan 和输出：
+
+```bash
+python ed_benchmark/vmc_zeroT/plan_vmc_remeasurement_resume.py \
+  --plan "$PLAN_PATH" --output "$OUT_ROOT" --min-samples 16384 \
+  --keep-per-group 3 --sector-winners
+```
+
+会生成 `remeasurement_screen.csv` 和 `remeasurement_resume.json`，其中
+`resume_array` 可直接传给原 Slurm 的 `--array`，其余参数完全不变，
+`MAX_CHUNKS=0` 完成余下样本。默认保护 lc_opposite、ps_co_even；只有同一
+Hamiltonian 的全部候选都有可靠的独立链统计，才可将远离最低能量宽容差带
+的候选暂缓复测。缺少样本、混合不佳、身份不一致均不会被当作高能排除。
+这只是资源分配启发式，不是经过 sequential testing 校准的置信区间；
+若要精确比较最终几个态，保留原状态后用新 RNG/目录独立确认。
+实际 72-site 四个冻结候选各4096/32768 samples 均保留，因为宽误差带重叠。
+原262144完整 checkpoint 准确识别为已完成。训练分析的两个 sh 另自动
+输出 `scan/convergence_review.csv`：同阶段尾部下降量、轨迹趋势、接受率、
+reweight ESS、独立能量 SE/Rhat 等。帮助区别“优化尚在下降”“混合或精度问题”
+和“候选需要独立复测”，不自动提前终止优化。
+
+### 下午追加：Slater 完整 raw 四通道关联的精确对称镜像
+
+不同三角形上守粒子数的双线性算符相互对易。只有所有三角形都是显式
+anchor 时，可把 Gram 的 `[i,a,j,b]` 直接镜像到 `[j,b,i,a]`（不是复共轭），
+同三角形及投影中的部分 anchor 坚持原算符次序。144/288 raw LC/CO 四个
+实际固定池（64 samples），完整 LC/CO Gram kernel CPU 加速 1.70–2.18 倍，
+最大关联差约1.6e-15；不是整个 VMC 步的提速。odd/even 粒子数、普通、
+signed/TR、全/部分 anchor 均有回归测试。
+
+144 PF 的另外一组高重叠 parent/update 配对复测，V/t=3.9，4096/state：
+独立差为 −1.78e−5±3.27e−4，配对差为 +2.67e−5±5.15e−5 t/site，
+误差缩小6.34倍（重叠0.99834）；差值仍未显著，不能据此说 update 能量更好。
+冻结跨 V=3.6–4.0 的差值均未显著。对应的具体测试数值见
+`reference_results/vmc_20261231_pm/`。

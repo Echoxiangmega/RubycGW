@@ -1,0 +1,123 @@
+{
+  "independent": {
+    "E0": -0.35417116509334173,
+    "E1": -0.35418895859616606,
+    "SE0": 0.0002493771668589006,
+    "SE1": 0.0002109820465321461,
+    "delta": -1.7793502824325902e-05,
+    "SE_delta": 0.0003266533258815294,
+    "ESS0": 2560.5900138541488,
+    "ESS1": 3696.354430988336,
+    "Rhat0": 1.003077545993978,
+    "Rhat1": 1.0038489118242115
+  },
+  "bridge": {
+    "E0": -0.35418960994727156,
+    "E1": -0.3541629031311194,
+    "delta": 2.6706816152133328e-05,
+    "SE0": 0.00015352885730324315,
+    "SE1": 0.00016922797004912616,
+    "SE_delta": 5.15024349884459e-05,
+    "jackknife_chains": 32,
+    "log_Z1_over_Z0": -0.13223025345415798,
+    "overlap": 0.9983435110667138,
+    "mixture_ESS0": 8178.452483968906,
+    "mixture_ESS1": 8178.4524839688875,
+    "cross_support0": 1.0,
+    "cross_support1": 1.0,
+    "resolved_overlap": true,
+    "SE_ratio_independent_over_bridge": 6.342483145793224,
+    "variance_reduction_estimate": 40.227092454671116,
+    "posterior_weight_mixing": [
+      {
+        "ESS": 3767.4180418009673,
+        "Rhat": 1.003726920837574
+      },
+      {
+        "ESS": 2084.74445882972,
+        "Rhat": 1.006889273975753
+      }
+    ],
+    "mixing_warning": false
+  },
+  "reference_V": 3.9,
+  "sampling_seconds": 277.4586152900001,
+  "evaluation_seconds": 512.862469662,
+  "frozen_V_scan": [
+    {
+      "V": 3.6,
+      "independent_E0": -0.356559165581623,
+      "independent_E1": -0.3566028990258536,
+      "independent_delta": -4.3733444230642515e-05,
+      "independent_SE_delta": 0.0003225602183141562,
+      "independent_Rhat0": 1.003136909236905,
+      "independent_Rhat1": 1.0058393029647104,
+      "bridge_E0": -0.3565702252950279,
+      "bridge_E1": -0.35658422870133183,
+      "bridge_delta": -1.4003406303935654e-05,
+      "bridge_SE_delta": 4.9864083890504714e-05,
+      "overlap": 0.9983435110667138,
+      "mixing_warning": false
+    },
+    {
+      "V": 3.7,
+      "independent_E0": -0.3557631654188626,
+      "independent_E1": -0.35579825221595773,
+      "independent_delta": -3.508679709512963e-05,
+      "independent_SE_delta": 0.00032118174849614834,
+      "independent_Rhat0": 1.0029865190185667,
+      "independent_Rhat1": 1.0050865696747682,
+      "bridge_E0": -0.3557766868457758,
+      "bridge_E1": -0.3557771201779277,
+      "bridge_delta": -4.3333215191251537e-07,
+      "bridge_SE_delta": 5.039834687018115e-05,
+      "overlap": 0.9983435110667138,
+      "mixing_warning": false
+    },
+    {
+      "V": 3.8,
+      "independent_E0": -0.35496716525610217,
+      "independent_E1": -0.35499360540606195,
+      "independent_delta": -2.6440149959783277e-05,
+      "independent_SE_delta": 0.0003225577196780548,
+      "independent_Rhat0": 1.002965803064407,
+      "independent_Rhat1": 1.0044190303194558,
+      "bridge_E0": -0.3549831483965237,
+      "bridge_E1": -0.3549700116545236,
+      "bridge_delta": 1.3136742000110298e-05,
+      "bridge_SE_delta": 5.0944590976344466e-05,
+      "overlap": 0.9983435110667138,
+      "mixing_warning": false
+    },
+    {
+      "V": 3.9,
+      "independent_E0": -0.35417116509334173,
+      "independent_E1": -0.35418895859616606,
+      "independent_delta": -1.7793502824325902e-05,
+      "independent_SE_delta": 0.0003266533258815294,
+      "independent_Rhat0": 1.003077545993978,
+      "independent_Rhat1": 1.0038489118242115,
+      "bridge_E0": -0.35418960994727156,
+      "bridge_E1": -0.3541629031311194,
+      "bridge_delta": 2.6706816152133328e-05,
+      "bridge_SE_delta": 5.150243498844596e-05,
+      "overlap": 0.9983435110667138,
+      "mixing_warning": false
+    },
+    {
+      "V": 4.0,
+      "independent_E0": -0.3533751649305813,
+      "independent_E1": -0.3533843117862703,
+      "independent_delta": -9.14685568897955e-06,
+      "independent_SE_delta": 0.0003333683457134403,
+      "independent_Rhat0": 1.0033195937567743,
+      "independent_Rhat1": 1.0033845481183763,
+      "bridge_E0": -0.35339607149801944,
+      "bridge_E1": -0.35335579460771527,
+      "bridge_delta": 4.027689030415636e-05,
+      "bridge_SE_delta": 5.2071506097128544e-05,
+      "overlap": 0.9983435110667138,
+      "mixing_warning": false
+    }
+  ]
+}

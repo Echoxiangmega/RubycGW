@@ -66,10 +66,14 @@ def _weighted(s,constant,scale,den,coeff,a,x,n,green,index,safe,reverse,field,wo
     return np.conj(coeff*np.exp(_root(s,y,constant)-scale)/den)
 
 @jit
-def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False,gauge_mask=None):
+def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weights,lc_only=False,gauge_mask=None,mirror_full=True):
     m,nt,ne=len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
-    mirror=lc_only and len(anchors)==nt
+    # For disjoint triangles all number-conserving bilinears commute.
+    # With a complete anchor roster the ordered partner contribution can
+    # be transposed exactly, *not* conjugated. Overlapping same-triangle
+    # products and projected partial-anchor paths retain their order.
+    mirror=(lc_only or mirror_full) and len(anchors)==nt
     if mirror:
         for ar,ti in enumerate(anchors):
             if ar!=ti:mirror=False
@@ -138,10 +142,12 @@ def _corr(s,roots,logs,inverse,coeff,real,constant,sites,op,anchors,edges,weight
                                     if real:value=complex(value.real,0.)
                                     for c in range(nc):
                                         v=op[ti,aa,bb,c]*value
-                                        for d in range(nc):gram[ar,c,tj,d]+=weights[b]*v*op[tj,cc,dd,d]
+                                        for d in range(nc):
+                                            wv=weights[b]*v*op[tj,cc,dd,d]
+                                            gram[ar,c,tj,d]+=wv
+                                            if mirror and ti!=tj:gram[tj,d,ti,c]+=wv
                                     v=op[ti,aa,bb,0]*op[tj,cc,dd,0]*value
                                     if mirror and ti!=tj:
-                                        gram[tj,0,ti,0]+=weights[b]*v
                                         v*=2.
                                     js[b,0]+=v
                                     sign=1 if sites[ti,0]%6//3==sites[tj,0]%6//3 else -1
