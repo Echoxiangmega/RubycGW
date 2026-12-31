@@ -6,9 +6,14 @@ SC seed/测量；PF 仍保留完整配对变分自由度和可选 SC 测量。
 
 ## 1. 提交 Slater 和 PF
 
-从仓库根目录 `git pull`，`mkdir -p logs`。以 t1/t=-0.5、t2/t=+0.5、
+从仓库根目录 `git pull`，`mkdir -p logs`。首次在新 conda
+环境运行时可先 `python -m pip install -r requirements-vmc.txt`，
+或 `python -m pip install -e '.[perf]'`；这包含 Numba 与
+threadpoolctl（此前设置 SR_BLAS_THREADS 时缺失后者会报错）。以 t1/t=-0.5、t2/t=+0.5、
 144 sites、44 个 spinless fermion 为例。下面的 V 列表和步数可按需要替换。
 先用 PLAN_ONLY 列出实际初值和目标扇区，不要沿用旧的 array 范围。
+如果以前把 sh 复制到了仓库根目录，`git pull` 不会更新那个副本；
+建议直接使用下面仓库路径，或重新复制新版 sh 再改参数。
 
 ```bash
 # Slater，空间全自由度为默认；新签名扇区选择
@@ -171,6 +176,7 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 |144 M/sg_B1, full space, 96 images|120.89|154.98|1.28|
 |144 M/sg_B1, full space, subset gate|105.42|150.09|1.42|
 |144 M/sg_B1, chart, subset gate|51.19|75.10|1.47|
+|144 M/sg_B1, chart, 16384 train samples|150.10|189.83|1.26|
 |144 CO-even raw, chart|6.60|31.50|4.77|
 |144 CO-even Γ/lg_A1, chart, 24 images|47.53|67.62|1.42|
 |288 raw, chart|22.15|56.34|2.54|
@@ -180,6 +186,9 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 以上同源基准 72 使用已做40 raw steps 的 LC fixture、其独立 raw
 能量已验证；不是额外求得的收敛物理态。72/144/288 所有 matched
 pairs 的样本 endpoint hash 完全一致，初始能量差小于数值精度。
+实际144 signed chart 将8192 train样本翻倍到16384，Slater
+单步约2.18倍耗时、PF约2.00倍；不是所有步都必然线性。
+
 Slater 最明显的优势在 raw（约2.2–3.2倍）；恢复对称性后
 真实投影图像本身主导成本，所以不能将 raw 倍率外推到整个任务。
 在144实际默认 full-space Slater 路线，raw 2.25倍、普通投影
@@ -226,6 +235,11 @@ VAP_SWEEP_SIZE=124、ORDER_SWEEP_SIZE=248（尤其 CO 混合慢时）做
 增加，若干 CO 对角代理 Rhat 升至1.25–1.49；16–32链在这两个
 状态的采样效率更好。8192 train 默认32链合理，最终误差以实际
 ESS/Rhat及完整 LC/CO/CDW 独立测量为准，对角代理不能替代 LC。
+实际 Slater signed A1 冻结态从2048个 order samples、sweep124
+改为8192、sweep248/thin2/span2 独立复测：LC .3937±.0136
+→.3972±.0062，CO .02191±.00318→.02069±.00154，
+CO Rhat 1.153→1.011，ESS241→2232。这是样本数和 sweep/
+thin 同时提高的结果，不单独归因于某个设置。
 
 `PROBES` 审核可用 benchmark_pf_image_probes.py 独立重复。
 另测试 determinant 低秩 lemma、L1 guard、rank4 展开、共享行权重；
@@ -278,6 +292,15 @@ MEASURE_ORDERS=1、ORDER_SAMPLES=16384 或更大预算（可与
 slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
 分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
+可直接比较两个冻结 checkpoint：
+```bash
+SOURCE_A=results/.../state_A SOURCE_B=results/.../state_B \
+OUT_ROOT=results/bridge_AB EVAL_SAMPLES=8192 \
+sbatch ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_pair_bridge_cpu.sh
+```
+若有 frozen plan，也可用 PLAN_PATH、INDEX_A、INDEX_B。结果保留
+各自独立估计、bridge 差值误差及概率重叠；重叠不够时不报告
+不可靠的 bridge 差值。
 ### 可选：在多个 V 上续算已恢复对称性的低能分支
 
 all-sector 主流程仍保持 raw-to-raw，避免把前一个 V 的最低扇区

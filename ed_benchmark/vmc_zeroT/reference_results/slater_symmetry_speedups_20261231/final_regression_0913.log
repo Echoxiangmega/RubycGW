@@ -1,0 +1,52 @@
+===== test_slater_symmetry.py =====
+PASS signed determinant/projected local energy/finite-difference derivative
+PASS odd-particle seed target and completeness
+PASS projected nodes
+PASS native/direct/embedding coherent correlation matrices
+===== test_fullpf_gauge_symmetry.py =====
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 -0.5 0.5 12 max error 3.1646225226420963e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility 2x2 -0.5 0.5 18 max error 1.2246467991473532e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 0.5 0.5 12 max error 3.1646225226420963e-16
+Gauge roster 72 22 plain 27 gauge 36 TR-distinct 27
+Gauge roster 144 44 plain 36 gauge 44 TR-distinct 28
+Gauge roster 288 88 plain 81 gauge 96 TR-distinct 57
+===== test_vmc_control_subset.py =====
+PASS whole-frame multiplicities, paired jackknife, early acceptance, exact fallback reuse at nodes
+PASS opt-in staged settings, legacy signature unchanged, frame validation
+===== test_vmc_stage_sampling_controls.py =====
+Raw and VAP sampling controls independent; unset legacy behaviour unchanged
+===== test_fullpf_sr_preconditioner.py =====
+complex (48, 87) gram_cholesky residual 5.791930893211289e-09 direction relative error 4.0453033778978556e-09
+complex (32, 12) svd residual 2.556174986660382e-09 direction relative error 1.0667467555053234e-09
+realTR (24, 87) gram_cholesky residual 2.6517851949409273e-16 direction relative error 1.3818030637201922e-14
+realTR (16, 12) svd residual 1.424217742045348e-09 direction relative error 2.0060320269000474e-10
+warm sample fallback fixed shift, iterations 1
+ill-conditioned guard, sample iterations 4, adaptive shift 0.5 residual 5.419892661832262e-09
+auto dual-gap complex (54, 171) residual 2.920817131070194e-10
+auto dual-gap realTR (27, 171) residual 5.101869397647626e-10
+===== test_vmc_symmetry_selection.py =====
+PASS real TR strict winner, distinct TR partner, legacy completed sectors and wrong q/irrep rejection
+===== test_promote_slater_to_pf.py =====
+alternate exact SO embedding 7.105427357601002e-15 2.1316282072803006e-14
+random_0001 TR True supercell Q [0. 0.] verified 7.105427357601002e-15 4.263256414560601e-14
+alternate exact SO embedding 1.1546319456101628e-14 2.9586760158059856e-14
+random_0005 TR False supercell Q [0.5 0. ] verified 9.682877751611864e-15 2.8472422720773794e-14
+===== test_fullpf_sector_search.py =====
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 -0.5 0.5 9
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 0.5 0.5 12
+PASS real raw MC all-sector shared screen 1.2560739669470201e-15 2.5018537765542007e-16
+PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0 9
+PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained
+===== test_vmc_sector_coverage_summary.py =====
+PASS distinct model/projector families, strict/TR partner, pending and missing sector labels
+===== test_vmc_runtime_report.py =====
+PASS same-budget remaining estimate, unseen phases and noncontiguous live trace
+===== test_fullpf_symmetry_stages.py =====
+[symmetry scan] 2 V/model groups; 0 warnings; /tmp/tmpifx2inrx/scan/symmetry_paths
+PASS: stage-wise seed switching, fixed final seed, two V, TR incompatibility, hash validation
+PASS strict winner follows actual real sibling even when complex observed energy is lower
+===== test_slater_strict_lineage.py =====
+PASS actual strict winner parent lineage, no substitute lower-energy sibling
+===== test_collect_fullpf_vap_scan.py =====
+Collected 8 measured states in 1 model group(s): /tmp/tmpmm1909u6/projected/scan
+PASS: two V, two branches, original values unchanged and moved sources matched

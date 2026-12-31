@@ -1,0 +1,3 @@
+# CPU VMC Slater/Pfaffian and symmetry restoration
+-r requirements.txt
+numba>=0.59
