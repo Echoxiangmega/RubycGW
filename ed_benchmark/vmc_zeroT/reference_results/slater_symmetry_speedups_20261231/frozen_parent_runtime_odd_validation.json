@@ -1,0 +1,181 @@
+{
+  "slater": [
+    {
+      "V": 3.9,
+      "source_V": 4.0,
+      "E_per_site": -0.22631224502713188,
+      "chain_error_per_site": 0.018223399335346155,
+      "final_parameter_sha256": "2b362180bdb68824251893060f39a680b91e96d5d6ce44f73b1bc8871b56bb8c",
+      "source_theta_sha256": "2b362180bdb68824251893060f39a680b91e96d5d6ce44f73b1bc8871b56bb8c",
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "energy_measurement": "independent_frozen_parent_at_target_V"
+    },
+    {
+      "V": 3.8,
+      "source_V": 3.9,
+      "E_per_site": -0.26316689874610993,
+      "chain_error_per_site": 0.012907045874305953,
+      "final_parameter_sha256": "0139a8f4865c0ff1122b4cb7f77dd5e8c162c822b615d9d8ea31d835abaa3595",
+      "source_theta_sha256": "0139a8f4865c0ff1122b4cb7f77dd5e8c162c822b615d9d8ea31d835abaa3595",
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "energy_measurement": "independent_frozen_parent_at_target_V"
+    }
+  ],
+  "pf": [
+    {
+      "V": 3.9,
+      "source_V": 4.0,
+      "E_per_site": -0.22698525278400636,
+      "chain_error_per_site": 0.011833030626603234,
+      "final_parameter_sha256": "eacd692cea0a89e22a737cb82ffcbef016a2b3b6f3509f14410f0cb56b398d62",
+      "source_theta_sha256": "eacd692cea0a89e22a737cb82ffcbef016a2b3b6f3509f14410f0cb56b398d62",
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "energy_measurement": "independent_frozen_parent_at_target_V"
+    },
+    {
+      "V": 3.8,
+      "source_V": 3.9,
+      "E_per_site": -0.23204599353430044,
+      "chain_error_per_site": 0.00785381422313237,
+      "final_parameter_sha256": "8dbeaec170144a1fddf120fd4ef189b177c4fe0ceff72063bb717d63b0ce17f9",
+      "source_theta_sha256": "8dbeaec170144a1fddf120fd4ef189b177c4fe0ceff72063bb717d63b0ce17f9",
+      "projection": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "energy_measurement": "independent_frozen_parent_at_target_V"
+    }
+  ],
+  "runtime_aggregate": [
+    {
+      "ansatz": "slater",
+      "seed": "lc_opposite",
+      "V": "4.0",
+      "Ns": "144",
+      "Nf": "44",
+      "geometry": "fullpf72",
+      "L1": "2",
+      "L2": "1",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "initialized_stages": "3",
+      "complete_training_stages": "3",
+      "committed_steps": "40",
+      "sum_training_seconds": "371.7933475319983",
+      "sum_known_remaining_training_seconds": "0.0",
+      "unknown_remaining_steps": "0",
+      "sum_estimated_remaining_training_seconds": "0.0",
+      "scope": "Sum of initialized stage timers only; not total job elapsed, queue, future sectors or validation."
+    },
+    {
+      "ansatz": "slater",
+      "seed": "ps_co_even",
+      "V": "4.0",
+      "Ns": "144",
+      "Nf": "44",
+      "geometry": "fullpf72",
+      "L1": "2",
+      "L2": "1",
+      "t": "1.0",
+      "t1": "-0.5",
+      "t2": "0.5",
+      "backflow": "bond",
+      "jastrow_shells": "4",
+      "initialized_stages": "3",
+      "complete_training_stages": "3",
+      "committed_steps": "40",
+      "sum_training_seconds": "374.71423693700126",
+      "sum_known_remaining_training_seconds": "0.0",
+      "unknown_remaining_steps": "0",
+      "sum_estimated_remaining_training_seconds": "0.0",
+      "scope": "Sum of initialized stage timers only; not total job elapsed, queue, future sectors or validation."
+    }
+  ],
+  "odd72": {
+    "particle_number": 21,
+    "fermion_parity": -1,
+    "projection": {
+      "q": [
+        0.6666666666666666,
+        0.6666666666666666
+      ],
+      "point": "lg_E1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 36
+    },
+    "residuals": {
+      "T1": 1.0647076430956654e-15,
+      "T2": 8.879615527893841e-16,
+      "C3": null,
+      "C3_squared": null,
+      "mirror0": null,
+      "gauge_C6": null,
+      "gauge_C2": null
+    },
+    "coverage": [
+      {
+        "geometry": "fullpf72",
+        "L1": "1",
+        "L2": "1",
+        "Ns": "72",
+        "Nf": "21",
+        "t": "1.0",
+        "t1": "-0.5",
+        "t2": "0.5",
+        "backflow": "bond",
+        "jastrow_shells": "4",
+        "ansatz": "slater",
+        "projector_family": "ordinary",
+        "V": "4.0",
+        "screened_physical_labels": "27",
+        "strict_covered_labels": "2",
+        "missing_strict_labels": "25",
+        "independently_optimized_labels": "1",
+        "pending_labels": "0",
+        "coverage_fraction": "0.07407407407407407",
+        "caveat": "Coverage of physical labels from screened raw states; not proof of global variational or exact ground state."
+      }
+    ]
+  },
+  "analysis_wrapper_logs": {
+    "slater": "2 initialized timed stages; estimates cover training only, not future stages or queue.\n",
+    "pf": "[symmetry scan] 2 V/model groups; 0 warnings; /workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/scan/symmetry_paths\nSector coverage: 1 independently optimized, 0 exact TR partners / 36 screened; shortlist is NOT an exhaustive ground-state proof\nCollected 4 measured states in 1 model group(s): /workspace/scratch/39147d252809/vmc_dec31_bench/pf_coverage_pipeline72_TR/scan\n4 initialized timed stages; estimates cover training only, not future stages or queue.\n"
+  }
+}

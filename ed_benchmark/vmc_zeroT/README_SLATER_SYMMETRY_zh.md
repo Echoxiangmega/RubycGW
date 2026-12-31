@@ -776,6 +776,8 @@ checkpoint。PF 保留原 observed winner 图，另输出
 保留各态原有完整 projector 和 parent hash；原始 V 自动绘为
 branch_scan.csv/png 的第0行。用 SOURCE_RUN 或冻结 PLAN_PATH
 选择一个/多条分支，可设置 RELEASE_CHART=1 首次解除内在超胞
-限制。主 raw-to-raw/全扇区路线不变；不因某次带 MC 误差的能量
+限制。设置 CHECK_INITIAL_SAMPLES 时还保留每个目标 V 上旧参数
+的独立 initial_state，可和更新态再做 frozen energy/bridge 复测。
+主 raw-to-raw/全扇区路线不变；不因某次带 MC 误差的能量
 较高而丢弃分支。单点 TARGET_V 仍兼容。示例见
 README_VMC_20261231_SUMMARY_zh.md。

@@ -52,6 +52,30 @@ def physical_sector(t,p):
     if sec.description()!=p:raise ValueError('Cannot reproduce exact physical projection')
     return sec
 
+def keep_initial_candidate(dest,c,cfg,t,theta,physical,initial,computed_images):
+    """Retain the exact parent wavefunction at the new Hamiltonian V.
+    This is a separate full-space candidate with an independent energy
+    measurement already made by --check-initial-samples, not a retrain.
+    """
+    path=Path(dest)/'initial_state';sha=vap.digest(theta)
+    if sha!=c['parameter_sha256']:raise ValueError('Expanded frozen parent changed')
+    model=dict(cfg,ansatz=c['ansatz'],trial_kind='slater_fullspace' if c['ansatz']=='slater' else 'fullpf_only',
+               projection=physical,restricted_chart=False,restricted_periodic72=False,nparam=len(theta),
+               Ns=t.g.Ns,Nf=t.nf,steps=0,source_run=c['run_dir'],source_theta_sha256=sha,
+               frozen_parent_at_target_V=True)
+    report=dict(model,steps_completed=0,final_parameter_sha256=sha,initial_parameter_sha256=sha,
+        E_per_site=initial['E_per_site'],chain_error_per_site=initial.get('chain_error_per_site'),
+        samples=initial.get('samples'),energy_measurement='independent_frozen_parent_at_target_V',
+        initial_measurement_computed_images=computed_images)
+    if (path/'summary.json').exists():
+        if read(path/'config.json')!=model or read(path/'summary.json')!=report or vap.digest(np.load(path/'final_params.npz',allow_pickle=False)['theta'])!=sha:
+            raise ValueError('Existing retained parent candidate changed')
+    else:
+        path.mkdir(parents=True,exist_ok=True)
+        vap.save_npz(path/'final_params.npz',theta=theta)
+        r.write_json(path/'config.json',model);r.write_json(path/'summary.json',report)
+    return str(path)
+
 def run(a,c,dest):
     if dest.resolve()==Path(c['run_dir']).resolve():raise ValueError('Use a new output directory')
     dest.mkdir(parents=True,exist_ok=True)
@@ -128,10 +152,14 @@ def locked(a,c,dest):
                 competition_CO_full_intertriangle_qmax=rep.get('competition_CO_full_intertriangle_qmax'),
                 released_chart=release)
     if (dest/'initial_target_energy.json').exists():
-        init=read(dest/'initial_target_energy.json');result.update(initial_target_E_per_site=init['E_per_site'],
+        init=read(dest/'initial_target_energy.json')
+        frozen=keep_initial_candidate(dest,c,cfg,t,theta,physical,init,len(computed.coeff))
+        result.update(initial_target_E_per_site=init['E_per_site'],initial_state_dir=frozen,
             initial_target_error_per_site=init.get('chain_error_per_site'),
             delta_E_per_site=result['E_per_site']-init['E_per_site'],
-            delta_E_combined_error=float(np.hypot(result['chain_error_per_site'],init['chain_error_per_site'])) if result['chain_error_per_site'] is not None and init.get('chain_error_per_site') is not None else None)
+            delta_E_combined_error=float(np.hypot(result['chain_error_per_site'],init['chain_error_per_site'])) if result['chain_error_per_site'] is not None and init.get('chain_error_per_site') is not None else None,
+            nominal_lower_candidate=frozen if init['E_per_site']<result['E_per_site'] else str(state),
+            candidate_note='Both frozen parent and updated trial are retained; compare with independent or bridge remeasurement. Branch progression follows updated state.')
     r.write_json(dest/'result.json',result);print(json.dumps(result,indent=2),flush=True)
     return result
 
@@ -196,6 +224,7 @@ def branch_scan(a,c,dest):
                competition_LC_opposite_intertriangle_qmax_error=report.get('competition_LC_opposite_intertriangle_qmax_error'),
                competition_CO_full_intertriangle_qmax_error=report.get('competition_CO_full_intertriangle_qmax_error'),
                initial_target_E_per_site=result.get('initial_target_E_per_site'),initial_target_error_per_site=result.get('initial_target_error_per_site'),
+               initial_state_dir=result.get('initial_state_dir'),nominal_lower_candidate=result.get('nominal_lower_candidate'),
                delta_E_per_site=result.get('delta_E_per_site'),delta_E_combined_error=result.get('delta_E_combined_error'),
                training_seconds=training_seconds(new['run_dir']),computed_images=report.get('computed_images'),
                restricted_chart=bool(new['restricted_chart'] or new['restricted_periodic72']),

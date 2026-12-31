@@ -1,7 +1,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import csv,json
-from report_vmc_runtime import trace_steps,summarize_stage
+from report_vmc_runtime import trace_steps,summarize_stage,aggregate_seed_v
 def run_test():
     with TemporaryDirectory() as tmp:
         p=Path(tmp);trace=p/'trace.csv'
@@ -15,6 +15,10 @@ def run_test():
         # Already initialized projected stage uses its actual rate.
         r,_=summarize_stage(p,dict(steps=5,ansatz='pfaffian',projection={'q':[0,.5],'point':'lg_A1'}),rows,10)
         assert r['estimated_remaining_s']==10.5 and r['unknown_remaining_steps']==0
+        total=aggregate_seed_v([r,dict(r,run_dir='other')])[0]
+        assert total['initialized_stages']==2 and total['sum_training_seconds']==14. and total['sum_estimated_remaining_training_seconds']==21.
+        total2=aggregate_seed_v([r,dict(r,run_dir='other',estimated_remaining_s=None,unknown_remaining_steps=1)])[0]
+        assert total2['sum_estimated_remaining_training_seconds'] is None
         with trace.open('a') as f:f.write('4,early,1024,energy,2\n')
         assert trace_steps(trace)==[]
     print('PASS same-budget remaining estimate, unseen phases and noncontiguous live trace')

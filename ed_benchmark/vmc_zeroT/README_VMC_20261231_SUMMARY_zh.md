@@ -77,13 +77,20 @@ LC same。IRREP_START_TRIALS 16（或64）搜索实际 determinant 的 irrep
 权重并精确校验总 Q；不是只给 seed 命名为某个扇区。小权重仍进入指定
 目标优化。SECTOR_BUDGET=2 默认优化两个 TR-distinct 候选，不能声称
 穷举基态；取0可穷举全部。
+实际144两种 raw（LC opposite / CO even）signed PAV 筛查，
+1024样本约20–22s、2048约39–43s、4096约73–77s（1 CPU），
+这两个起点在两个1024随机流及较大预算下均选中相同的两个 label
+（LC M 双态、CO Γ 双态），但 LC 可分辨权重 label 数从3增至9，
+CO 从2–6增至13。预扫可取1024；稳妥搜索尤其随机/弱重叠种子
+仍建议4096，不依据小样本权重排除低能扇区。
 
 ## 2. 为什么增加 signed 点群和 TR 分量
 
 t1=-t2 的 Ruby 系统在普通点群之外还有规范补偿的真实空间操作：
 交换 A/B 三角形的某些空间操作需要附加 B 轨道乘 -1。固定偶数粒子数
 时可构造单值 signed Fock 表示，奇数则需双群；因此 GAUGE_SECTORS=1
-明确要求偶数 Nf（Slater 普通模式仍支持奇数）。72/144/288 的普通
+明确要求偶数 Nf（Slater 普通模式仍支持奇数；实际72-site Nf=21
+已跑通无配对 raw/VAP/关联/quantum-number）。72/144/288 的普通
 D3/Cs/D3 被细化为真实 signed D6/D2/D6；实际小群依赖 Q，K 的某些
 标签不改变。旧普通结果是有效变分上界，但不能把其当作已解析出所有
 signed labels。
@@ -177,6 +184,7 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 |144 M/sg_B1, full space, subset gate|105.42|150.09|1.42|
 |144 M/sg_B1, chart, subset gate|51.19|75.10|1.47|
 |144 M/sg_B1, chart, 16384 train samples|150.10|189.83|1.26|
+|144 M/sg_B1, full space, 16384 train samples|259.66|369.05|1.42|
 |144 CO-even raw, chart|6.60|31.50|4.77|
 |144 CO-even Γ/lg_A1, chart, 24 images|47.53|67.62|1.42|
 |288 raw, chart|22.15|56.34|2.54|
@@ -187,7 +195,9 @@ PF 是 full-space，优化步数不同，只说明这对冻结态的 PF 较低�
 能量已验证；不是额外求得的收敛物理态。72/144/288 所有 matched
 pairs 的样本 endpoint hash 完全一致，初始能量差小于数值精度。
 实际144 signed chart 将8192 train样本翻倍到16384，Slater
-单步约2.18倍耗时、PF约2.00倍；不是所有步都必然线性。
+单步约2.18倍耗时、PF约2.00倍；full-space signed 路线实测
+8192→16384 为 Slater 120.89→259.66s (2.15倍)，PF
+154.98→369.05s (2.38倍)。不是所有步都必然线性。
 
 Slater 最明显的优势在 raw（约2.2–3.2倍）；恢复对称性后
 真实投影图像本身主导成本，所以不能将 raw 倍率外推到整个任务。
@@ -238,7 +248,11 @@ ESS/Rhat及完整 LC/CO/CDW 独立测量为准，对角代理不能替代 LC。
 实际 Slater signed A1 冻结态从2048个 order samples、sweep124
 改为8192、sweep248/thin2/span2 独立复测：LC .3937±.0136
 →.3972±.0062，CO .02191±.00318→.02069±.00154，
-CO Rhat 1.153→1.011，ESS241→2232。这是样本数和 sweep/
+CO Rhat 1.153→1.011，ESS241→2232。PF signed A1 实态
+同样复测：LC .3874±.0114→.3841±.0044，CO .02779±.00506
+→.02056±.00137，CO Rhat1.116→1.006，ESS279→3848。
+两个冻结态保存强 LC，不是对全部竞争态的基态证明。
+这是样本数和 sweep/
 thin 同时提高的结果，不单独归因于某个设置。
 
 `PROBES` 审核可用 benchmark_pf_image_probes.py 独立重复。
@@ -264,7 +278,8 @@ fixed_final_V*.png 只取最终严格恢复的最低能态真实父链；
 PF 增加 scan/symmetry_paths/strict_sector_winners/，与原 observed
 winner 轨迹分开。不凭空补齐未实际计算的阶段。
 
-两份 analysis sh 还自动生成 runtime_by_stage.csv 和 runtime_by_phase.csv：
+两份 analysis sh 还自动生成 runtime_by_stage.csv、runtime_by_phase.csv
+和 runtime_by_seed_V.csv：
 读取现有 trace 的实际中位秒/步与 sampling/energy-gradient/SR/control
 耗时占比，对已启动阶段的同样本数/验收方式估算剩余训练时间。
 若下一阶段的样本数还没测过则标记未知，不将 raw 的速度外推到
@@ -321,7 +336,15 @@ sbatch ed_benchmark/vmc_zeroT/slurm_continue_vmc_sector_cpu.sh
 每点独立 checkpoint、祖先哈希及 branch_scan.csv/png（实际
 训练时间、若 CHECK_INITIAL_SAMPLES>0 则包括旧态在新 V 的独立
 能量、更新后的能量与差值），重启不重复
-已完成的优化。可选 CONTROL_SUBSET_SAMPLES 用于较快验收，独立
+已完成的优化。若 CHECK_INITIAL_SAMPLES>0，旧态在新 V 的
+独立能量及完整冻结 initial_state 也保留，避免有限步优化较差时
+丢掉已有变分上界。实际144 A1 实态 V=4→3.9→3.6 的
+full-space 每点6步2048训练测试，Slater E/site
+−.354099/−.356409，PF −.353661/−.356924（独立评估4096）。
+LC opposite intertriangle 在.381–.395范围；PF 在3.9的更新态
+独立能量甚至比冻结父态高约 .000969±.000466，正是保留父态的
+理由。这几条有限优化分支不能代替全部随机 seed/sector 搜索。
+可选 CONTROL_SUBSET_SAMPLES 用于较快验收，独立
 能量仍完整；旧单点 TARGET_V 用法不变。
 
 Slater 低能竞争者可成批精确提升为 PF（PROMOTION_PLAN），保持所有构型

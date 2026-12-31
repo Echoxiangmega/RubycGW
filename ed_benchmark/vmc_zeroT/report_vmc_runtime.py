@@ -11,9 +11,10 @@ from collections import defaultdict
 from pathlib import Path
 
 PARTS=('sampling','energy_gradient','sr','control')
+MODEL_KEYS=('geometry','L1','L2','t','t1','t2','backflow','jastrow_shells')
 FIELDS=['run_dir','ansatz','seed','V','Ns','Nf','level','projector','chart','planned_steps','done_steps',
         'remaining_steps','latest_samples','latest_phase','latest_control','median_latest_step_s','training_seconds',
-        'estimated_known_remaining_s','unknown_remaining_steps','estimated_remaining_s','status']
+        'estimated_known_remaining_s','unknown_remaining_steps','estimated_remaining_s','status',*MODEL_KEYS]
 
 def read_json(p):
     try:return json.loads(p.read_text())
@@ -117,7 +118,8 @@ def summarize_stage(stage,c,rows,last):
              latest_control=latest[2],median_latest_step_s=rates[latest],training_seconds=math.fsum(x['total_seconds'] for x in rows),
              estimated_known_remaining_s=estimate,unknown_remaining_steps=unknown,
              estimated_remaining_s=estimate if unknown==0 else None,
-             status='trace_exceeds_plan' if overrun else 'complete_training' if remaining==0 else 'in_progress_or_interrupted')
+             status='trace_exceeds_plan' if overrun else 'complete_training' if remaining==0 else 'in_progress_or_interrupted',
+             **{k:c.get(k) for k in MODEL_KEYS})
     phases=[]
     for k,rr in groups.items():
         total=math.fsum(x['total_seconds'] for x in rr)
@@ -135,6 +137,23 @@ def write_csv(path,rows,fields=None):
     with tmp.open('w',newline='') as f:
         w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(rows)
     tmp.replace(path)
+
+def aggregate_seed_v(rows):
+    """Sum committed training work; concurrent branches are not wall time."""
+    keys=('ansatz','seed','V','Ns','Nf',*MODEL_KEYS)
+    grouped=defaultdict(list)
+    for r in rows:grouped[tuple(r.get(k) for k in keys)].append(r)
+    result=[]
+    for identity,rr in grouped.items():
+        known=[r['estimated_known_remaining_s'] for r in rr if r['estimated_known_remaining_s'] is not None]
+        unknown=[r['unknown_remaining_steps'] for r in rr]
+        complete=all(r['estimated_remaining_s'] is not None for r in rr)
+        result.append(dict(zip(keys,identity),initialized_stages=len(rr),complete_training_stages=sum(r['status']=='complete_training' for r in rr),
+          committed_steps=sum(r['done_steps'] for r in rr),sum_training_seconds=math.fsum(r['training_seconds'] for r in rr),
+          sum_known_remaining_training_seconds=math.fsum(known),unknown_remaining_steps=sum(unknown) if all(x is not None for x in unknown) else None,
+          sum_estimated_remaining_training_seconds=math.fsum(r['estimated_remaining_s'] for r in rr) if complete else None,
+          scope='Sum of initialized stage timers only; not total job elapsed, queue, future sectors or validation.'))
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path);p.add_argument('--output',type=Path)
@@ -154,6 +173,7 @@ def main():
         rec,pp=summarize_stage(stage,c,rows,a.last);output.append(rec);phases.extend(pp)
     write_csv(dest/'runtime_by_stage.csv',output,FIELDS)
     if phases:write_csv(dest/'runtime_by_phase.csv',phases)
+    if output:write_csv(dest/'runtime_by_seed_V.csv',aggregate_seed_v(output))
     print(f'{len(output)} initialized timed stages; estimates cover training only, not future stages or queue.')
     return output
 if __name__=='__main__':main()
