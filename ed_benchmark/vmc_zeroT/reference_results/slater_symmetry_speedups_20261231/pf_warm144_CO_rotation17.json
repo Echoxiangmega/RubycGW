@@ -1,0 +1,75 @@
+{
+  "source_slater": "/workspace/scratch/39147d252809/vmc_dec31_bench/slater_projected144/V_4/ps_co_even/sector_search/s000/release",
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.0
+    ],
+    "point": "lg_A1",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 48
+  },
+  "model": {
+    "Ns": 144,
+    "Nf": 44,
+    "t": 1.0,
+    "t1": -0.5,
+    "t2": 0.5,
+    "V": 4.0,
+    "backflow": "bond",
+    "jastrow_shells": 4
+  },
+  "exact_embedding": {
+    "E_per_site": -0.34949024033229315,
+    "E_per_site_error": 0.000361980915114233,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_warm144_ps_co_even_rotation17/exact_pf_start",
+    "parameter_sha256": "670388ce9d8e7f5b930265eafa2bdb5771a56995e2c37673041352d12b3a23c8"
+  },
+  "optimized_pf": {
+    "E_per_site": -0.3492257895024211,
+    "E_per_site_error": 0.00023761015678640916,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_warm144_ps_co_even_rotation17/pf_vap",
+    "parameter_sha256": "61274e9a9fc0ae9442c28193cae78cb050dd25a26454897f26e9bdd6298e8022"
+  },
+  "independent_before": {
+    "energy_chain_frames": 256,
+    "energy_independent_chains": 32,
+    "energy_chain_error": 0.04139187354878796,
+    "energy_ess_estimate": 4436.85443888235,
+    "energy_split_rhat": 1.0026048137269175,
+    "variance_per_site": 0.052788299859433424,
+    "E": -50.333951998183366,
+    "E_imag": 0.0003683223206761212,
+    "E_per_site": -0.3495413333207178,
+    "unique": 8000,
+    "eval_probes": 0,
+    "energy_method": "complete",
+    "probe_error_per_site": 0.0,
+    "block_error_per_site": 0.00023563284584010734,
+    "samples": 8192,
+    "sampler": {
+      "raw_hops": 2285568,
+      "correction_span": 1,
+      "outer_steps": 18432,
+      "local_screened": 0,
+      "acceptance": 0.8677300347222222,
+      "moved": 0.8649631076388888,
+      "raw_identity_fast": false,
+      "proposed_nodes": 0,
+      "projected_endpoints": 18381,
+      "inner_acceptance": 0.07135119147625447
+    },
+    "sampling_seconds": 30.069208244998663,
+    "evaluation_seconds": 49.966463970000405,
+    "seed_stream": 1,
+    "chain_error_per_site": 0.0002874435663110275
+  },
+  "variational_note": "Exact embedding is retained; finite-step PF energy need not be lower.",
+  "delta_optimized_minus_before": 0.0003155438182966819,
+  "combined_standard_error": 0.0003729375154387984,
+  "gap_in_combined_SE": 0.8461037177378439,
+  "observed_change": "not_resolved",
+  "identical_parameters": false,
+  "remeasurement_plan": "/workspace/scratch/39147d252809/vmc_dec31_bench/pf_warm144_ps_co_even_rotation17/promotion_compare_plan_81a8b163a519.json"
+}

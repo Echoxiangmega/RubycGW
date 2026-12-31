@@ -150,7 +150,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
@@ -259,6 +259,50 @@ def final_order(a,t,cfg,selected):
     runner.write_json(dest/'summary.json',dict(ident,**obs,E_per_site=report['E_per_site'],ansatz='slater'))
     return dest,obs
 
+
+def final_quantum(a,t,cfg,selected):
+    """Independent symmetry overlaps of the actual selected Slater checkpoint.
+
+    Labels are imposed by the physical projector; numerical overlap checks
+    are not used to rank candidates or to invent unitary TR eigenvalues.
+    A small independent pool is sufficient for exact projector residuals.
+    """
+    budget=getattr(a,'quantum_samples',0)
+    if not budget:return None
+    state=Path(selected['state']);dest=Path(selected.get('measurement') or state)
+    report=read(state/'summary.json');conf=read(state/'config.json')
+    theta=np.load(state/'final_params.npz',allow_pickle=False)['theta'];sha=io.digest(theta)
+    if sha!=report['final_parameter_sha256']:raise ValueError('Quantum-number source hash changed')
+    p=conf['projection']
+    from fullpf_sector_search import momentum_label
+    sec=projectors(t.g,momentum_label(t.g,p['q']) if p['q'] is not None else 'off',p['point'],p['time_reversal'],p['phase'])
+    if conf.get('restricted_chart'):
+        from slater_periodic_chart import Chart
+        chart=Chart(t,cfg['L1'],cfg['L2'],conf['bloch_counts']);chart.restrict(theta);sec=chart.quotient(sec)
+    samples=max(4*a.chains,((budget+a.chains-1)//a.chains)*a.chains)
+    micro=getattr(a,'order_micro',None) or a.micro
+    thin=getattr(a,'order_thin',None) or a.eval_thin
+    ident=dict(source_parameter_sha256=sha,physical_projection=p,samples=samples,
+               requested_samples=budget,chains=a.chains,micro=micro,thin=thin,
+               eval_burn=a.eval_burn,raw_burn=a.raw_burn,correction_span=a.correction_span,
+               balanced_probability=a.balanced_probability,global_probability=a.global_probability,
+               local_filter=a.local_filter,global_filter=a.global_filter,rng_seed=a.rng_seed)
+    dest.mkdir(parents=True,exist_ok=True);out=dest/'quantum_numbers.json'
+    if out.exists() and read(out).get('measurement_config')!=ident:
+        suffix=hashlib.sha256(json.dumps(ident,sort_keys=True).encode()).hexdigest()[:12]
+        out=dest/f'quantum_numbers_{suffix}.json'
+    if out.exists():
+        if read(out).get('measurement_config')!=ident:raise ValueError('Quantum-number output configuration collision')
+        return str(out)
+    qargs=SimpleNamespace(**dict(vars(a),micro=micro,eval_thin=thin))
+    sampler=chain(t,sec,qargs,stable(a.rng_seed,cfg['seed'],cfg['V'],str(state),'final_quantum'))
+    x,logs,stats=sampler.draw(theta,samples,a.eval_burn,thin)
+    from fullpf_quantum_numbers import diagnose
+    result=diagnose(t,theta,sec,x,logs,a.chains)
+    result.update(sector=p,computed_images=len(sec.coeff),measurement_config=ident,
+                  sampler=stats,independent_mc=True,source_state=str(state))
+    runner.write_json(out,result)
+    return str(out)
 
 def row(report,folder,stageid,rank=None):
     p=report.get('projection') or {};q=p.get('q') or [None,None]
@@ -434,17 +478,19 @@ def scan(a,seed):
             selected=min(paths,key=lambda x:x['E_per_site'])
             measurement,obs=final_order(a,t,cfg,selected)
             selected['measurement']=str(measurement)
+            selected['quantum_numbers_file']=final_quantum(a,t,cfg,selected)
             for rr in rows:
                 if rr['run_dir']==selected['state']:
-                    rr.update(obs,measurement_dir=str(measurement),order_is_final=True)
+                    rr.update(obs,measurement_dir=str(measurement),order_is_final=True,quantum_numbers_file=selected['quantum_numbers_file'])
             from vmc_symmetry_selection import full_symmetry_selection
             strict,strict_status=full_symmetry_selection(r,paths)
             if strict is not None and strict['state']!=selected['state']:
                 strict_measurement,strict_obs=final_order(a,t,cfg,strict)
                 strict['measurement']=str(strict_measurement)
+                strict['quantum_numbers_file']=final_quantum(a,t,cfg,strict)
                 for rr in rows:
                     if rr['run_dir']==strict['state']:
-                        rr.update(strict_obs,measurement_dir=str(strict_measurement),order_is_final=True)
+                        rr.update(strict_obs,measurement_dir=str(strict_measurement),order_is_final=True,quantum_numbers_file=strict['quantum_numbers_file'])
             partner_path=None
             partner_id=r.get('tr_partner')
             if partner_id and partner_id!=r['id'] and not any(z['id']==partner_id for z in candidates):
@@ -490,6 +536,7 @@ def parser():
     p.add_argument('--samples',type=int,default=8192);p.add_argument('--eval-samples',type=int,default=16384)
     p.add_argument('--order-samples',type=int,default=16384);p.add_argument('--intermediate-order-samples',type=int,default=2048)
     p.add_argument('--raw-order-samples',type=int);p.add_argument('--chains',type=int,default=32)
+    p.add_argument('--quantum-samples',type=int,default=128,help='Independent final-state symmetry overlap checks; 0 skips, otherwise rounded to >=4 chain frames')
     p.add_argument('--threads',type=int,default=3);p.add_argument('--micro',type=int,default=55)
     p.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
     p.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
@@ -554,6 +601,7 @@ def main(argv=None):
         p.error('Intermediate/raw order samples must contain complete chain frames')
     if min(a.raw_steps,a.continuation_steps,a.sector_steps,a.release_steps,a.tr_steps,a.sector_budget,a.burn,a.eval_burn,a.raw_burn)<0:p.error('Negative budget')
     if a.release_jitter<0:p.error('Negative release jitter')
+    if a.quantum_samples<0:p.error('Negative quantum-number sample budget')
     if not 0<=a.balanced_probability<1-a.global_probability:p.error('Invalid balanced proposal fraction')
     if not 0<=a.global_probability<1 or not 0<a.min_ess<=1 or min(a.lr,a.shift,a.radius,a.max_norm)<=0:p.error('Invalid optimization parameter')
     for b in (True,False):raw_schedule.plan(a,b,a.chains)

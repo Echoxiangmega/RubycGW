@@ -1,0 +1,160 @@
+{
+  "results": [
+    {
+      "case": "slater_final_quantum_gauge144/quantum_numbers.json",
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "computed_images": 48,
+      "particle_number": 44,
+      "checks": {
+        "T1": 1.4043333874306805e-15,
+        "T2": 1.890567420105088e-15,
+        "gauge_C2": 1.6634620351515706e-15,
+        "little_mirror": 1.0877919644084146e-15
+      },
+      "tr_real_gauge_residual": 1.88730746933877e-16,
+      "samples": 32,
+      "independent_mc": true
+    },
+    {
+      "case": "slater_final_quantum_ordinary144/quantum_numbers.json",
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "lg_A1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 48
+      },
+      "computed_images": 24,
+      "particle_number": 44,
+      "checks": {
+        "T1": 3.972054645195637e-15,
+        "T2": 2.270207409056089e-15,
+        "gauge_C2": null
+      },
+      "tr_real_gauge_residual": 1.8369701987210297e-16,
+      "samples": 32,
+      "independent_mc": true
+    },
+    {
+      "case": "quantum_cli_PF144/quantum_numbers.json",
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "computed_images": 96,
+      "particle_number": 44,
+      "checks": {
+        "T1": 1.538370149106851e-15,
+        "T2": 9.028325987787517e-16,
+        "gauge_C2": 8.926070717505614e-17,
+        "little_mirror": 8.881784197001252e-16
+      },
+      "tr_real_gauge_residual": 1.8369701987210297e-16,
+      "samples": 32,
+      "independent_mc": true
+    },
+    {
+      "case": "quantum_cli_Slater144/quantum_numbers.json",
+      "sector": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "computed_images": 48,
+      "particle_number": 44,
+      "checks": {
+        "T1": 1.2560739669470201e-15,
+        "T2": 1.4156348958803232e-15,
+        "gauge_C2": 1.407666779353042e-15,
+        "little_mirror": 0.0
+      },
+      "tr_real_gauge_residual": 1.6769166921737594e-16,
+      "samples": 32,
+      "independent_mc": true
+    },
+    {
+      "case": "slater_quantum_pipeline72/V_4/lc_opposite/sector_search/g015/complex_0/final_order/quantum_numbers.json",
+      "sector": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "computed_images": 72,
+      "particle_number": 22,
+      "checks": {
+        "T1": 7.437251374183974e-16,
+        "T2": 9.682678848994769e-16,
+        "C3": 6.409985164115344e-16,
+        "C3_squared": 9.09140753545944e-16,
+        "mirror0": 8.996589905761372e-16,
+        "gauge_C6": null,
+        "gauge_C2": null
+      },
+      "tr_real_gauge_residual": null,
+      "samples": 32,
+      "independent_mc": true
+    },
+    {
+      "case": "slater_quantum_pipeline72/V_4/lc_opposite/sector_search/g015/complex_0/final_order/quantum_numbers_52f1e9d4a038.json",
+      "sector": {
+        "q": [
+          0.3333333333333333,
+          0.3333333333333333
+        ],
+        "point": "lg_A2",
+        "time_reversal": false,
+        "phase": 0.0,
+        "images": 72
+      },
+      "computed_images": 72,
+      "particle_number": 22,
+      "checks": {
+        "T1": 1.0549674858793024e-15,
+        "T2": 1.1995419042495312e-15,
+        "C3": 5.836141923306386e-16,
+        "C3_squared": 1.233484761181068e-16,
+        "mirror0": 5.863520026225275e-16,
+        "gauge_C6": null,
+        "gauge_C2": null
+      },
+      "tr_real_gauge_residual": null,
+      "samples": 40,
+      "independent_mc": true
+    }
+  ],
+  "resume_trace_identical": true
+}

@@ -722,3 +722,23 @@ shift 残差 guard；精确冷启动/尝试 warm 均120次 CG，7.90/8.06s 对
 未改生产 SR。144 LC 的等价 Slater→PF SO rotation17 20步测试，独立终态
 −0.353568±0.000166 与默认相邻占据配对 −0.353631±0.000164 的能差
 亦未分辨，保留各自真实候选，不声称改变坐标就一定降低能量。
+
+
+### 量子数的独立检查（不重新训练）
+
+Slater 流程对每个已优化候选的实际最低能 checkpoint（以及不同的
+strict full-symmetry checkpoint）自动保存 `quantum_numbers.json`；
+`QUANTUM_SAMPLES=128` 默认只做小规模独立采样，不计算能量或配对序。
+0 可关闭；非整 chain frames 的请求向上补齐到至少4帧。
+结果包含 Nf、fermion parity、总 Q、实际 little-group irrep、平移
+和适用点群生成元的 overlap 及其数值 residual。spinless TR 是
+反幺正操作，不存在独立 ±1 的 TR quantum number；报告的是实规范
+残差/相位不变的 overlap modulus。与能量/关联的排序无关。
+
+对于已经完成的任意 Slater/PF checkpoint（包括 raw），可单独诊断：
+```bash
+python ed_benchmark/vmc_zeroT/measure_vmc_quantum_numbers.py \
+    --source results/.../release --output results/quantum_check --samples 128
+```
+也可通过 `--plan` 和 `--index` 读取冻结能量复测计划。原始参数
+哈希与 projector 均需匹配，使用真实 chart quotient，不改变源文件。

@@ -160,7 +160,11 @@ OUT_ROOT=results/pf_signed144 sbatch ed_benchmark/vmc_zeroT/slurm_analyze_fullpf
 新输出 strict_full_symmetry_winners.csv 和 strict_full_symmetry_per_seed.csv
 只列实际全部适用空间/TR 恢复结果；保留旧 observed/final best 作为
 有限步变分上界。energy_vs_order_all_V.png 以同一归一化比较 raw、最优
-观察 VAP 与 strict，标明它们若不一致。不参与测量的投影节点不做
+观察 VAP 与 strict，标明它们若不一致。Slater 默认 QUANTUM_SAMPLES=128 在各候选最终最低态及 strict 态上
+独立核验 Q、little-group 生成元、TR 实规范残差和粒子数，并输出
+quantum_numbers.json；0 可跳过。旧 Slater/PF checkpoint 可直接用
+measure_vmc_quantum_numbers.py 检验，不训练、不测 SC。
+不参与测量的投影节点不做
 局域估计替代；LC/CO/CDW 均排除同一三角形贡献后给出常规竞争量。
 
 用 remeasure_vmc_competitors.py plan 冻结实际 checkpoint、物理 projector
@@ -172,7 +176,13 @@ slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
 Slater 低能竞争者可成批精确提升为 PF（PROMOTION_PLAN），保持所有构型
 振幅且不添加 SC 源，随后独立 PF 优化；这是一条补充搜索、节省重复
-raw 训练的路线，不应替代独立 PF 随机初值。
+raw 训练的路线，不应替代独立 PF 随机初值。实际 144-site 同一个
+Slater determinant 以两个 SO(Nf) 轨道基嵌入 PF；初始波函数相同，
+但 PF 切空间不同。LC 的两个 20-step 结果能差不显著；CO 的默认嵌入
+20 步使独立能量变差 0.000934±0.000405 t/site，而旋转嵌入仅
++0.000316±0.000373（未分辨），两种都未证实比原 Slater 起点更好。
+因此初始精确嵌入及阶段中间的最佳 checkpoint 应保留，不能把最后一步
+必然当作最低能量。
 
 详细命令、参数及原始验证：README_SLATER_SYMMETRY_zh.md、
 README_GAUGE_SECTORS_zh.md、README_ALL_SECTORS_zh.md；
