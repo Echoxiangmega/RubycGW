@@ -82,6 +82,24 @@ class ProjectedPool:
         return logs,weights,ess
 
 
+def _image_ranges(samples, images, threads):
+    """Partition independent image evaluations before any coherent sums.
+
+    Keep complete configurations together for pools large enough to
+    balance the workers. For short uneven pools give each worker one
+    contiguous interval of the flattened (sample, image) grid.
+    """
+    if min(samples, images, threads) < 1:
+        raise ValueError('Expected positive image grid dimensions and workers')
+    split = (images >= 32 and samples < 4*threads and samples % threads != 0)
+    units = samples*images if split else samples
+    workers = min(threads, units)
+    width, extra = divmod(units, workers)
+    step = 1 if split else images
+    return [(step*(i*width+min(i,extra)), step*((i+1)*width+min(i+1,extra)))
+            for i in range(workers)]
+
+
 def image_energy_logs(prep, sector, occ, v, batch):
     """Return signed image logs and raw local energies in a single pass.
 
@@ -97,16 +115,18 @@ def image_energy_logs(prep, sector, occ, v, batch):
     logs = np.empty((m,ng),np.complex128)
     local = np.empty_like(logs)
     table = image_table(s,m*ng)
-    def run(rows):
+    def run(bounds):
+        lo,hi = bounds
         work = _energy_scratch(s,t.edge_i,t.edge_j)
-        for i in rows:
-            roots = _pull(sector.inverse,occ[i])
-            for start in range(0,ng,batch):
-                sl = slice(start,start+batch)
+        for i in range(lo//ng,(hi-1)//ng+1):
+            left,right = max(0,lo-i*ng),min(ng,hi-i*ng)
+            roots = _pull(sector.inverse[left:right],occ[i])
+            for start in range(0,len(roots),batch):
+                sl = slice(left+start,min(left+start+batch,right))
                 signed = (logs[i,sl],prep.jconstant)
-                local[i,sl] = _energy(s,roots[sl],t.edge_i,t.edge_j,t.edge_t,float(v),
+                local[i,sl] = _energy(s,roots[start:start+batch],t.edge_i,t.edge_j,t.edge_t,float(v),
                                       False,None,None,work,None,signed,None,table)[0]
-    _map(run,np.array_split(np.arange(m),min(t.pf_threads,m)),t.pf_threads)
+    _map(run,_image_ranges(m,ng,t.pf_threads),t.pf_threads)
     return apply_gauge_logs(logs,sector,occ),local
 
 

@@ -5,12 +5,13 @@ from fullpf_kernels import (
     _move_workspace, _row_data, _sweep_inverse, parameters,
 )
 from fullpf_periodic_projection import lift
-from fullpf_transitions import transition_minor
+from fullpf_transitions import transition_minor, single_hop
 from test_fullpf_exact_speedups import _case
 
 
 def test_only_active_pairs_are_read():
     rng = np.random.default_rng(745)
+    ranks = set()
     for l1, l2 in [(2, 1), (2, 2)]:
         t, chart, theta, _ = _case(l1, l2)
         state = parameters(t.prepare(lift(t, chart, theta)))
@@ -56,6 +57,14 @@ def test_only_active_pairs_are_read():
                     ref = transition_minor(*args, full, a, b, -1, -1)
                     got = transition_minor(*args, h, a, b, -1, -1)
                     assert np.isfinite(got) and got == ref
+                    fast,rank = single_hop(*args, h, a, b)
+                    ranks.add(rank)
+                    assert fast == ref
+                    cached,other_rank = single_hop(*args, h, a, b, True)
+                    assert other_rank == rank
+                    if np.isfinite(cached):
+                        assert cached == ref
+    assert ranks == {1,2,3}
 
 
 def test_changed_columns_match_full_rescan():
@@ -170,3 +179,44 @@ if __name__ == "__main__":
     test_fixed_theta_orbital_table()
     test_compact_table_hits_and_misses()
     print("PASS active hop supports and changed columns")
+
+
+def test_cancelling_rank_three_keeps_the_cached_minor():
+    """The unscreened Pfaffian ratio for 0 -> 4 is eps, including at a node."""
+    from fullpf_transitions import _pf_inplace, incoming, workspace, small_pf_value
+
+    ns = 6
+    x = np.arange(4)
+    index = np.r_[x,-1,-1]
+    sites = np.column_stack((np.arange(ns), np.arange(ns)))
+    sites[1,1],sites[2,1] = 0,4
+    weights = np.zeros((ns,2),complex)
+    weights[1,1],weights[2,1] = .25,.125
+    for eps in (0.,2.**-24,(-1.+.5j)*2.**-24):
+        f = np.zeros((ns,ns),complex)
+        f[0,1],f[2,3],f[4,1] = 1.,1.,eps
+        f = f-f.T
+        s = (f,sites,weights,len(x)/ns,np.zeros((ns,ns)),np.zeros(ns))
+        r = _row_data(s,x)
+        pt = np.empty((len(x),ns),complex)
+        inv = np.linalg.inv(_matrix(s,x,r,pt))
+        g = pt.T@inv
+        h = f+g@pt
+        reverse = incoming(s)
+        work = workspace(s,reverse)
+        args = (s,reverse,work,index,r,inv,g.T,h,0,4)
+        cached,rank = single_hop(*args,True)
+        assert rank == 3 and np.isnan(cached)
+        small = work[-1][:6,:6].copy()
+        poly,safe = small_pf_value(small,6)
+        assert not safe
+        np.testing.assert_allclose(poly,eps,rtol=0.,atol=5.e-16)
+        pivoted = _pf_inplace(small,6)
+        direct,direct_rank = single_hop(*args)
+        ref = transition_minor(*args,-1,-1)
+        assert direct_rank == rank
+        if eps == 0:
+            assert np.isnan(pivoted) and np.isnan(direct) and np.isnan(ref)
+        else:
+            assert direct == ref == pivoted
+            np.testing.assert_allclose(direct,eps,rtol=0.,atol=5.e-16)

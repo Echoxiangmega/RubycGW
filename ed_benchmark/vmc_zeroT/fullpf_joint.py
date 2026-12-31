@@ -6,13 +6,7 @@ bounded scratch arrays are needed even for an out-of-core packed design.
 """
 import numpy as np
 from numba import njit
-
-
-@njit(cache=True, nogil=True, fastmath=False)
-def _add_tail(dst, src, z):
-    """Accumulate contiguous upper-triangle entries without reassociation."""
-    for j in range(len(src)):
-        dst[j] += z*src[j]
+from fullpf_columns import _add_tail
 
 
 @njit(cache=True, nogil=True, fastmath=False)
@@ -114,8 +108,7 @@ def write_root(buffers, b, x, filled, r, inv, product, from_right=False, orbit=N
 def add_projected_row(data, row, weight, z, j, n):
     """Reduce one valid image row in the original summation order."""
     pairing,features,eta = data[0],data[1],data[2]
-    for k in range(n):
-        z[k] += weight*pairing[row,k]
+    _add_tail(z, pairing[row,:n], weight)
     for k in range(eta.shape[1]):
         z[n+k] += weight*eta[row,k]
     for k in range(features.shape[1]):

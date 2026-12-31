@@ -65,16 +65,39 @@ def jastrow_change(j,field,i,k,jj,l):
 
 
 @jit
+def _pivot_floor(best):
+    # Only discard entries strictly below the pivot. Near ties and
+    # extreme scales retain the original overflow-safe complex modulus.
+    if not 1.e-150 < best < 1.e150:
+        return 0.
+    return (best*best)*(1.-32.*np.finfo(np.float64).eps)
+
+
+@jit
+def _pair_pivot(a, k, n=None):
+    """Pivot in a leading block. Ignore any recycled workspace beyond n."""
+    if n is None:
+        n = len(a)
+    pivot = k+1
+    best = abs(a[k,pivot])
+    floor = _pivot_floor(best)
+    for j in range(k+2,n):
+        z = a[k,j]
+        if z.real*z.real + z.imag*z.imag < floor:
+            continue
+        candidate = abs(z)
+        if candidate > best:
+            best, pivot = candidate,j
+            floor = _pivot_floor(best)
+    return pivot,best
+
+
+@jit
 def _pf_inplace(a,n):
     """Pivot the active leading block. Only its upper triangle is read."""
     result = 1.+0j
     for k in range(0,n,2):
-        pivot = k+1
-        norm = abs(a[k,pivot])
-        for j in range(k+2,n):
-            v = abs(a[k,j])
-            if v > norm:
-                norm,pivot = v,j
+        pivot,norm = _pair_pivot(a,k,n)
         if not np.isfinite(norm) or norm <= np.finfo(np.float64).tiny:
             return complex(np.nan,0.)
         if pivot != k+1:
@@ -87,7 +110,7 @@ def _pf_inplace(a,n):
                 a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
         p = a[k,k+1]
         result *= p
-        for i in range(k+2,n):
+        for i in range(k+2,n-1):
             u,v = a[k+1,i]/p,a[k,i]/p
             for j in range(i+1,n):
                 a[i,j] += u*a[k,j]-v*a[k+1,j]
@@ -128,6 +151,94 @@ def small_pf_value(a,n):
     if n == 6:
         scale *= largest
     return value,abs(value.real)+abs(value.imag) >= 1.e-4*scale
+
+
+@jit
+def single_hop(s,reverse,work,index,r,inv,gt,h,i,k,keep=False):
+    """One occupied i to empty k, in the original particle-slot order.
+
+    U0 is a unit slot. V1 and V2, when present, are unit endpoint
+    vectors. Eliminate those unit contractions, retaining the order of
+    all remaining sums (including repeated targets). No conjugation.
+    With keep=True preserve the small upper triangle for two-hop reuse.
+    The caller then handles an unsafe polynomial through its usual
+    fallback instead of pivoting in the cached workspace.
+    """
+    sites,weights,nu=s[1],s[2],s[3]
+    ptr,sources,values,_=reverse
+    slot=index[i]
+    if sites.shape[1]==1 and not keep:
+        return gt[slot,k],1
+    ui,uc,un,vi,vc,vn,small = work
+    ui[0,0],uc[0,0],un[0]=slot,1.,1
+    p=0
+    for t in range(sites.shape[1]):
+        if r[slot,t]!=0.:
+            vi[0,p],vc[0,p]=sites[i,t],-r[slot,t]
+            p+=1
+        u=sites[k,t]
+        occ=(u==k or (index[u]>=0 and u!=i))
+        val=weights[k,t]*((1. if occ else 0.)-nu)+(1. if t==0 else 0.)
+        if val!=0.:
+            vi[0,p],vc[0,p]=u,val
+            p+=1
+    vn[0]=p
+    rank=1
+    for z in range(2):
+        u=i if z==0 else k
+        q=0
+        for off in range(ptr[u],ptr[u+1]):
+            site=sources[off]
+            if index[site]>=0 and site!=i:
+                ui[rank,q]=index[site]
+                uc[rank,q]=values[off] if z else -values[off]
+                q+=1
+        if q:
+            un[rank],vn[rank]=q,1
+            vi[rank,0],vc[rank,0]=u,1.
+            rank+=1
+    value = 0j
+    for q in range(vn[0]):
+        value += gt[slot,vi[0,q]]*vc[0,q]
+    small[0,rank] = -1.-value
+    if rank == 1:
+        return -small[0,1], rank
+    for a in range(1,rank):
+        site = vi[a,0]
+        small[0,rank+a] = -gt[slot,site]
+        left, mixed = 0j, 0j
+        for p in range(un[a]):
+            row, z = ui[a,p],uc[a,p]
+            left += inv[slot,row]*z
+            value = 0j
+            for q in range(vn[0]):
+                value += gt[row,vi[0,q]]*vc[0,q]
+            mixed -= value*z
+        small[0,a],small[a,rank] = left,mixed
+        for b in range(1,rank):
+            m = -1.+0j if a==b else 0j
+            col = vi[b,0]
+            for p in range(un[a]):
+                m -= gt[ui[a,p],col]*uc[a,p]
+            small[a,rank+b] = m
+        right = 0j
+        for p in range(vn[0]):
+            x = vi[0,p]
+            right += vc[0,p]*(h[x,site]-h[site,x])
+        small[rank,rank+a] = .5*right
+    if rank == 2:
+        return small[0,2]*small[1,3]-small[0,3]*small[1,2]-small[0,1]*small[2,3], rank
+    cross = 0j
+    for p in range(un[1]):
+        for q in range(un[2]):
+            cross += uc[1,p]*inv[ui[1,p],ui[2,q]]*uc[2,q]
+    small[1,2] = cross
+    i,k = vi[1,0],vi[2,0]
+    small[4,5] = .5*(h[i,k]-h[k,i])
+    ratio,safe = small_pf_value(small,6)
+    if not safe:
+        ratio = complex(np.nan,0.) if keep else _pf_inplace(small,6)
+    return ratio,rank
 
 
 @jit

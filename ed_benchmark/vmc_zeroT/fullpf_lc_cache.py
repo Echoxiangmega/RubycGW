@@ -8,7 +8,7 @@ joint rank order and complex summation order to avoid extra roundoff. If endpoin
 neighbors in the orbital map, do not assume additivity.
 """
 import numpy as np
-from fullpf_transitions import jit,small_pf_value,_pf_inplace
+from fullpf_transitions import jit,small_pf_value,_pf_inplace,single_hop
 
 @jit
 def make_cache(s,reverse,count):
@@ -22,70 +22,11 @@ def make_cache(s,reverse,count):
 @jit
 def cache_single(s,reverse,index,r,inv,gt,h,i,k,cache,tag):
     ranks,cui,cuc,cun,cvi,cvc,cvn,cm=cache
-    ui,uc,un,vi,vc,vn,small=cui[tag],cuc[tag],cun[tag],cvi[tag],cvc[tag],cvn[tag],cm[tag]
-    sites,weights,nu=s[1],s[2],s[3]
-    ptr,sources,values,_=reverse
-    slot=index[i]
-    ui[0,0],uc[0,0],un[0]=slot,1.,1
-    p=0
-    for t in range(sites.shape[1]):
-        if r[slot,t]!=0.:
-            vi[0,p],vc[0,p]=sites[i,t],-r[slot,t]
-            p+=1
-        u=sites[k,t]
-        occ=(u==k or (index[u]>=0 and u!=i))
-        val=weights[k,t]*((1. if occ else 0.)-nu)+(1. if t==0 else 0.)
-        if val!=0.:
-            vi[0,p],vc[0,p]=u,val
-            p+=1
-    vn[0]=p
-    rank=1
-    for z in range(2):
-        u=i if z==0 else k
-        q=0
-        for off in range(ptr[u],ptr[u+1]):
-            site=sources[off]
-            if index[site]>=0 and site!=i:
-                ui[rank,q]=index[site]
-                uc[rank,q]=values[off] if z else -values[off]
-                q+=1
-        if q:
-            un[rank],vn[rank]=q,1
-            vi[rank,0],vc[rank,0]=u,1.
-            rank+=1
-    ranks[tag]=rank
-    for a in range(rank):
-        for b in range(rank):
-            m=-1.+0j if a==b else 0j
-            # Same ordered contractions as transition_minor.
-            for p in range(un[a]):
-                val=0j;row=ui[a,p]
-                for q in range(vn[b]):
-                    val+=gt[row,vi[b,q]]*vc[b,q]
-                m-=val*uc[a,p]
-            small[a,rank+b]=m
-        for b in range(a+1,rank):
-            m=0j
-            for p in range(un[a]):
-                for q in range(un[b]):
-                    m+=uc[a,p]*inv[ui[a,p],ui[b,q]]*uc[b,q]
-            small[a,b]=m
-            m=0j
-            for p in range(vn[a]):
-                val=0j;row=vi[a,p]
-                for q in range(vn[b]):
-                    col=vi[b,q]
-                    val+=(h[row,col]-h[col,row])*vc[b,q]
-                m+=vc[a,p]*val
-            small[rank+a,rank+b]=.5*m
-    if rank==1:
-        return -small[0,1]
-    if rank==2:
-        return small[0,2]*small[1,3]-small[0,3]*small[1,2]-small[0,1]*small[2,3]
-    value,safe=small_pf_value(small,6)
-    # Unsafe polynomial retains the cached block for later pair use,
-    # but the caller recomputes the robust single-hop value.
-    return value if safe else complex(np.nan,0.)
+    work = cui[tag],cuc[tag],cun[tag],cvi[tag],cvc[tag],cvn[tag],cm[tag]
+    value,rank = single_hop(s,reverse,work,index,r,inv,gt,h,i,k,True)
+    ranks[tag] = rank
+    return value
+
 
 @jit
 def additive(s,i,k,j,l):

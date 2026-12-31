@@ -8,10 +8,10 @@ from pathlib import Path
 from time import perf_counter
 import numpy as np
 from fullpf_kernels import (jit, parameters, _map, _row_data, _matrix, _pair_products)
-from fullpf_kernels import _checked_green, _hop_support, _fill_local
+from fullpf_kernels import _checked_green, _hop_support, _hop_mask, _fill_local, image_table
 from fullpf_transitions import incoming, workspace, jastrow_field, jastrow_change
 from fullpf_lc_cache import make_cache,cache_single,additive,pair_cached
-from fullpf_projected_sampler import _gauge_parity
+from fullpf_projected_sampler import _gauge_parity, _check_image_table
 from fullpf_projected_sampler import _parts
 from fullpf_projected_order import _weighted, _add_order_image, _operator_gauge_sign
 from fullpf_projected import probe_weights
@@ -119,11 +119,11 @@ def _anchor_support(s,sites,edges,inverse):
                 i,k = p[tri[a]],p[tri[(a+1)%3]]
                 covered[min(i,k),max(i,k)] = True
     left,right = np.nonzero(covered)
-    return _hop_support(s,left,right)
+    return _hop_support(s,left,right), left, right, covered
 
 
 @jit
-def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
+def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm,reverse,index,buffers):
     """H = F + G P.T restricted to single hops and anchor cross terms.
 
     A two-triangle product has one hop on an anchor. Its low-rank update
@@ -132,9 +132,14 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
     hop use the local single-hop support. No such truncation is used for
     arbitrary pair bonds or a one-body density matrix.
     """
-    inv,safe,g,p,_ = _checked_green(s,x,r,a,pt)
-    rows,cols,h = local
-    _fill_local(s[0],g,p,rows,cols,h)
+    inv,safe,g,p,_ = _checked_green(s,x,r,a,pt,buffers)
+    (rows,cols,h), left, right, active = local
+    # For disjoint triangles, the response columns in a double hop
+    # exclude both moving slots. Each remaining response also exists
+    # in the corresponding single hop. Cross terms and same-triangle
+    # exchanges are covered by the complete anchor block below.
+    _hop_mask(s,reverse,left,right,index,active)
+    _fill_local(s[0],g,p,rows,cols,h,active)
     marked = np.zeros(len(p),np.bool_)
     for ti in anchors:
         for u in sites[ti]:
@@ -155,7 +160,8 @@ def _anchor_products(s,x,r,a,pt,local,sites,anchors,perm):
 
 @jit
 def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
-                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None,reuse_lc=True,mirror_full=True):
+                 anchors, edges, sample_weights, probes, offsets, order=None, visits=None, lc_only=False,gauge_mask=None,reuse_lc=True,mirror_full=True,table=None):
+    _check_image_table(s,table)
     m, nt, ne = len(roots),len(sites),len(edges)
     nc=1 if lc_only else 4
     mirror=(lc_only or mirror_full) and len(anchors)==nt
@@ -175,10 +181,12 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
     reuse_lc=reuse_lc and order is None and len(s[0])>=144 and s[1].shape[1]>1
     cache=make_cache(s,reverse,nt*9 if reuse_lc else 0)
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
-    local = None
+    local = buffers = None
     if (order is None and len(s[0])>=144 and 40<=roots.shape[1]<=192
             and 4*len(anchors)<=nt):
         local = _anchor_support(s,sites,edges,inverse)
+        shape = (len(s[0]),roots.shape[1])
+        buffers = np.empty(shape,np.complex128),np.empty(shape,np.complex128)
     for b,physical in enumerate(roots):
         amp,den,scale,_ = _parts(logs[b],coeff,real)
         if den == 0:
@@ -206,11 +214,11 @@ def _corr_kernel(s, roots, logs, inverse, coeff, real, constant, sites, op,
             for slot,i in enumerate(x):
                 index[i] = slot
             r = _row_data(s,x)
-            a = _matrix(s,x,r,pt)
+            a = _matrix(s,x,r,pt,table)
             if local is None:
                 inv,safe,gt,h = _pair_products(s,x,r,a,pt)
             else:
-                inv,safe,gt,h = _anchor_products(s,x,r,a,pt,local,sites,anchors,p)
+                inv,safe,gt,h = _anchor_products(s,x,r,a,pt,local,sites,anchors,p,reverse,index,buffers)
             field = jastrow_field(s,x)
             if order is not None:
                 origins,bonds,differences,spatial,pair,rho = order
@@ -335,7 +343,7 @@ def expand_gram(gram, anchors, perms, nt):
     return out
 
 
-def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order,lc_only=False):
+def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offsets,order,lc_only=False,table=None):
     """Reuse deterministic contractions within a chain, preserving all visits.
 
     LC/CO moments and bond estimates are linear in the number of visits.
@@ -360,7 +368,7 @@ def _chain_correlations(s,x,logs,sec,constant,sites,op,anchors,edges,probes,offs
                 order = (order[0][np.argsort(restore,kind='stable')],)+order[1:]
                 visits = np.r_[0,counts.cumsum()]
     args=(s,x,logs,sec.inverse,sec.coeff,sec.real,constant,sites,op,anchors,edges,weights,probes,offsets,order,visits)
-    means,hop,gram,seconds=_corr_kernel(*args,lc_only,getattr(sec,'gauge_mask',None))
+    means,hop,gram,seconds=_corr_kernel(*args,lc_only,getattr(sec,'gauge_mask',None),table=table)
     if restore is not None:
         means,seconds = means[restore],seconds[restore]
     return means,hop,gram,seconds
@@ -382,11 +390,13 @@ def measure_correlations(trial,theta,x,logs,sec,out,chains,probes=0,seed=210,sub
     s = parameters(prep)
     edges = (np.empty((0,2),np.int64) if competition_only else np.asarray([(e.i,e.j) for e in trial.g.edges],np.int64))
     offsets = np.random.default_rng(seed).random(len(x))
+    ng = len(sec.coeff)
+    table = image_table(s,len(x)*min(ng,probes or ng))
     def run(i):
         order = None if joint is None else joint.buffers(i)
         return _chain_correlations(s,x[i::chains].copy(),logs[i::chains].copy(),sec,
                                    prep.jconstant,sites,op,anchors,edges,probes,
-                                   offsets[i::chains].copy(),order,competition_only)
+                                   offsets[i::chains].copy(),order,competition_only,table)
     results = _map(run,list(range(chains)),trial.pf_threads)
     if joint is not None:
         joint.finish()

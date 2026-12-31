@@ -108,3 +108,10 @@ def test_joint_spin_energy():
     actual = projected_spin_energy(s,repeated,n,sec,hop,den,threads=3,chunk=32)
     np.testing.assert_allclose(actual,ref[order],atol=2.e-10,rtol=2.e-10)
     np.testing.assert_array_equal(actual[[0,1,3]],actual[[2,5,4]])
+    # One distinct configuration is a complete orbit. Test both
+    # captured and precomputed log amplitudes with complex couplings.
+    for cached in (None, logs[:1]):
+        serial = _spin_energy(s,x[:1],maps,hop,den,1,7,cached)
+        split = _spin_energy(s,x[:1],maps,hop,den,3,7,cached)
+        np.testing.assert_array_equal(serial,split)
+        np.testing.assert_allclose(split,ref[:1],atol=2.e-10,rtol=2.e-10)

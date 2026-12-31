@@ -108,7 +108,7 @@ def main():
             a.output.write_text(json.dumps(dict(options={k:str(v) if isinstance(v,Path) else v for k,v in vars(a).items()},
                  python=platform.python_version(),cpu_model=next((line.split(':',1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines() if line.startswith('model name')),'unknown') if Path('/proc/cpuinfo').exists() else 'unknown',numpy=np.__version__,scipy=scipy.__version__,numba=numba.__version__,
                  source_sha256={name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
-                                for name in ('fullpf_kernels.py','fullpf_transitions.py','fullpf_joint.py',
+                                for name in ('fullpf_kernels.py','fullpf_columns.py','fullpf_transitions.py','fullpf_joint.py',
                                              'fullpf_projected.py','fullpf_projected_sampler.py','fullpf_sr.py','unrestricted_sr.py','unrestricted_ansatz.py','run_fullpf_vap.py')},
                  records=results),default=lambda x:x.item(),indent=2)+'\n')
 

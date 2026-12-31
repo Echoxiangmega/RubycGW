@@ -1,5 +1,8 @@
 # 从无约束 Pfaffian 末态做对称性恢复和再优化
 
+[全空间 PF 的投影计时、节点检查和跨版本续算](reference_results/fullpf_rows_20270101/README.md)
+包含 288 格点、88 粒子时 LC 和 CO 两个初态在 Γ 和 (0, 1/2) 的整步核对。
+
 [逐格点自由参数的整步计时和续算复核](reference_results/fullpf_vector_20261231/README.md)
 比较相同扇区和样本数下的采样、局域能与梯度、SR 和步长控制，另列受限参数化的结果。
 

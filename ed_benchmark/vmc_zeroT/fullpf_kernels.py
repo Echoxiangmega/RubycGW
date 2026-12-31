@@ -7,13 +7,13 @@ a slot replacement already contains the Fock sign in a hopping estimator.
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import numpy as np
-from numba import njit, types
-from numba.extending import intrinsic, overload
-from llvmlite import ir
+from numba import njit
+from fullpf_columns import _pair_update, _add_tail
 from unrestricted_compiled import _logpf_one
 from fullpf_joint import write_root, add_projected_row
-from fullpf_transitions import (incoming, workspace, transition_minor,
-                                jastrow_field, jastrow_change, small_pf_value)
+from fullpf_transitions import (incoming, workspace, single_hop,
+                                jastrow_field, jastrow_change, small_pf_value,
+                                _pair_pivot)
 
 jit = njit(cache=True, nogil=True, fastmath=False, error_model="numpy")
 logpf = jit(_logpf_one)
@@ -136,6 +136,13 @@ def _matrix(s, x, r, pt=None, table=None):
                 for j in range(len(f)):
                     pt[i,j] = -f[x[i],j]
         return a
+    # Pack the five target indices once per occupied row. They are used
+    # by every later row of the upper triangle, in particle-slot order.
+    if r.shape[1] == 5:
+        targets = np.empty((n,5),np.int64)
+        for j,u in enumerate(x):
+            for t in range(5):
+                targets[j,t] = sites[u,t]
     cached = table is not None and len(table) != 0
     compact = table is not None and table.shape[1] == 5
     if cached:
@@ -161,16 +168,17 @@ def _matrix(s, x, r, pt=None, table=None):
             if table is not None and code >= 0:
                 tmp = table[u,code]
                 if pt is not None:
-                    pt[i,:] = tmp
+                    for j in range(len(f)):
+                        pt[i,j] = tmp[j]
             else:
                 s0,s1,s2,s3,s4 = sites[u,0],sites[u,1],sites[u,2],sites[u,3],sites[u,4]
                 z0,z1,z2,z3,z4 = r[i,0],r[i,1],r[i,2],r[i,3],r[i,4]
                 for j in range(len(f)):
                     tmp[j] = -(z0*f[s0,j]+z1*f[s1,j]+z2*f[s2,j]+z3*f[s3,j]+z4*f[s4,j])
             for j in range(i):
-                h = 0j
-                for t in range(5):
-                    h += tmp[sites[x[j],t]]*r[j,t]
+                h = (0j + tmp[targets[j,0]]*r[j,0] + tmp[targets[j,1]]*r[j,1]
+                     + tmp[targets[j,2]]*r[j,2] + tmp[targets[j,3]]*r[j,3]
+                     + tmp[targets[j,4]]*r[j,4])
                 a[i,j],a[j,i] = -h,h
         else:
             tmp[:] = 0.
@@ -210,31 +218,6 @@ def _global_logabs(a):
 
 
 @jit
-def _pivot_floor(best):
-    # Only discard entries strictly below the pivot. Near ties and
-    # extreme scales retain the original overflow-safe complex modulus.
-    if not 1.e-150 < best < 1.e150:
-        return 0.
-    return (best*best)*(1.-32.*np.finfo(np.float64).eps)
-
-
-@jit
-def _pair_pivot(a, k):
-    pivot = k+1
-    best = abs(a[k,pivot])
-    floor = _pivot_floor(best)
-    for j in range(k+2,len(a)):
-        z = a[k,j]
-        if z.real*z.real + z.imag*z.imag < floor:
-            continue
-        candidate = abs(z)
-        if candidate > best:
-            best, pivot = candidate,j
-            floor = _pivot_floor(best)
-    return pivot,best
-
-
-@jit
 def _pivot_swap(a, k, pivot):
     """Swap k+1 with pivot in the active upper triangle, skew signs included."""
     a[k,k+1],a[k,pivot] = a[k,pivot],a[k,k+1]
@@ -243,68 +226,6 @@ def _pivot_swap(a, k, pivot):
     a[k+1,pivot] = -a[k+1,pivot]
     for j in range(pivot+1,len(a)):
         a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
-
-
-def _pair_update(row, left, right, begin, end, u, v):
-    """Update independent columns [begin,end), including strided views."""
-    for j in range(begin, end):
-        row[j] += u*left[j] - v*right[j]
-
-
-@intrinsic
-def _pair_two(typingctx, row, left, right, index, u, v):
-    """Two interleaved complex128 columns. Only reached from _pair_impl."""
-    signature = types.void(row, left, right, index, u, v)
-
-    def codegen(context, builder, sig, args):
-        # LLVM can split this into narrower instructions. No target-specific
-        # ISA, fast-math flags, horizontal sums, or reads past either end.
-        vec = ir.VectorType(ir.DoubleType(), 4)
-        mask = ir.VectorType(ir.IntType(32), 4)
-        zero = ir.Constant(ir.IntType(32), 0)
-
-        def ptr(i):
-            a = context.make_array(sig.args[i])(context, builder, value=args[i])
-            return builder.bitcast(builder.gep(a.data, [args[3]]), vec.as_pointer())
-
-        def broadcast(value):
-            one = builder.insert_element(ir.Constant(vec, ir.Undefined), value, zero)
-            return builder.shuffle_vector(one, one, ir.Constant(mask, [0]*4))
-
-        def product(i, factor):
-            x = builder.load(ptr(i), align=1)
-            re = builder.fmul(x, broadcast(builder.extract_value(factor, 0)))
-            im = builder.fmul(x, broadcast(builder.extract_value(factor, 1)))
-            cross = builder.shuffle_vector(im, im, ir.Constant(mask, [1, 0, 3, 2]))
-            even = ir.Constant(ir.VectorType(ir.IntType(1), 4), [1, 0, 1, 0])
-            return builder.select(even, builder.fsub(re, cross), builder.fadd(re, cross))
-
-        dst = ptr(0)
-        change = builder.fsub(product(1, args[4]), product(2, args[5]))
-        builder.store(builder.fadd(builder.load(dst, align=1), change), dst, align=1)
-        return context.get_dummy_value()
-
-    return signature, codegen
-
-
-@overload(_pair_update, inline='always')
-def _pair_impl(row, left, right, begin, end, u, v):
-    # The input rows and the destination never overlap in a skew update.
-    # Require unit-stride complex128 arrays at compile time. In particular
-    # a column-major matrix row and non-unit slices must take the scalar path.
-    if (u != types.complex128 or v != types.complex128
-            or any(not isinstance(a, types.Array) or a.ndim != 1
-                   or a.layout != 'C' or a.dtype != types.complex128
-                   for a in (row, left, right))):
-        return _pair_update
-
-    def impl(row, left, right, begin, end, u, v):
-        start = begin + (end-begin) % 2
-        if start > begin:
-            row[begin] += u*left[begin] - v*right[begin]
-        for j in range(start, end, 2):
-            _pair_two(row, left, right, j, u, v)
-    return impl
 
 
 @jit
@@ -369,13 +290,18 @@ def _sweep_inverse(a):
             left[j],right[j] = f[k,j],f[q,j]
         # Previous pivot columns must be transformed too. Write each
         # cross block once, with the sign of its stored upper triangle.
+        # The lower triangle and diagonal of the private copy are dead.
+        # Round the row start down to a four-column boundary relative to n.
+        # Keep the first short prefix scalar when rounding would go negative.
         for i in range(k):
             u,v = right[i]/w,left[i]/w
-            _pair_update(f[i], left, right, i+1, n, u, v)
+            begin = i+1 - (i+1-n)%4
+            _pair_update(f[i], left, right, max(0,begin), n, u, v)
             f[i,k],f[i,q] = -u,v
         for i in range(q+1,n):
             u,v = right[i]/w,left[i]/w
-            _pair_update(f[i], left, right, i+1, n, u, v)
+            begin = i+1 - (i+1-n)%4
+            _pair_update(f[i], left, right, max(0,begin), n, u, v)
             f[k,i],f[q,i] = u,-v
         f[k,q] = -1./w
     inv = np.empty_like(a)
@@ -1218,8 +1144,7 @@ def _green_residual(s, x, r, a, inv, p, g):
         for t in range(r.shape[1]):
             site = s[1][u,t]
             coeff = r[i,t]
-            for j in range(n):
-                row_values[j] += coeff*g[site,j]
+            _add_tail(row_values, g[site], coeff)
         row_values[i] -= 1.
         for z in row_values:
             if not z.real*z.real+z.imag*z.imag < 1.e-20:
@@ -1445,7 +1370,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
                         for l in range(len(x)):
                             ratio -= inv[slot,l]*pt[l,dst]
                     else:
-                        ratio = transition_minor(s,reverse,work,filled,r,inv,product,h,src,dst,-1,-1)
+                        ratio,_ = single_hop(s,reverse,work,filled,r,inv,product,h,src,dst)
                 if not safe or not np.isfinite(ratio) or abs(ratio) < 1.e-10:
                     y = x.copy()
                     y[filled[src]] = dst

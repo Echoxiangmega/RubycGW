@@ -374,7 +374,7 @@ def run(a):
     key = hashlib.sha256(json.dumps([model,initial_hash,signature],
                                      sort_keys=True).encode()).hexdigest()
     files = ('fullpf_projected.py','fullpf_projected_sampler.py','fullpf_symmetry.py',
-             'fullpf_kernels.py','fullpf_joint.py','fullpf_transitions.py','fullpf_sr.py',
+             'fullpf_kernels.py','fullpf_columns.py','fullpf_joint.py','fullpf_transitions.py','fullpf_sr.py',
              'fullpf_stats.py','fullpf_periodic_projection.py',
              'run_fullpf_vap.py','measure_fullpf_order.py','../native_ed/geometry.py')
     hashes = runner.source_hashes(cfg)

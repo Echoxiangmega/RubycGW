@@ -177,6 +177,12 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
     # Each row expands into a whole spatial orbit. Keep the inner image
     # batch size even when there are fewer configurations than one batch.
     span = min(chunk,(len(x)+threads-1)//threads)
+    # For a few unevenly distributed rows, parallelize the existing
+    # image chunks within each pool instead. Keep the same boundaries
+    # even for complex hoppings and at nodes. Never nest worker teams.
+    inside = (threads>1 and len(x)<4*threads and len(x)%threads!=0
+              and len(hop[0]) and len(sec.coeff)>=threads*chunk)
+    outer,inner = (1,threads) if inside else (threads,1)
     visits = len(x)*len(sec.coeff) if cache is None or len(hop[0]) else 0
     table = image_table(s,visits)
     def run(start):
@@ -185,7 +191,7 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
         if cache is None and len(hop[0]) and 40 <= x.shape[1] <= 192:
             # Capture log Pf from the energy sweep before summing images.
             logs = np.empty(roots.shape[:2],complex)
-            local = _sector_values(s,roots.reshape(-1,x.shape[1]),hop,den,1,chunk,
+            local = _sector_values(s,roots.reshape(-1,x.shape[1]),hop,den,inner,chunk,
                                    logs.ravel(),table).reshape(logs.shape)
             apply_gauge_logs(logs,sec,rows)
             active = np.isfinite(logs.real)
@@ -196,7 +202,7 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
             active = np.isfinite(logs.real)
             local = np.zeros(logs.shape,complex)
             if active.any():
-                local[active] = _sector_values(s,roots[active],hop,den,1,chunk,table=table)
+                local[active] = _sector_values(s,roots[active],hop,den,inner,chunk,table=table)
         out = np.empty(len(rows),complex)
         for i,log in enumerate(logs):
             w,norm,scale,_ = _parts(log,sec.coeff,False)
@@ -210,4 +216,4 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
         if not np.isfinite(out).all():
             raise FloatingPointError('Nonfinite spinful projected energy')
         return out
-    return np.concatenate(_map(run,list(range(0,len(x),span)),threads))
+    return np.concatenate(_map(run,list(range(0,len(x),span)),outer))

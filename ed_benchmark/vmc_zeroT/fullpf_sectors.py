@@ -157,15 +157,19 @@ def _sector_values(s,occ,hop,den,threads,chunk,signed_logs=None,table=None):
     a,b,v = den
     complex_hopping = bool(np.any(t.imag))
     real,imag = np.ascontiguousarray(t.real),np.ascontiguousarray(t.imag)
-    # A serial image batch can reuse its own hopping support and minor
-    # workspace. Parallel workers must never share the mutable buffers.
-    work = _energy_scratch(s,i,j) if threads==1 and len(i) and len(occ)>chunk else None
+    # Each call owns its thread-local storage. Reuse the graph, mask
+    # and minor work across chunks without sharing any writable rows.
+    from threading import local as thread_local
+    scratch = thread_local()
     if signed_logs is not None and (not len(i) or signed_logs.shape!=(len(occ),)):
         raise ValueError('Joint energy logs require hopping terms and one slot per image')
     def run(start):
         x = occ[start:start+chunk]
         signed = None if signed_logs is None else (signed_logs[start:start+chunk],0.)
         if len(i):
+            if not hasattr(scratch,'work'):
+                scratch.work = _energy_scratch(s,i,j) if len(occ)>chunk else None
+            work = scratch.work
             local,hops = _energy(s,x,i,j,real,0.,complex_hopping,None,None,work,None,signed,None,table)
             if complex_hopping:
                 # For an occupied i in the bra, the ket loses a j. The
