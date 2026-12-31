@@ -310,7 +310,32 @@ scan/strict_full_symmetry_candidates.csv 作为输入（保留各已完成 secto
 MEASURE_ORDERS=1、ORDER_SAMPLES=16384 或更大预算（可与
 能量复测表合并）。初步小样本关联不能替代出版级复测。能量复测可用
 slurm_remeasure_vmc_competitors_cpu.sh 独立 65536 或262144 samples，
-分块存储链及随机状态。近态还可用 bridge 相关能差，LC 与 CO 等
+分块存储链及随机状态。以下例子让实际已完成的 strict checkpoints 中
+能量最优、LC/CO 强、且能差小于 3 个合并标准误的候选进入复测：
+
+```bash
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py plan \
+  --csv results/slater_signed144/scan/strict_full_symmetry_candidates.csv \
+        results/pf_signed144/scan/strict_full_symmetry_candidates.csv \
+  --plan results/final_competitors.json --top 3 --within-sigma 3 --order-window 0.8
+# 上一步输出实际索引；假设0–7，必须按你实际的最后一个索引替换7。
+PLAN_PATH=results/final_competitors.json OUT_ROOT=results/final_remeasure \
+  EVAL_SAMPLES=262144 CHUNK_SAMPLES=8192 WITH_V_SLOPE=1 \
+  sbatch --array=0-7 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_competitors_cpu.sh
+# 中断时使用原命令和 OUT_ROOT 续算；不要改冻结 plan/链/样本设置。
+python ed_benchmark/vmc_zeroT/remeasure_vmc_competitors.py collect \
+  --output results/final_remeasure
+```
+
+72-site Slater 与 PF 两种独立 262144-sample 功能测试均已实际完成；
+PF 严格实 signed M/sg_A1、48 images、32 chains、sweep124、
+thin2、3 threads、每块8192，先暂停在32768，再原参数续至262144，
+累计计时 748.63s，energy ESS 94627，split Rhat 1.00035，
+能量/斜率及 cross-V 冻结态结果均正常输出。该 PF 是仅做很少优化的
+功能性 smoke fixture，特意不拿其能量作为物理结果或生产耗时保证。
+见 reference_results/slater_symmetry_speedups_20261231/
+pf_frozen_262144.json 及 resume/collect 记录。
+近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
 可直接比较两个冻结 checkpoint：
 ```bash

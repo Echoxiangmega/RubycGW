@@ -1,0 +1,35 @@
+[remeasure] 0 random_0001 V=4.0 8192/262144 E/N=-0.223060066
+[remeasure] 0 random_0001 V=4.0 16384/262144 E/N=-0.224149559
+[remeasure] 0 random_0001 V=4.0 24576/262144 E/N=-0.223389756
+[remeasure] 0 random_0001 V=4.0 32768/262144 E/N=-0.222786184
+[paused] Complete checkpoint saved; rerun the identical command to resume.
+
+[identical command resumed]
+[remeasure] 0 random_0001 V=4.0 40960/262144 E/N=-0.222910670
+[remeasure] 0 random_0001 V=4.0 49152/262144 E/N=-0.222964153
+[remeasure] 0 random_0001 V=4.0 57344/262144 E/N=-0.222988830
+[remeasure] 0 random_0001 V=4.0 65536/262144 E/N=-0.223114957
+[remeasure] 0 random_0001 V=4.0 73728/262144 E/N=-0.223013428
+[remeasure] 0 random_0001 V=4.0 81920/262144 E/N=-0.222982852
+[remeasure] 0 random_0001 V=4.0 90112/262144 E/N=-0.223118810
+[remeasure] 0 random_0001 V=4.0 98304/262144 E/N=-0.223120211
+[remeasure] 0 random_0001 V=4.0 106496/262144 E/N=-0.223257468
+[remeasure] 0 random_0001 V=4.0 114688/262144 E/N=-0.223246585
+[remeasure] 0 random_0001 V=4.0 122880/262144 E/N=-0.223180258
+[remeasure] 0 random_0001 V=4.0 131072/262144 E/N=-0.223250984
+[remeasure] 0 random_0001 V=4.0 139264/262144 E/N=-0.223347272
+[remeasure] 0 random_0001 V=4.0 147456/262144 E/N=-0.223388499
+[remeasure] 0 random_0001 V=4.0 155648/262144 E/N=-0.223399382
+[remeasure] 0 random_0001 V=4.0 163840/262144 E/N=-0.223396151
+[remeasure] 0 random_0001 V=4.0 172032/262144 E/N=-0.223577232
+[remeasure] 0 random_0001 V=4.0 180224/262144 E/N=-0.223620077
+[remeasure] 0 random_0001 V=4.0 188416/262144 E/N=-0.223705044
+[remeasure] 0 random_0001 V=4.0 196608/262144 E/N=-0.223660064
+[remeasure] 0 random_0001 V=4.0 204800/262144 E/N=-0.223688701
+[remeasure] 0 random_0001 V=4.0 212992/262144 E/N=-0.223817653
+[remeasure] 0 random_0001 V=4.0 221184/262144 E/N=-0.223805072
+[remeasure] 0 random_0001 V=4.0 229376/262144 E/N=-0.223892527
+[remeasure] 0 random_0001 V=4.0 237568/262144 E/N=-0.223898798
+[remeasure] 0 random_0001 V=4.0 245760/262144 E/N=-0.223782471
+[remeasure] 0 random_0001 V=4.0 253952/262144 E/N=-0.223760861
+[remeasure] 0 random_0001 V=4.0 262144/262144 E/N=-0.223659440

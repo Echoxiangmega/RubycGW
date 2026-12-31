@@ -1,0 +1,83 @@
+{
+  "candidate": {
+    "run_dir": "72-site PF smoke: random_0001 / g006 / real_0 / state",
+    "ansatz": "pfaffian",
+    "seed": "random_0001",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48,
+      "gauge_compensated": true,
+      "gauge_signed_images": 24
+    },
+    "parameter_sha256": "5a0824fc092eaa12d29deb65760fdd917246032f420773af3c1f85cd32405b88",
+    "prior_E_per_site": -0.25291747301121187,
+    "prior_error_per_site": 0.020595786081367633,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": false,
+    "restricted_periodic72": false,
+    "index": 0,
+    "reason": [
+      "functional_exact_PF_large_sample_resume_test"
+    ]
+  },
+  "samples": 262144,
+  "chunk_samples": 8192,
+  "chains": 32,
+  "micro": 124,
+  "seed": 3337650330,
+  "thin": 2,
+  "burn": 96,
+  "raw_burn": 64,
+  "global_probability": 0.01,
+  "balanced_probability": 0.4,
+  "correction_span": 1,
+  "threads": 3,
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_A1",
+    "time_reversal": true,
+    "phase": 0.0,
+    "images": 48,
+    "gauge_compensated": true,
+    "gauge_signed_images": 24
+  },
+  "computed_images": 48,
+  "method": "independent_exact_energy",
+  "with_v_slope": true,
+  "E_per_site": -0.22365943963752974,
+  "E_imag_per_site": 0.0,
+  "E_per_site_error": 0.0002453440323559515,
+  "block_error_per_site": 0.00027760917550628144,
+  "variance_per_site": 0.41010528815193553,
+  "elapsed_seconds": 748.627149111001,
+  "energy_chain_frames": 8192,
+  "energy_independent_chains": 32,
+  "energy_chain_error": 0.01766477032962851,
+  "energy_ess_estimate": 94626.66451415778,
+  "energy_split_rhat": 1.0003541810460785,
+  "dE_dV_per_site": 0.05853467517428928,
+  "dE_dV_error_per_site": 6.579695189595285e-05,
+  "slope_ess": 94147.15549054637,
+  "slope_rhat": 1.0003448430387636,
+  "validation_note": "Non-converged one-step functional smoke fixture. Paused after 32768 samples, next identical run resumed to 262144. Not a claim about ground-state energy."
+}
