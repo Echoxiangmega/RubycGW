@@ -154,3 +154,17 @@ samples, no subgroup reduction), Slater new full/fast .921/.410 s;
 PF1.131/.472 s, LC Gram error <1.2e-16. Old-vs-new full raw short
 timings have load variance. No claim that an entire VAP optimization
 step is sped up by these correlation-only measurements.
+
+
+### Additional exact Jastrow pair-matrix class reuse (rejected)
+
+The feature pair matrices have two exact pullback classes in actual signed
+144 (48 images each) and one for ordinary 288, but floating row-sum order
+can give different row values. The experiment explicitly retained the
+per-image linear row terms and factored only exact identical pair matrices.
+PF local energies/derivatives/candidate signed roots agree to ~1e-13 or
+better. 144 signed 64-sample gradient/joint CPU ratio .948/1.154; larger
+512-sample joint .964, sampler .964 with exactly identical RNG configurations.
+288 64-sample gradient/joint .897/1.054. Native Slater signed144 128-sample
+gradient/joint 1.018/.907. These are mixed/negative, so no production changes.
+Raw records PF_jclasses*.json and slater_jclasses144.json.

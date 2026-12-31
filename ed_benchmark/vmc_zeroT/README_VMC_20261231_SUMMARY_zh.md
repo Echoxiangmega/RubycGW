@@ -130,6 +130,10 @@ CO Rhat 仍大于1.15，所以不能仅据能量误差判断关联收敛。
 在误差内几乎饱和。CO even/odd 模²仅1.8e−6/8.7e−6。
 相对 ±i 组合具有相反 LC 期望 ±.635，能量为−.353003 t/site，
 相对较低母态名义成本 .000196±.000145 t/site。
+独立的4096 samples/state bridge 复测给 B1−A1 =
+−.000155±.000282（独立估计 +.000062±.000489），能量排序
+仍未分辨，不能据微小差别认定一个 signed irrep 是唯一低能态。
+
 两个实 signed PF trial 态的相对 ±i 组合（同一 Q、不同 signed C2）
 可直接形成相反 LC 期望 ±0.623，能量均为两个母态的平均
 −0.353581 t/site；相对较低母态的名义成本仅 0.000155±0.000151
@@ -150,6 +154,7 @@ t/site（误差按独立估计），这是两态线性张成空间的有限尺�
 |---|---:|---:|---:|
 |288 raw, chart|22.15|56.34|2.54|
 |288 K/lg_A1, chart, 72 computed images|581.85|778.23|1.34|
+|288 K/lg_A1, chart, CONTROL_SUBSET=2048|442.69|656.30|1.48|
 
 在 144 的独立参数化对照，Slater raw 22.76→15.28s；同一非零
 Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
@@ -163,7 +168,12 @@ Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
 同链同构型的候选能量差、4SE+Armijo 通过才提前接受，否则完整精确
 回退且复用小批能量，最终独立测量仍完整。默认0保留原完全精确
 line search。实际144 LC 4步2048 train/512 gate，Slater1.23倍、
-PF1.14倍，并且本次分别与原路线最终 theta 逐位相同；这是可选随机
+PF1.14倍，并且本次分别与原路线最终 theta 逐位相同。真实288/8192 train、
+2048 subset 的同源一步也通过：Slater 581.85→442.69s (1.31倍)，
+PF 778.23→656.30s (1.19倍)，两者各自的初始 E、样本 endpoint、
+梯度范数与原路线一致且都首次接受；control 分别260.09→96.64s、
+332.28→149.50s。候选 E 是明确标记的 subset estimate。
+这是可选随机
 优化路径，不保证每一步都和完整能量验收一样。
 不建议通过少量 PROBES 来提速最终优化。实际 144-site signed PF 实态
 （96 个 computed images、512 个 MC 样本，同构型）用24个 probes
@@ -174,6 +184,9 @@ PF1.14倍，并且本次分别与原路线最终 theta 逐位相同；这是可�
 下降量约58%。这说明光看训练能量曲线不足以验证这种近似。
 建议 PROBES=0；优先 exact quotient、减少不必要的
 order 测量，以及可选的 CONTROL_SUBSET_SAMPLES，而非牺牲 SR 方向。
+实际能量训练与慢 CO 相关的采样可分开：建议先以 RAW_SWEEP_SIZE=55、
+VAP_SWEEP_SIZE=124、ORDER_SWEEP_SIZE=248（尤其 CO 混合慢时）做
+独立对照，保留 ESS/Rhat；不能把削减 sweep 当作无损提速。
 `PROBES` 审核可用 benchmark_pf_image_probes.py 独立重复。
 另测试 determinant 低秩 lemma、L1 guard、rank4 展开、共享行权重；
 虽精确，但144/288投影提速不稳定，没有替换生产内核。

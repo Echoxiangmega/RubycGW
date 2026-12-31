@@ -253,3 +253,9 @@ A1 与 B1 好相位差仅1.35 σ。LC opposite intertriangle 分别为
 相对低能母态成本 .000196±.000145（独立误差近似）。这是有限
 尺寸二态变分结果，不是谱隙或热力学长程序证明。
 数值见 slater_real_lc_transition144.json。
+
+
+同一实 Slater 双态另做4096 samples/state bridge energy comparison：
+独立 E_B−E_A=+0.000062±0.000489，bridge=−0.000155±0.000282，
+概率 overlap .5002，SE 改善1.73倍，但仍不能分辨排序；见
+`slater_real_lc_bridge144.json`。
