@@ -21,4 +21,5 @@ exec python -u ed_benchmark/vmc_zeroT/remeasure_pf_pair_orders.py run \
  --threads "${SLURM_CPUS_PER_TASK:-3}" --micro "${PAIR_SWEEP_SIZE:-248}" --thin "${PAIR_THIN:-2}" \
  --burn "${PAIR_BURN:-96}" --raw-burn "${RAW_BURN:-64}" --correction-span "${PAIR_CORRECTION_SPAN:-2}" \
  --global-probability "${GLOBAL_PROBABILITY:-0.01}" --balanced-probability "${BALANCED_PROBABILITY:-0.4}" \
- --rng-seed "${PAIR_RNG_SEED:-848915}" --max-mib "${MAX_MIB:-8192}"
+ --rng-seed "${PAIR_RNG_SEED:-848915}" --max-mib "${MAX_MIB:-8192}" \
+ --chunk-samples "${PAIR_CHUNK_SAMPLES:-0}" --max-chunks "${MAX_CHUNKS:-0}"

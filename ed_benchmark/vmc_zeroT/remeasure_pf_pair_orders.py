@@ -39,11 +39,83 @@ def budget(a):
         or a.samples%a.shards or a.samples//a.chains<4):raise ValueError('Equal complete independent chain shards required; each shard >=4 chains')
     return a.samples//a.shards,a.chains//a.shards
 
+def write_pair_blocks(t,basis,pair,rho,spatial,origins,dest):
+    """One analysis on complete independent chains, not per chunk."""
+    obs,tables,v=analyze(t.g,pair,rho,basis,spatial)
+    if not np.isclose(obs['nk_sum'],t.nf,atol=1e-8,rtol=0.):raise FloatingPointError('Pooled momentum occupation sum rule failed')
+    fermi,shell=characterize(t.g,t.nf,spatial);obs.update(fermi);tables.update(shell)
+    for k,rows in tables.items():write_csv(dest/(k+'.csv'),rows)
+    _,_,labels=layout(t.g,basis)
+    np.savez_compressed(dest/'pair_blocks.npz',pair=pair,rho=rho,spatial=spatial,reps=t.g.reps,mode=v,labels=labels,basis=basis,origins=origins,torus=t.g.M)
+    return obs
+
+def chunked_measure(a,t,theta,sec,ch,dest,settings,ident,n,chains,seed):
+    """Resume the same independent Markov chains and origin RNG, and
+    accumulate *chain* means by frame count. Do not average per-chunk
+    eigenvalues. The original monolithic path stays available."""
+    import tempfile
+    from run_fullpf_vap import save_npz
+    cp=dest/'pair_checkpoint.npz';count=0;sampling=measurement=0.;stats=[]
+    pair_sum=rho_sum=spatial_sum=None
+    origins=np.empty((0,min(a.origins,t.g.num_cells)),np.int64)
+    rng=np.random.default_rng(np.random.SeedSequence([seed,738103]))
+    if cp.exists():
+        with np.load(cp,allow_pickle=False) as z:
+            if z['identity'].item()!=ident:raise ValueError('Pair checkpoint settings changed')
+            count=int(z['samples']);pair_sum=z['pair_sum'];rho_sum=z['rho_sum'];spatial_sum=z['spatial_sum'];origins=z['origins'];ch.occ=z['occ']
+            ch.rng.bit_generator.state=json.loads(z['chain_rng'].item());rng.bit_generator.state=json.loads(z['origin_rng'].item())
+            sampling,measurement=map(float,z['times']);stats=json.loads(z['stats'].item())
+        expected_bonds,_,_=layout(t.g,a.basis);nc,nb=expected_bonds.shape[:2]
+        if (count<1 or count>n or count%chains or len(origins)!=count or
+                origins.shape!=(count,min(a.origins,nc)) or np.any(origins<0) or np.any(origins>=nc)
+                or pair_sum.shape!=(chains,nc,nb,nb) or rho_sum.shape!=(chains,nc,6,6)
+                or spatial_sum.shape!=(chains,t.g.Ns,t.g.Ns) or ch.occ.shape!=(chains,t.nf)
+                or np.any(ch.occ<0) or np.any(ch.occ>=t.g.Ns) or np.any(np.diff(ch.occ,axis=1)<=0)
+                or sum(q['samples'] for q in stats)!=count
+                or any(not np.isfinite(x).all() for x in (pair_sum,rho_sum,spatial_sum))):
+            raise ValueError('Invalid complete-chain pair checkpoint')
+    chunks_done=0
+    while count<n:
+        size=min(a.chunk_samples,n-count);st=time.perf_counter()
+        x,logs,sampler_stats=ch.draw(theta,size,a.burn if count==0 else 0,a.thin)
+        sampling+=time.perf_counter()-st;st=time.perf_counter()
+        origin_seed=int(rng.integers(2**32,dtype=np.uint64))
+        proj=ProjectedObservables(sec,logs,chains,origin_seed,0)
+        # Standard, validated exact pair kernel and normalization. Temporary
+        # chunk summaries are never used as physical maxima or error bars.
+        with tempfile.TemporaryDirectory(prefix='pair_chunk_',dir=dest) as tmp:
+            measure(t,theta,x,Path(tmp),chains,a.origins,origin_seed,a.basis,projection=proj)
+            with np.load(Path(tmp)/'pair_blocks.npz',allow_pickle=False) as z:
+                pair,rho,spatial=z['pair'],z['rho'],z['spatial']
+                org=z['origins']
+            if pair_sum is None:
+                pair_sum=size*pair;rho_sum=size*rho;spatial_sum=size*spatial
+            else:
+                pair_sum+=size*pair;rho_sum+=size*rho;spatial_sum+=size*spatial
+            origins=np.concatenate([origins,org],axis=0)
+        measurement+=time.perf_counter()-st
+        count+=size;stats.append(dict(samples=size,sampler=sampler_stats))
+        save_npz(cp,identity=ident,samples=count,pair_sum=pair_sum,rho_sum=rho_sum,spatial_sum=spatial_sum,origins=origins,occ=ch.occ,
+                 chain_rng=json.dumps(ch.rng.bit_generator.state),origin_rng=json.dumps(rng.bit_generator.state),
+                 times=np.array([sampling,measurement]),stats=json.dumps(stats,default=lambda x:x.item()))
+        write_json(dest/'progress.json',dict(identity=ident,samples_completed=count,samples_requested=n,partial=count<n))
+        print('[pair shard chunk]',count,'/',n,flush=True)
+        chunks_done+=1
+        if a.max_chunks and chunks_done>=a.max_chunks and count<n:return None
+    obs=write_pair_blocks(t,a.basis,pair_sum/n,rho_sum/n,spatial_sum/n,origins,dest)
+    obs.update(sc_samples=n,sc_origins_per_sample=min(a.origins,t.g.num_cells),sc_measurement_seconds=measurement,
+               sampling_seconds=sampling,total_seconds=sampling+measurement,sampler_chunks=stats,
+               chunked_complete_chain_measurement=True)
+    return obs
+
+
 def run(a):
     tag_ok(a.tag);n,chains=budget(a)
     index,shard=divmod(a.job_index,a.shards)
     c=selected(a.plan,index)
-    if min(a.threads,a.origins,a.micro,a.thin,a.correction_span,a.max_mib)<1 or min(a.burn,a.raw_burn)<0:raise ValueError('Invalid pair measurement controls')
+    if min(a.threads,a.origins,a.micro,a.thin,a.correction_span,a.max_mib)<1 or min(a.burn,a.raw_burn,a.chunk_samples,a.max_chunks)<0:raise ValueError('Invalid pair measurement controls')
+    if a.chunk_samples and (a.chunk_samples%chains or a.chunk_samples<4*chains):raise ValueError('Pair chunk samples must contain at least four complete frames per shard chain')
+    if a.max_chunks and not a.chunk_samples:raise ValueError('MAX_CHUNKS requires chunked pair measurement')
     if not (0<=a.global_probability<1 and 0<=a.balanced_probability<1-a.global_probability):raise ValueError('Invalid proposal probabilities')
     t,theta,sec,physical=prepare(c,a.threads)
     bonds,dr,labels=layout(t.g,a.basis)
@@ -56,6 +128,7 @@ def run(a):
         burn=a.burn,raw_burn=a.raw_burn,global_probability=a.global_probability,balanced_probability=a.balanced_probability,
         correction_span=a.correction_span,basis=a.basis,origins=a.origins,physical_projection=physical,
         computed_images=len(sec.coeff),method='independent_exact_PF_pair_shards_v1')
+    if a.chunk_samples:settings.update(chunk_samples=a.chunk_samples,method='independent_exact_PF_pair_shards_v2_chunked')
     ident=digest(settings);dest=a.output.resolve()/f'candidate_{index:04d}'/f'pairs_{a.tag}'/f'shard_{shard:04d}'
     dest.mkdir(parents=True,exist_ok=True)
     with writer_lock(dest,'pair_shard'):
@@ -68,11 +141,17 @@ def run(a):
         write_json(cf,dict(settings,identity=ident))
         t.global_probability=a.global_probability;t.balanced_probability=a.balanced_probability
         ch=ProjectedSampler(t,sec,seed,chains,a.micro,False,a.global_probability,a.balanced_probability,a.raw_burn,a.correction_span)
-        st=time.perf_counter();x,logs,stats=ch.draw(theta,n,a.burn,a.thin);sampling=time.perf_counter()-st
-        proj=ProjectedObservables(sec,logs,chains,seed+2,0)
-        obs=measure(t,theta,x,dest,chains,a.origins,seed+1,a.basis,projection=proj)
-        write_json(done,dict(settings,**obs,identity=ident,source_theta_sha256=c['parameter_sha256'],
-                             sampling_seconds=sampling,total_seconds=time.perf_counter()-st,sampler=stats,pair_blocks_sha256=file_digest(dest/'pair_blocks.npz')))
+        if a.chunk_samples:
+            obs=chunked_measure(a,t,theta,sec,ch,dest,settings,ident,n,chains,seed)
+            if obs is None:return
+        else:
+            st=time.perf_counter();x,logs,stats=ch.draw(theta,n,a.burn,a.thin);sampling=time.perf_counter()-st
+            proj=ProjectedObservables(sec,logs,chains,seed+2,0)
+            obs=measure(t,theta,x,dest,chains,a.origins,seed+1,a.basis,projection=proj)
+            obs.update(sampling_seconds=sampling,total_seconds=time.perf_counter()-st,sampler=stats)
+        result=dict(settings);result.update(obs)
+        result.update(identity=ident,source_theta_sha256=c['parameter_sha256'],pair_blocks_sha256=file_digest(dest/'pair_blocks.npz'))
+        write_json(dest/'pair_order.json',result);write_json(done,result)
         print('Exact pair shard complete',index,shard,n,flush=True)
 
 def merge(a):
@@ -127,16 +206,12 @@ def merge(a):
         pair,rho,spatial=(np.concatenate([d[k] for d in arrays],axis=0) for k in ('pair','rho','spatial'))
         # Frame-major original chain columns for reproducible provenance.
         origins=np.concatenate([d['origins'].reshape(n//chains,chains,-1) for d in arrays],axis=1).reshape(ref_meta['samples'],-1)
-        obs,tables,v=analyze(t.g,pair,rho,ref_meta['basis'],spatial)
-        if not np.isclose(obs['nk_sum'],t.nf,atol=1e-8,rtol=0.):raise FloatingPointError('Merged momentum occupation sum rule failed')
-        fermi,shell=characterize(t.g,t.nf,spatial);obs.update(fermi);tables.update(shell)
-        for k,rows in tables.items():write_csv(dest/(k+'.csv'),rows)
-        np.savez_compressed(dest/'pair_blocks.npz',pair=pair,rho=rho,spatial=spatial,reps=t.g.reps,mode=v,labels=labels,basis=ref_meta['basis'],origins=origins,torus=t.g.M)
+        obs=write_pair_blocks(t,ref_meta['basis'],pair,rho,spatial,origins,dest)
         result=dict(ref_meta);result.update(obs)
         result.update(identity=ident,source_theta_sha256=c['parameter_sha256'],independent_shards=refs,
                     sc_samples=ref_meta['samples'],sc_origins_per_sample=min(ref_meta['origins'],nc),
                     sc_status='finite_size_only',physical_projection=physical,computed_projection_images=len(sec.coeff),pair_blocks_sha256=file_digest(dest/'pair_blocks.npz'))
-        write_json(dest/'config.json',dict(ref_meta,identity=ident,independent_shards=refs));write_json(dest/'summary.json',result);write_json(dest/'pair_order.json',result)
+        write_json(dest/'config.json',dict(ref_meta,identity=ident,independent_shards=refs));write_json(dest/'pair_order.json',result);write_json(dest/'summary.json',result)
         print('Exact merged pair chains',ref_meta['chains'],'samples',ref_meta['samples'],'nk_sum',obs['nk_sum'],flush=True)
 
 def collect(a):
@@ -156,7 +231,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='command',required=True)
     q=sub.add_parser('run');q.add_argument('--plan',type=Path,required=True);q.add_argument('--output',type=Path,required=True)
     q.add_argument('--job-index',type=int,required=True);q.add_argument('--tag',default='default');q.add_argument('--basis',choices=['ab','extended'],default='ab')
-    for k,v in dict(samples=16384,chains=32,shards=4,origins=2,threads=3,micro=248,thin=2,burn=96,raw_burn=64,correction_span=2,rng_seed=848915,max_mib=8192).items():q.add_argument('--'+k.replace('_','-'),type=int,default=v)
+    for k,v in dict(samples=16384,chains=32,shards=4,origins=2,threads=3,micro=248,thin=2,burn=96,raw_burn=64,correction_span=2,rng_seed=848915,max_mib=8192,chunk_samples=0,max_chunks=0).items():q.add_argument('--'+k.replace('_','-'),type=int,default=v)
     q.add_argument('--global-probability',type=float,default=.01);q.add_argument('--balanced-probability',type=float,default=.4)
     q=sub.add_parser('merge');q.add_argument('--plan',type=Path,required=True);q.add_argument('--output',type=Path,required=True);q.add_argument('--index',type=int,required=True);q.add_argument('--shards',type=int,default=4);q.add_argument('--tag',default='default');q.add_argument('--max-mib',type=int,default=8192)
     q=sub.add_parser('collect');q.add_argument('--output',type=Path,required=True);q.add_argument('--tag',default='default')

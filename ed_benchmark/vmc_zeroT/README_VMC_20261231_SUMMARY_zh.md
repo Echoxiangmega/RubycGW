@@ -791,3 +791,13 @@ PLAN_PATH=results/pf_final_candidates.json OUT_ROOT=results/pf_pair_final \
 拼接，nk_sum=22、4条 discovery/4条 heldout；独立重新分析所有 SC 汇总
 数值通过。该未充分优化的72-site fixture只验证功能，不作为超导结论。
 并行 shards 的目标是缩短 wall，非减少总 CPU；大样本最后竞争态才需要。
+
+PF pairing shard 进一步支持可恢复的**链内分块**：如总16384样本、4 shard，
+每个 shard 为4096样本，可设 `PAIR_CHUNK_SAMPLES=512 MAX_CHUNKS=2` 先算两块，
+再保持原参数、改 `MAX_CHUNKS=0` 重提。保存每条独立链末配置、采样和 origin
+RNG、按帧数累加的 pair/rho/spatial blocks；不将 chunks 当成新独立链，也不平均
+chunks 的最大特征值，而是在该 shard 完成后重新分析。默认 `PAIR_CHUNK_SAMPLES=0`
+保持原来一块完整测量。分块主要防止长 pair 测量被中断后白算，不保证计算更快。
+72-site 实际128样本/8链/2 shard，32样本/chunk，首 shard 暂停后续算与独立
+同随机流连续执行的 pair/rho/spatial、origin、mode **逐位完全相同**；
+最终合并和 holdout 重算通过。该功能不改变原 PF 变分优化。
