@@ -44,7 +44,7 @@ def config(a,seed,V):
 
 def namespace(a,level,steps,seed):
     d=dict(a.opts)
-    for key in ('order_micro','order_thin','order_competition_only','tr_phase_budget'):d.pop(key,None)
+    for key in ('order_micro','order_thin','order_competition_only','tr_phase_budget','sector_screen_method'):d.pop(key,None)
     d.update(steps=steps,seed=seed,cg_tol=1.e-6,cg_maxiter=100,dual_rows=2048,
              max_norm=.25,radius=.1,max_backtracks=5,min_ess=.6,
              eval_probes=0,control=getattr(a,'projected_control','overlap'))
@@ -156,6 +156,7 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
         sources[name]=hashlib.sha256((here/name).read_bytes()).hexdigest()
     if hasattr(sec,'gauge_mask'):sources['fullpf_gauge_symmetry.py']=hashlib.sha256((here/'fullpf_gauge_symmetry.py').read_bytes()).hexdigest()
     if getattr(v,'control_subset_samples',0):sources['vmc_control_subset.py']=hashlib.sha256((here/'vmc_control_subset.py').read_bytes()).hexdigest()
+    if getattr(v,'control_subset_progressive',False):sources['vmc_control_progressive.py']=hashlib.sha256((here/'vmc_control_progressive.py').read_bytes()).hexdigest()
     if getattr(v,'optimal_tr_phase',False):sources['fullpf_tr_phase.py']=hashlib.sha256((here/'fullpf_tr_phase.py').read_bytes()).hexdigest()
     report.update(source_hashes=sources,Ns=full.g.Ns,Nf=full.nf,geometry=cfg['geometry'],L1=cfg['L1'],L2=cfg['L2'],
                   t=cfg['t'],t1=cfg['t1'],t2=cfg['t2'],V=cfg['V'],backflow=cfg['backflow'],

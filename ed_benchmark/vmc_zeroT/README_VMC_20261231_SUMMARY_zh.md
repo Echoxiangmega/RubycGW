@@ -83,6 +83,25 @@ LC same。IRREP_START_TRIALS 16（或64）搜索实际 determinant 的 irrep
 （LC M 双态、CO Γ 双态），但 LC 可分辨权重 label 数从3增至9，
 CO 从2–6增至13。预扫可取1024；稳妥搜索尤其随机/弱重叠种子
 仍建议4096，不依据小样本权重排除低能扇区。
+下午新增可选 `SECTOR_SCREEN_METHOD=commuted`，利用 [H,P]=0
+将 PAV 分子移到 raw bra 的 H 上，保留**所有对称性 image 的投影
+权重**，不需要为每一个 image 计算完整 H。非零 raw amplitude
+使用 E_loc* (Pψ/ψ)，若 raw ψ 在相邻构型 y 有 node，沿真实 hopping
+H_xy 把该项 Hψ(y)*Pψ(y) 重新分配给 raw support，采用未排序
+粒子槽的费米符号和 signed gauge。不是简单忽略节点，不是 VAP
+训练中随机挑图片。普通/signed 的精确有限 Fock 测试（含节点、
+有限 cutoff 分割，Slater/PF）权重和 numerator 均与原 direct
+一致至1e−10；两种实际 Slurm 入口72-site流程也跑通。
+实际144 CO Slater 2048样本1 CPU 原 direct 43.08→commuted10.78 CPU秒
+(4.00倍)，PF144 LC underlying raw 1024样本2 CPU 53.07→12.24
+CPU秒 (4.33倍)，两例的 shortlist 相同，权重逐项一致。但 PF
+弱权重扇区 PAV 方差可明显增加，故**默认仍为 direct**。
+`SECTOR_SCREEN_METHOD=commuted-guarded` 会在任一已解析 PAV
+能量误差>0.01|t|/site 或数值检查失败时重新使用完整 direct
+screen；此时不保证总时间更短。正式选相推荐 direct 或 guarded，
+同时增加 screen samples。未经穷举不能宣称唯一基态。实验性的
+随机 residual image probe 在 CO 弱扇区使 SE 膨胀至0.02–0.11，
+未接入生产训练。
 
 ## 2. 为什么增加 signed 点群和 TR 分量
 
@@ -233,6 +252,18 @@ PF 通过提前验收，189.83→173.81s（约1.09倍），同构型、同梯度
 332.28→149.50s。候选 E 是明确标记的 subset estimate。
 这是可选随机
 优化路径，不保证每一步都和完整能量验收一样。
+下午新增 `CONTROL_SUBSET_PROGRESSIVE=1`（需配合非零
+CONTROL_SUBSET_SAMPLES）：同时用原 paired gate 与利用完整
+旧能量和候选概率的控制变量，最多一次扩大至两倍子样本、
+缓存已经算过的根，较保守阈值、多种估计显著冲突时完整回退。
+默认仍是原方法，新增模式不改变旧 paired resume key。
+144 signed Slater 2048样本三步固定 full-candidate replay，
+512预算的旧 paired 有一步必须评估全部1219个根，full-old
+控制变量当步仅499根即可通过；1024预算的另一案例反而旧
+paired 更好，因此合并两种检查而非宣称普遍加速。
+Slater/PF 两个实际72-site Slurm smoke 中 progressive
+trace 确已执行，精确回退复用和零候选权重单测均通过。
+这仍是可选统计优化，最终独立测量保持完整物理投影。
 不建议通过少量 PROBES 来提速最终优化。实际 144-site signed PF 实态
 （96 个 computed images、512 个 MC 样本，同构型）用24个 probes
 时梯度/局域能评估快约3倍，但 SR 方向与精确方向的余弦只有

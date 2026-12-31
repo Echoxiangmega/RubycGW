@@ -178,6 +178,8 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
                 mask = w > 0
                 if subset_active:
                     from vmc_control_subset import evaluate_gate
+                    if getattr(a,'control_subset_progressive',False):
+                        from vmc_control_progressive import progressive_gate as evaluate_gate
                     def eval_ids(ids):return evaluate(t,new_full,sector,pool.occ[ids],candidate_logs[ids],v,batch=a.batch)[0]
                     subset_report,_,vals=evaluate_gate(pool,w,el,a.chains,subset,1e-4*(g@delta),
                         eval_ids,getattr(a,'control_subset_sigma',4.),a.min_ess)
@@ -357,6 +359,7 @@ def run(a):
     if overlap_steps:signature['projected_overlap_steps']=overlap_steps
     if not signature.get('control_subset_samples',0):
         signature.pop('control_subset_samples',None);signature.pop('control_subset_sigma',None)
+    if not signature.get('control_subset_progressive',False):signature.pop('control_subset_progressive',None)
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -375,6 +378,7 @@ def run(a):
     hashes = runner.source_hashes(cfg)
     if hasattr(sector,'gauge_mask'):files+=('fullpf_gauge_symmetry.py',)
     if getattr(a,'control_subset_samples',0):files+=('vmc_control_subset.py',)
+    if getattr(a,'control_subset_progressive',False):files+=('vmc_control_progressive.py',)
     if getattr(a,'optimal_tr_phase',False):files+=('fullpf_tr_phase.py',)
     hashes.update({name:hashlib.sha256((Path(__file__).parent/name).read_bytes()).hexdigest()
                    for name in files})
@@ -481,6 +485,7 @@ def main(argv=None):
     p.add_argument('--control',choices=('overlap','energy'),default='overlap')
     p.add_argument('--control-subset-samples',type=int,default=0,help='Optional paired candidate-energy gate; 0 uses full exact control')
     p.add_argument('--control-subset-sigma',type=float,default=4.)
+    p.add_argument('--control-subset-progressive',action='store_true',help='Optional nested two-look candidate gate with full-pool old energies')
     p.add_argument('--overlap-fraction',type=float,default=0.,help='Early overlap-only trust-region fraction before final energy control')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Estimate optimal real component from exact complex energy pool')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
@@ -494,6 +499,7 @@ def main(argv=None):
                        ('balanced-probability',0.)):
         p.add_argument('--'+name,type=float,default=value)
     a = p.parse_args(argv)
+    if a.control_subset_progressive and not a.control_subset_samples:p.error('Progressive subset requires --control-subset-samples')
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=a.samples or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.overlap_fraction<1 or (a.overlap_fraction and a.control!='energy'):p.error('Overlap fraction requires 0<=fraction<1 and energy control')
     if not 0<=a.sr_mixed_iterations<=3*a.cg_maxiter:

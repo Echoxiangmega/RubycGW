@@ -57,6 +57,8 @@ if [[ -n "${RAW_OVERLAP_FRACTION:-}" ]]; then args+=(--raw-overlap-fraction "$RA
 if [[ -n "${IRREP_START_TRIALS:-}" ]]; then args+=(--irrep-start-trials "$IRREP_START_TRIALS"); fi
 if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi
 if [[ -n "${CONTROL_SUBSET_SAMPLES:-}" ]]; then args+=(--control-subset-samples "$CONTROL_SUBSET_SAMPLES" --control-subset-sigma "${CONTROL_SUBSET_SIGMA:-4}"); fi
+if [[ "${CONTROL_SUBSET_PROGRESSIVE:-0}" == 1 ]]; then args+=(--control-subset-progressive); fi
+if [[ -n "${SECTOR_SCREEN_METHOD:-}" ]]; then args+=(--sector-screen-method "$SECTOR_SCREEN_METHOD"); fi
 if [[ -n "${TR_PHASE_BUDGET:-}" ]]; then args+=(--tr-phase-budget "$TR_PHASE_BUDGET"); fi
 if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
 if [[ -n "${NF:-}" ]]; then args+=(--nf "$NF"); else args+=(--filling "${FILLING:-11/36}"); fi

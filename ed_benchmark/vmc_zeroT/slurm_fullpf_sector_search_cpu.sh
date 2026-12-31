@@ -38,6 +38,8 @@ if [[ "${ORDER_COMPETITION_ONLY:-0}" == 1 ]]; then args+=(--order-competition-on
 if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi
 if [[ "${GAUGE_SECTORS:-0}" == 1 ]]; then args+=(--gauge-sectors);fi
 if [[ -n "${CONTROL_SUBSET_SAMPLES:-}" ]]; then args+=(--control-subset-samples "$CONTROL_SUBSET_SAMPLES" --control-subset-sigma "${CONTROL_SUBSET_SIGMA:-4}"); fi
+if [[ "${CONTROL_SUBSET_PROGRESSIVE:-0}" == 1 ]]; then args+=(--control-subset-progressive); fi
+if [[ -n "${SECTOR_SCREEN_METHOD:-}" ]]; then args+=(--sector-screen-method "$SECTOR_SCREEN_METHOD"); fi
 if [[ -n "${TR_PHASE_BUDGET:-}" ]]; then args+=(--tr-phase-budget "$TR_PHASE_BUDGET"); fi
 if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
 python -u ed_benchmark/vmc_zeroT/run_fullpf_sector_search.py "${args[@]}"

@@ -31,6 +31,7 @@ def opts(a):
     argv+=['--sr-blas-threads',str(a.threads),'--control',a.control,'--projected-overlap-fraction',str(getattr(a,'projected_overlap_fraction',0.)),'--output',str(a.output),
            '--competition-only','--intermediate-order-samples',str(a.order_samples),'--rng-seed',str(a.seed)]
     if getattr(a,'control_subset_samples',0):argv+=['--control-subset-samples',str(a.control_subset_samples),'--control-subset-sigma',str(a.control_subset_sigma)]
+    if getattr(a,'control_subset_progressive',False):argv+=['--control-subset-progressive']
     return d.parser().parse_args(argv)
 
 def model_cfg(c,src,t,V):
@@ -98,6 +99,7 @@ def locked(a,c,dest):
     if not settings.get('projected_overlap_fraction'):settings.pop('projected_overlap_fraction',None)
     if not settings.get('control_subset_samples'):
         settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
+    if not settings.get('control_subset_progressive',False):settings.pop('control_subset_progressive',None)
     identity=dict(source=c,target_V=a.target_v,release_chart=release,steps=a.steps,options=settings)
     meta=dest/'continuation.json'
     if meta.exists() and read(meta)!=identity:raise ValueError('Existing continuation has different source or options')
@@ -122,6 +124,7 @@ def locked(a,c,dest):
         values.update(sr_blas_threads=a.threads,balanced_probability=0.,probes=0,origins=2,batch=64,
                       basis='off',intermediate_basis='off')
         if getattr(a,'control_subset_samples',0):values.update(control_subset_samples=a.control_subset_samples,control_subset_sigma=a.control_subset_sigma)
+        if getattr(a,'control_subset_progressive',False):values['control_subset_progressive']=True
         stageopts=dict(staged.resolved(values),sr_mixed_iterations=a.sr_mixed_iterations)
         if a.projected_overlap_fraction:stageopts['projected_overlap_fraction']=a.projected_overlap_fraction
         o=SimpleNamespace(opts=stageopts,projected_control=a.control,raw_order_samples=None,raw_competition_only=False)
@@ -186,6 +189,7 @@ def branch_scan(a,c,dest):
         settings={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output','target_v','V_values')}
         if not settings.get('control_subset_samples'):
             settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
+        if not settings.get('control_subset_progressive',False):settings.pop('control_subset_progressive',None)
         identity=dict(source=c,V_values=list(a.V_values),settings=settings)
         meta=dest/'branch_scan.json'
         if meta.exists() and read(meta)!=identity:raise ValueError('Existing branch scan source/grid/options differ')
@@ -270,8 +274,10 @@ def main():
     p.add_argument('--projected-overlap-fraction',type=float,default=0.)
     p.add_argument('--control-subset-samples',type=int,default=0)
     p.add_argument('--control-subset-sigma',type=float,default=4.)
+    p.add_argument('--control-subset-progressive',action='store_true')
     a=p.parse_args()
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('Projected overlap fraction needs 0<=fraction<1 and energy control')
+    if a.control_subset_progressive and not a.control_subset_samples:p.error('Progressive subset requires --control-subset-samples')
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.control!='energy' or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=a.samples or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control requires energy control, 4 complete chain frames, fewer than training samples, sigma >=3')
     grid=a.V_values if a.V_values is not None else [a.target_v]
     if (not np.isfinite(grid).all() or len(set(grid))!=len(grid) or a.steps<0 or min(a.threads,a.chains,a.micro,a.thin,a.eval_thin)<1

@@ -48,6 +48,8 @@ def add_options(p,prefix=''):
     p.add_argument('--'+prefix+'tr-phase-budget',type=int,choices=(1,2),default=None,dest='tr_phase_budget')
     p.add_argument('--'+prefix+'control-subset-samples',type=int,default=None,dest='control_subset_samples')
     p.add_argument('--'+prefix+'control-subset-sigma',type=float,default=None,dest='control_subset_sigma')
+    p.add_argument('--'+prefix+'control-subset-progressive',action=argparse.BooleanOptionalAction,default=None,dest='control_subset_progressive')
+    p.add_argument('--'+prefix+'sector-screen-method',choices=('direct','commuted','commuted-guarded'),default=None,dest='sector_screen_method')
     return p
 
 
@@ -91,6 +93,15 @@ def resolved(options,inherited=None):
         raise ValueError('Subset control needs >=4 complete chain frames, sigma >=3')
     if subset:a.update(control_subset_samples=subset,control_subset_sigma=sigma)
     else:a.pop('control_subset_samples',None);a.pop('control_subset_sigma',None)
+    progressive=options.get('control_subset_progressive')
+    if progressive is None:progressive=a.get('control_subset_progressive',False)
+    if progressive and not subset:raise ValueError('Progressive subset requires --control-subset-samples')
+    if progressive:a['control_subset_progressive']=True
+    else:a.pop('control_subset_progressive',None)
+    method=options.get('sector_screen_method') or a.get('sector_screen_method','direct')
+    if method not in ('direct','commuted','commuted-guarded'):raise ValueError('Invalid sector screen method')
+    if method!='direct':a['sector_screen_method']=method
+    else:a.pop('sector_screen_method',None)
     if a['full_from'] and not a['probes']:
         raise ValueError('full-from requires stochastic training probes')
     if not a['tr'] and a['phase']:
@@ -171,6 +182,7 @@ def train_args(a,s,source,out,seed):
             args+=['--'+key.replace('_','-'),a[key]]
     if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
     if 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control','energy','--control-subset-samples',a['control_subset_samples'],'--control-subset-sigma',a.get('control_subset_sigma',4.)]
+    if a.get('control_subset_progressive',False) and 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control-subset-progressive']
     if a.get('optimal_tr_phase',False) and not s['tr']:args+=['--optimal-tr-phase']
     if a.get('projected_overlap_fraction',0.) and s['steps']>0:args+=['--overlap-fraction',a['projected_overlap_fraction']]
     for key in ('global_filter','local_filter'):

@@ -105,6 +105,8 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
                         mask=w>0
                         if subset_active:
                             from vmc_control_subset import evaluate_gate
+                            if getattr(a,'control_subset_progressive',False):
+                                from vmc_control_progressive import progressive_gate as evaluate_gate
                             def eval_ids(ids):return evaluate(t,new_full,c.sector,pool.occ[ids],logs_new[ids],V)[0]
                             subset_report,_,vals=evaluate_gate(pool,w,el,a.chains,subset,1e-4*(g@delta),
                                 eval_ids,getattr(a,'control_subset_sigma',4.),a.min_ess)
@@ -150,13 +152,14 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_screen_samples','sector_screen_method','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
     if not opts.get('control_subset_samples',0):
         opts.pop('control_subset_samples',None);opts.pop('control_subset_sigma',None)
+    if not opts.get('control_subset_progressive',False):opts.pop('control_subset_progressive',None)
     if not opts.get('competition_only',False):opts.pop('competition_only',None)
     if not opts.get('gauge_sectors',False):opts.pop('gauge_sectors',None)
     if not opts.get('optimal_tr_phase',False) or level=='raw':opts.pop('optimal_tr_phase',None)
@@ -384,13 +387,25 @@ def scan(a,seed):
         for key in ('balanced_probability','local_filter','global_filter'):
             if getattr(a,key):ident[key]=getattr(a,key)
         if getattr(a,'gauge_sectors',False):ident['gauge_sectors']=True
+        method=getattr(a,'sector_screen_method','direct')
+        if method!='direct':ident['screen_method']=method
         if screenfile.exists():
             data=read(screenfile)
             if data.get('identity')!=ident:raise ValueError(f'Incompatible sector screen {screenfile}')
         else:
             allrows=enumerate_sectors(t.g,getattr(a,'gauge_sectors',False),t.nf)
-            c=chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
-            data=screen(t,theta_full,allrows,V,a.sector_screen_samples,c,a.eval_burn,a.eval_thin,chart)
+            def screen_chain():return chain(t,projectors(t.g,'off','none'),a,stable(a.rng_seed,seed,V,'screen'))
+            reason=None
+            if method!='direct':
+                from vmc_screen_commuted import screen_commuted,guard_reason
+                try:
+                    data=screen_commuted(t,theta_full,allrows,V,a.sector_screen_samples,screen_chain(),a.eval_burn,a.eval_thin,chart)
+                    if method=='commuted-guarded':reason=guard_reason(data,t)
+                except (ValueError,FloatingPointError,np.linalg.LinAlgError) as exc:
+                    reason='commuted screen numerical guard: '+str(exc)
+            if method=='direct' or reason is not None:
+                data=screen(t,theta_full,allrows,V,a.sector_screen_samples,screen_chain(),a.eval_burn,a.eval_thin,chart)
+            if method!='direct':data.update(requested_screen_method=method,screen_fallback_reason=reason)
             data.update(identity=ident,seed=seed,V=V,raw=str(raw))
             runner.write_json(screenfile,data)
         runner.write_csv(dest/'raw_sector_screen.csv',data['sectors'])
@@ -531,6 +546,7 @@ def parser():
     raw_schedule.add_arguments(p)
     p.add_argument('--sector-mode',choices=('all','raw-only'),default='all')
     p.add_argument('--sector-steps',type=int,default=90);p.add_argument('--sector-screen-samples',type=int,default=4096)
+    p.add_argument('--sector-screen-method',choices=('direct','commuted','commuted-guarded'),default='direct')
     p.add_argument('--sector-budget',type=int,default=2);p.add_argument('--tr-steps',type=int,default=40)
     p.add_argument('--tr',action=argparse.BooleanOptionalAction,default=True)
     p.add_argument('--samples',type=int,default=8192);p.add_argument('--eval-samples',type=int,default=16384)
@@ -560,6 +576,7 @@ def parser():
     p.add_argument('--tr-phase-budget',choices=(1,2),type=int,default=1,help='With optimal TR phase screen, budget 2 optimizes it and orthogonal real phase; otherwise both default')
     p.add_argument('--control-subset-samples',type=int,default=0,help='Optional paired candidate-energy gate; 0 uses full exact control')
     p.add_argument('--control-subset-sigma',type=float,default=4.)
+    p.add_argument('--control-subset-progressive',action='store_true',help='Optional nested two-look candidate gate with full-pool old energies')
     p.add_argument('--correlation-engine',choices=('auto','direct','native','embedding'),default='auto')
     p.add_argument('--competition-only',action='store_true',help='Measure exact LC/CO/CDW only; omit other orbital/bond maps')
     p.add_argument('--order-micro',type=int,help='Independent final-order sweep size')
@@ -590,6 +607,7 @@ def main(argv=None):
         if not 0<=a.seed_index<len(names):p.error('Invalid seed index')
         names=[names[a.seed_index]]
     if not 0<=a.irrep_start_trials<=128:p.error('Invalid irrep start trials (0..128)')
+    if a.control_subset_progressive and not a.control_subset_samples:p.error('Progressive subset requires --control-subset-samples')
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=max(a.samples,a.raw_samples) or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('VAP_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if not 0<=a.raw_overlap_fraction<1 or (a.raw_overlap_fraction and a.control!='energy'):p.error('RAW_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')

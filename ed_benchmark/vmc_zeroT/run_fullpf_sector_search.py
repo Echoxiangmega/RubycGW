@@ -43,7 +43,10 @@ def checked_raw(entry):
 
 def check_screen(entry,screen):
     identity = screen.get('identity',{})
-    if (identity.get('raw_sha')!=entry['raw_sha'] or screen.get('estimator')!=ESTIMATOR_VERSION
+    valid_estimator=screen.get('estimator')==ESTIMATOR_VERSION or (
+        identity.get('screen_method') in ('commuted','commuted-guarded')
+        and screen.get('estimator')=='commuted_H_left_explicit_node_correction_v1')
+    if (identity.get('raw_sha')!=entry['raw_sha'] or not valid_estimator
             or screen.get('V')!=entry['V'] or screen.get('seed')!=entry['seed']):
         raise ValueError(f"Frozen plan and raw screen disagree: {entry['raw']}")
     if identity.get('rows')!=entry.get('all_sectors',entry['sectors']):
@@ -60,6 +63,8 @@ def screen_raw(raw,root,a,rows,samples,verified=None):
     cfg,summary,sha=staged.complete_raw(raw) if verified is None else verified
     identity=dict(estimator=ESTIMATOR_VERSION,raw_sha=sha,samples=samples,chains=a['chains'],micro=a['micro'],
                   eval_burn=a['eval_burn'],eval_thin=a['eval_thin'],rows=rows)
+    method=a.get('sector_screen_method','direct')
+    if method!='direct':identity['screen_method']=method
     # The theta hash alone does not identify H or the sampling kernel.
     # Retain the old identity for verified v2 checkpoints and add the fields
     # needed to detect a future change of model or Markov settings.
@@ -81,7 +86,23 @@ def screen_raw(raw,root,a,rows,samples,verified=None):
                 path.replace(archived)
             else:raise ValueError(f'Screen settings changed: use a new output root ({path})')
         t,theta,cfg,_=vap.read_start(raw,a['threads'])
-        result=overlap_screen(t,theta,cfg,rows,a,samples,seed_for(sha,'sector-screen'))
+        seed=seed_for(sha,'sector-screen');reason=None
+        if method!='direct':
+            from types import SimpleNamespace
+            from fullpf_periodic_projection import periodic_trial,restrict
+            from vmc_screen_commuted import screen_commuted,guard_reason
+            v=SimpleNamespace(**dict(a,seed=seed,eval_samples=samples,eval_probes=0))
+            chain=vap.sampler(t,projectors(t.g,'off','none'),v,0)
+            chart=periodic_trial(t,cfg) if cfg.get('restricted_periodic72') else None
+            if chart is not None:restrict(t,chart,theta)
+            try:
+                result=screen_commuted(t,theta,rows,cfg['V'],samples,chain,v.eval_burn,v.eval_thin,chart)
+                if method=='commuted-guarded':reason=guard_reason(result,t)
+            except (ValueError,FloatingPointError,np.linalg.LinAlgError) as exc:
+                reason='commuted screen numerical guard: '+str(exc)
+        if method=='direct' or reason is not None:
+            result=overlap_screen(t,theta,cfg,rows,a,samples,seed)
+        if method!='direct':result.update(requested_screen_method=method,screen_fallback_reason=reason)
         result.update(identity=identity,context=context,raw=str(raw.resolve()),V=cfg['V'],seed=cfg['seed'])
         write_json(path,result)
         print('[sector screen]',raw,'weights sum',sum(r['weight'] for r in result['sectors']),flush=True)

@@ -1,6 +1,7 @@
 import numpy as np
 from types import SimpleNamespace
 from vmc_control_subset import frame_subset,paired_decision,evaluate_gate
+from vmc_control_progressive import fullold_decision,progressive_gate,expanded_frames
 
 def test():
     # Repeated configurations and a conventional whole-frame memory order.
@@ -25,6 +26,34 @@ def test():
     assert not d['accept'];assert 0 not in calls;assert len(calls)==99
     np.testing.assert_allclose(v[w>0],new[w>0])
     print('PASS whole-frame multiplicities, paired jackknife, early acceptance, exact fallback reuse at nodes')
+def test_progressive():
+    rng=np.random.default_rng(14);chains=8;n=1024
+    index=np.tile(np.arange(128),8);rng.shuffle(index)
+    cnt=np.bincount(index,minlength=128)
+    pool=SimpleNamespace(index=index,occ=np.zeros((128,2),int),weights=cnt/n)
+    old=rng.normal(size=128);new=old-.1
+    w=pool.weights*rng.uniform(.71,1.27,len(old));w[0]=0;w/=w.sum()
+    full=index.reshape(-1,chains)
+    d=fullold_decision(pool,w,old,full,new,chains,-.0001)
+    np.testing.assert_allclose(d['delta'],w@new-pool.weights@old,atol=1e-14)
+    # All candidate energies are evaluated only once even on exact fallback.
+    calls=[]
+    def ev(ix):calls.extend(ix.tolist());return new[ix]
+    r,_,v=progressive_gate(pool,w,old,chains,128,-1.,ev)
+    assert not r['accept'] and len(calls)==len(set(calls))==127
+    np.testing.assert_allclose(v[w>0],new[w>0])
+    assert len(r['looks'])==2
+    for m in (8,17,21):
+        frames=expanded_frames(128,m,2*m)
+        assert len(frames)==2*m and set(np.linspace(0,127,m,dtype=int))<=set(frames)
+    # Constant local shift, nonuniform weights: full old term is known.
+    new=old-5.
+    calls.clear()
+    r,_,v=progressive_gate(pool,w,old,chains,128,-.001,ev)
+    assert r['accept'] and len(r['looks'])==1
+    np.testing.assert_allclose(r['delta'],w@new-pool.weights@old,atol=1e-13)
+    print('PASS progressive nested whole frames, correlated full-old identity, zero-weight node and exact fallback')
+
 def test_options():
     import argparse
     import run_fullpf_symmetry_stages as staged
@@ -43,4 +72,4 @@ def test_options():
     else:raise AssertionError('Incomplete subset frame accepted')
     print('PASS opt-in staged settings, legacy signature unchanged, frame validation')
 
-if __name__=='__main__':test();test_options()
+if __name__=='__main__':test();test_progressive();test_options()
