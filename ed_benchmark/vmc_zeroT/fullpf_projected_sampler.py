@@ -88,7 +88,22 @@ def intrinsic_log_and_coeff(sec,x,h,log):
     return log,sec.coeff[h]
 
 @jit
+def _check_image_table(s, table):
+    """Validate shared orbital storage before a compiled orbit loop.
+
+    Both nonempty layouts use the same Numba array type. The five-lane
+    version requires a direct contraction for every missing pattern.
+    """
+    if table is not None and len(table):
+        ns = len(s[0])
+        if (s[1].shape[1] != 5 or table.shape[0] != ns or table.shape[2] != ns
+                or table.shape[1] not in (5,16)):
+            raise ValueError('Incompatible orbital table for projected images')
+
+
+@jit
 def _images(s, constant, inverse, rows, table=None):
+    _check_image_table(s,table)
     out = np.empty((len(rows), len(inverse)), np.complex128)
     for i,x in enumerate(rows):
         out[i] = _root_logs(s, _pull(inverse,x), constant, table)
@@ -144,6 +159,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
           slots, empties, glob, repl, logu, balance, pick, outer,
           boundaries, burn, thin, frames, direct, global_filter, local_filter,gauge_mask=None,lazy=False,
           table=None):
+    _check_image_table(s,table)
     x = start.copy()
     a, den, scale, corr = _parts(logs, coeff, real)
     if den == 0:

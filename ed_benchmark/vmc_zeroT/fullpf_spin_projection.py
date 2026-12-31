@@ -7,7 +7,7 @@ Orbital order is up[0:L], down[L:2L]. Spinless TR is deliberately rejected.
 from dataclasses import replace
 import numpy as np
 from fullpf_sectors import _check_sector, _edges, _sector_values, sector_proposals
-from fullpf_kernels import _map, _root_logs
+from fullpf_kernels import _map, _root_logs, image_table
 from fullpf_projected_sampler import (_walk, _images, _parts, correction_schedule,
                                       apply_gauge_logs, intrinsic_log_and_coeff)
 
@@ -94,13 +94,14 @@ def _spin_walk(s,x,l,u,d,sec,rng,frames,burn,thin,threads,global_probability,
     slots,empty,gi,repl,logu = sector_proposals(rng,len(x),steps*micro,l,u,d,global_probability)
     pick = rng.random((len(x),tests))
     outer = np.log(rng.random((len(x),tests)))
+    table = image_table(s,len(x)*(1+tests)*len(sec.coeff))
     def run(i):
         rows = x[i:i+1]
-        log = apply_gauge_logs(_images(s,0.,sec.inverse,rows),sec,rows)[0]
+        log = apply_gauge_logs(_images(s,0.,sec.inverse,rows,table),sec,rows)[0]
         return _walk(s,0.,sec.inverse,sec.forward,sec.coeff,False,x[i],log,
                      slots[i],empty[i],gi[i],repl,logu[i],np.empty(0),pick[i],outer[i],
                      bounds,warm,stride,frames,False,global_filter,local_filter,
-                     getattr(sec,'gauge_mask',None),u+d >= 40)
+                     getattr(sec,'gauge_mask',None),u+d >= 40,table)
     results = _map(run,list(range(len(x))),threads)
     occ = np.stack([v[0] for v in results],axis=1).reshape(-1,u+d)
     if not np.all((occ<l).sum(1)==u):
@@ -131,6 +132,13 @@ def projected_spin_energy(s,occ,n_up,sector,hopping,density=None,threads=1,chunk
     s,x,l,u,d = _check_sector(s,occ,n_up)
     sec = spin_maps(sector,l)
     hop,den = check_hamiltonian(sec,l,hopping,density)
+    # A rejected endpoint has identical image amplitudes and local energy.
+    # Preserve the input slot order (including fermionic signs) within rows.
+    if len(x)>1:
+        roots,index = np.unique(x,axis=0,return_inverse=True)
+        if len(roots)<len(x):
+            local = _spin_energy(s,roots,sec,hop,den,threads,chunk)
+            return local[index.reshape(-1)]
     return _spin_energy(s,x,sec,hop,den,threads,chunk)
 
 
@@ -166,24 +174,29 @@ def projected_spin_draw_energy(s,starts,n_up,sector,rng,frames,hopping,density=N
 def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
     if min(threads,chunk,len(x))<1:
         raise ValueError('Invalid projected energy batch')
+    # Each row expands into a whole spatial orbit. Keep the inner image
+    # batch size even when there are fewer configurations than one batch.
+    span = min(chunk,(len(x)+threads-1)//threads)
+    visits = len(x)*len(sec.coeff) if cache is None or len(hop[0]) else 0
+    table = image_table(s,visits)
     def run(start):
-        rows = x[start:start+chunk]
+        rows = x[start:start+span]
         roots = sec.inverse[:,rows].transpose(1,0,2).copy()
         if cache is None and len(hop[0]) and 40 <= x.shape[1] <= 192:
             # Capture log Pf from the energy sweep before summing images.
             logs = np.empty(roots.shape[:2],complex)
             local = _sector_values(s,roots.reshape(-1,x.shape[1]),hop,den,1,chunk,
-                                   logs.ravel()).reshape(logs.shape)
+                                   logs.ravel(),table).reshape(logs.shape)
             apply_gauge_logs(logs,sec,rows)
             active = np.isfinite(logs.real)
             local[~active] = 0.
         else:
-            logs = (apply_gauge_logs(_images(s,0.,sec.inverse,rows),sec,rows)
-                    if cache is None else cache[start:start+chunk])
+            logs = (apply_gauge_logs(_images(s,0.,sec.inverse,rows,table),sec,rows)
+                    if cache is None else cache[start:start+span])
             active = np.isfinite(logs.real)
             local = np.zeros(logs.shape,complex)
             if active.any():
-                local[active] = _sector_values(s,roots[active],hop,den,1,chunk)
+                local[active] = _sector_values(s,roots[active],hop,den,1,chunk,table=table)
         out = np.empty(len(rows),complex)
         for i,log in enumerate(logs):
             w,norm,scale,_ = _parts(log,sec.coeff,False)
@@ -197,4 +210,4 @@ def _spin_energy(s,x,sec,hop,den,threads,chunk,cache=None):
         if not np.isfinite(out).all():
             raise FloatingPointError('Nonfinite spinful projected energy')
         return out
-    return np.concatenate(_map(run,list(range(0,len(x),chunk)),threads))
+    return np.concatenate(_map(run,list(range(0,len(x),span)),threads))

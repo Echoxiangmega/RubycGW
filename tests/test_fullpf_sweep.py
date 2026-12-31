@@ -51,6 +51,22 @@ def test_unresolved_pivot_or_large_condition(last):
         assert np.isneginf(log)
 
 
+@pytest.mark.parametrize("n,scale", [(22,1.), (40,1.e-80), (66,1.), (104,1.e80), (194,1.)])
+def test_global_proposal_log_modulus(n,scale):
+    from fullpf_kernels import _global_logabs
+    rng = np.random.default_rng(1337+n)
+    m = rng.normal(size=(n,n))+1j*rng.normal(size=(n,n))
+    a = (m-m.T)*scale
+    a[0,1] = a[1,0] = 0.
+    before = a.copy()
+    value = _global_logabs(a)
+    np.testing.assert_array_equal(a,before)
+    np.testing.assert_allclose(value,logpf_batch(a[None])[0].real,atol=2.e-10,rtol=0.)
+    np.testing.assert_allclose(value,.5*np.linalg.slogdet(a)[1],atol=2.e-10,rtol=0.)
+    a[0,:],a[:,0] = 0.,0.
+    assert np.isneginf(_global_logabs(a))
+
+
 def large_root():
     t = FullSpaceTrial(primitive_geometry(6,6),66,backflow=True,kernel_backend='numba')
     rng = np.random.default_rng(9502)
@@ -79,6 +95,31 @@ def test_green_residual_and_offdiagonal_error():
         assert not _green_residual(s,x,r,a,inv,p,bad)
 
 
+def test_green_batch_reuse_across_nodes():
+    from fullpf_kernels import _checked_green
+    t,original,x = large_root()
+    buffers = tuple(np.full((t.g.Ns,len(x)),complex(np.nan,np.nan)) for _ in range(2))
+    # Remove the entire first slot's support, including its backflow
+    # neighbors. This produces an exactly zero row for a legal configuration.
+    f = original[0].copy()
+    dead = original[1][x[0]]
+    f[dead,:],f[:,dead] = 0.,0.
+    node = (f,*original[1:])
+    for s,sites in ((original,x), (node,x), (original,x[::-1].copy())):
+        r = _row_data(s,sites)
+        pt = np.empty((len(x),t.g.Ns),complex)
+        a = _matrix(s,sites,r,pt)
+        expected = _checked_green(s,sites,r,a,pt)
+        actual = _checked_green(s,sites,r,a,pt,buffers)
+        for got,want in zip(actual,expected):
+            np.testing.assert_array_equal(got,want)
+        assert np.shares_memory(actual[2],buffers[1])
+        assert np.shares_memory(actual[3],buffers[0])
+        assert actual[1] == (s is original)
+        if s is node:
+            assert np.isneginf(actual[4].real)
+
+
 def test_large_root_walk_against_dense():
     t,s,x = large_root()
     rng = np.random.default_rng(4241)
@@ -92,6 +133,24 @@ def test_large_root_walk_against_dense():
     np.testing.assert_array_equal(actual[0],expected[0])
     assert actual[2:5] == expected[2:5]
     assert actual[2] > 0
+
+
+def test_global_and_lazy_proposals_against_dense():
+    t,s,x = large_root()
+    rng = np.random.default_rng(8091)
+    steps = 32*24
+    slot,empty,glob,repl,logu = proposals(rng,1,steps,t.g.Ns,t.nf,.22)
+    balance = balance_choices(rng,slot.shape,.4,.22)[0]
+    def walk(dense):
+        return _chain(s,x,slot[0],empty[0],glob[0],repl,logu[0],
+                      32,0,1,24,dense,balance,False,False,True)
+    expected,actual = walk(True),walk(False)
+    assert len(repl)>100 and actual[2]>0
+    np.testing.assert_array_equal(actual[0],expected[0])
+    np.testing.assert_array_equal(actual[1],expected[1])
+    # Dense reference counts every local proposal as a full fallback.
+    assert actual[2:5] == expected[2:5]
+    assert actual[7:] == expected[7:]
 
 
 @pytest.mark.parametrize('backflow',[False,True])

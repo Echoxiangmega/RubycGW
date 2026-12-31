@@ -150,7 +150,7 @@ def sector_local_energy(s,occ,n_up,hopping,density=None,threads=1,chunk=32):
     return _sector_values(s,occ,_edges(hopping,2*l,True),_edges(density,2*l,False),threads,chunk)
 
 
-def _sector_values(s,occ,hop,den,threads,chunk,signed_logs=None):
+def _sector_values(s,occ,hop,den,threads,chunk,signed_logs=None,table=None):
     """Validated arrays only. Spatial images preserve the two populations."""
     from fullpf_kernels import _energy,_energy_scratch,_map
     i,j,t = hop
@@ -166,7 +166,7 @@ def _sector_values(s,occ,hop,den,threads,chunk,signed_logs=None):
         x = occ[start:start+chunk]
         signed = None if signed_logs is None else (signed_logs[start:start+chunk],0.)
         if len(i):
-            local,hops = _energy(s,x,i,j,real,0.,complex_hopping,None,None,work,None,signed)
+            local,hops = _energy(s,x,i,j,real,0.,complex_hopping,None,None,work,None,signed,None,table)
             if complex_hopping:
                 # For an occupied i in the bra, the ket loses a j. The
                 # signed Pfaffian ratio includes the reordering parity.

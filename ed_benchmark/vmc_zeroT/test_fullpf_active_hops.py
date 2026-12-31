@@ -126,8 +126,47 @@ def test_fixed_theta_orbital_table():
             theta = theta+rng.normal(0,.01,len(theta))
 
 
+def test_compact_table_hits_and_misses():
+    from fullpf_kernels import image_table, _root_logs
+    from fullpf_projected_sampler import _images
+    rng = np.random.default_rng(1168)
+    ns,nf = 432,66
+    m = rng.normal(size=(ns,ns))+1j*rng.normal(size=(ns,ns))
+    sites = (np.arange(ns)[:,None]+np.arange(5)) % ns
+    weights = .06*(rng.normal(size=sites.shape)+1j*rng.normal(size=sites.shape))
+    state = (m-m.T,sites,weights,nf/ns,np.zeros((ns,ns)),np.zeros(ns))
+    table = image_table(state,1024)
+    assert table.shape==(ns,5,ns) and table.nbytes<=24*2**20
+    assert not image_table(state,1024,table.nbytes-1).size
+    assert not image_table(state,1023).size
+    table.flags.writeable = False
+    roots = []
+    for code in range(16):
+        # Set the four neighbors of 0 exactly. Mix table hits and misses
+        # in one root, including the path without a P transpose buffer.
+        around = [0]+[1+t for t in range(4) if (code>>t)&1]
+        rest = rng.choice(np.arange(5,ns),nf-len(around),replace=False)
+        x = rng.permutation(np.r_[around,rest])
+        roots.append(x)
+        r = _row_data(state,x)
+        pt = np.empty((nf,ns),complex)
+        ref = _matrix(state,x,r,pt)
+        got = np.full_like(pt,np.nan)
+        np.testing.assert_array_equal(_matrix(state,x,r,got,table),ref)
+        np.testing.assert_array_equal(got,pt)
+        np.testing.assert_array_equal(_matrix(state,x,r,None,table),ref)
+    x = np.stack(roots)
+    np.testing.assert_array_equal(_root_logs(state,x,.25,table),_root_logs(state,x,.25))
+    maps = np.stack([np.arange(ns),np.roll(np.arange(ns),1)])
+    np.testing.assert_array_equal(_images(state,.25,maps,x,table),_images(state,.25,maps,x))
+    for shape in [(ns,4,ns), (ns,8,ns), (ns-1,5,ns), (ns,16,ns-1)]:
+        with np.testing.assert_raises_regex(ValueError,'Incompatible orbital table'):
+            _images(state,.25,maps,x,np.empty(shape,complex))
+
+
 if __name__ == "__main__":
     test_only_active_pairs_are_read()
     test_changed_columns_match_full_rescan()
     test_fixed_theta_orbital_table()
+    test_compact_table_hits_and_misses()
     print("PASS active hop supports and changed columns")

@@ -1,7 +1,9 @@
 """Coherent local energy and analytic SR for a projected unrestricted Pfaffian."""
 import numpy as np
 from fullpf_kernels import parameters, _energy, _map, jit, _energy_scratch, image_table
-from fullpf_projected_sampler import _parts, _pull, image_logs, coherent_logs, apply_gauge_logs, intrinsic_log_and_coeff
+from fullpf_projected_sampler import (_parts, _pull, image_logs, coherent_logs,
+                                      apply_gauge_logs, intrinsic_log_and_coeff,
+                                      _check_image_table)
 from fullpf_joint import add_projected_row, jastrow_features
 from fullpf_sr import PfDesign, RealTRDesign, _design_array
 
@@ -163,6 +165,7 @@ def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
     The fallback mask is returned to Python for the same node-safe
     amplitude derivatives as before. No image or sample is discarded.
     """
+    _check_image_table(s,table)
     expanded = np.empty(full_n if fold else 0,np.complex128)
     features = np.empty(len(jmat) if same_j else 0,np.float64)
     for row,i in enumerate(rows):

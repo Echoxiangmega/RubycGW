@@ -7,7 +7,9 @@ a slot replacement already contains the Fock sign in a hopping estimator.
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import numpy as np
-from numba import njit
+from numba import njit, types
+from numba.extending import intrinsic, overload
+from llvmlite import ir
 from unrestricted_compiled import _logpf_one
 from fullpf_joint import write_root, add_projected_row
 from fullpf_transitions import (incoming, workspace, transition_minor,
@@ -65,16 +67,18 @@ def _entry(s, x, r, i, j):
 
 
 @jit
-def _orbital_table(s):
-    """All -R F rows for an occupied site with four local density bits."""
+def _orbital_table(s, compact=False):
+    """Cache -R F for all 16 neighborhoods or just codes 0,1,2,4,8."""
     f,sites,weights,nu = s[0],s[1],s[2],s[3]
     ns = len(f)
-    table = np.empty((ns,16,ns),np.complex128)
+    lanes = 5 if compact else 16
+    table = np.empty((ns,lanes,ns),np.complex128)
     for u in range(ns):
-        for code in range(16):
+        for lane in range(lanes):
+            code = 1 << (lane-1) if compact and lane else lane
             # Lane zero is the occupied site. Use the very same products
             # and left-to-right sum as _matrix, including complex phases.
-            row = table[u,code]
+            row = table[u,lane]
             for t in range(5):
                 v = sites[u,t]
                 z = weights[u,t]*(((2*code+1)>>t & 1)-nu)
@@ -100,10 +104,18 @@ def image_table(s, visits, available=None):
     budget = 24*2**20
     if available is not None:
         budget = min(budget,available)
-    if (s[1].shape[1] != 5 or 16*ns*ns*16 > budget or visits < 512
+    if (s[1].shape[1] != 5 or visits < 512
             or not np.array_equal(s[1][:,0],np.arange(ns))):
         return np.empty((0,0,0),complex)
-    return _orbital_table(s)
+    lane_bytes = 16*ns*ns
+    if 16*lane_bytes <= budget:
+        return _orbital_table(s)
+    # A two-species lattice with 216 sites has 432 orbitals. Five
+    # neighborhoods fit in 14.24 MiB, versus 45.56 MiB for all sixteen.
+    # Amortize the additional lookup only over a substantial orbit pool.
+    if visits >= 1024 and 5*lane_bytes <= budget:
+        return _orbital_table(s,True)
+    return np.empty((0,0,0),complex)
 
 
 @jit
@@ -125,21 +137,28 @@ def _matrix(s, x, r, pt=None, table=None):
                     pt[i,j] = -f[x[i],j]
         return a
     cached = table is not None and len(table) != 0
+    compact = table is not None and table.shape[1] == 5
     if cached:
         occupied = np.zeros(len(f),np.int64)
         for u in x:
             occupied[u] = 1
-    buf = np.empty(len(f) if pt is None and not cached else 0,np.complex128)
+    buf = np.empty(len(f) if pt is None and (not cached or compact) else 0,np.complex128)
     for i,u in enumerate(x):
         a[i,i] = 0.
         tmp = buf if pt is None else pt[i]
         if r.shape[1] == 5:
             # Ruby bond backflow: fuse the five contiguous reads in a
             # single pass. Keep the original summation order and precision.
+            code = -1
             if table is not None and cached:
                 code = 0
                 for t in range(4):
                     code |= occupied[sites[u,t+1]]<<t
+                # Cache at most one occupied neighbor in the small table.
+                # Every other pattern uses the original five-term product.
+                if compact and code > 2:
+                    code = 3 if code == 4 else (4 if code == 8 else -1)
+            if table is not None and code >= 0:
                 tmp = table[u,code]
                 if pt is not None:
                     pt[i,:] = tmp
@@ -172,6 +191,22 @@ def _matrix(s, x, r, pt=None, table=None):
 @jit
 def _root_logpf(matrix):
     return _logpf_upper(matrix.copy())
+
+
+@jit
+def _global_logabs(a):
+    """Log modulus for one whole-configuration Metropolis proposal.
+
+    On the skew sweep path use the same signed pivots as the rebuild.
+    Keep the determinant and dense reference for an unresolved pivot
+    or a size outside that path. An accepted root is always rebuilt.
+    """
+    if 40 <= len(a) <= 192:
+        z = _root_logpf(a)
+        if np.isfinite(z):
+            return z.real
+    _,ld = np.linalg.slogdet(a)
+    return .5*ld if np.isfinite(ld) else logpf(a).real
 
 
 @jit
@@ -210,18 +245,74 @@ def _pivot_swap(a, k, pivot):
         a[k+1,j],a[pivot,j] = a[pivot,j],a[k+1,j]
 
 
-@jit
-def _pair_update(row, left, right, u, v):
-    # Zero-based, contiguous tails let LLVM vectorize independent columns
-    # without fastmath or changes to the order of the complex operations.
-    for j in range(len(row)):
-        row[j] += u*left[j]-v*right[j]
+def _pair_update(row, left, right, begin, end, u, v):
+    """Update independent columns [begin,end), including strided views."""
+    for j in range(begin, end):
+        row[j] += u*left[j] - v*right[j]
+
+
+@intrinsic
+def _pair_two(typingctx, row, left, right, index, u, v):
+    """Two interleaved complex128 columns. Only reached from _pair_impl."""
+    signature = types.void(row, left, right, index, u, v)
+
+    def codegen(context, builder, sig, args):
+        # LLVM can split this into narrower instructions. No target-specific
+        # ISA, fast-math flags, horizontal sums, or reads past either end.
+        vec = ir.VectorType(ir.DoubleType(), 4)
+        mask = ir.VectorType(ir.IntType(32), 4)
+        zero = ir.Constant(ir.IntType(32), 0)
+
+        def ptr(i):
+            a = context.make_array(sig.args[i])(context, builder, value=args[i])
+            return builder.bitcast(builder.gep(a.data, [args[3]]), vec.as_pointer())
+
+        def broadcast(value):
+            one = builder.insert_element(ir.Constant(vec, ir.Undefined), value, zero)
+            return builder.shuffle_vector(one, one, ir.Constant(mask, [0]*4))
+
+        def product(i, factor):
+            x = builder.load(ptr(i), align=1)
+            re = builder.fmul(x, broadcast(builder.extract_value(factor, 0)))
+            im = builder.fmul(x, broadcast(builder.extract_value(factor, 1)))
+            cross = builder.shuffle_vector(im, im, ir.Constant(mask, [1, 0, 3, 2]))
+            even = ir.Constant(ir.VectorType(ir.IntType(1), 4), [1, 0, 1, 0])
+            return builder.select(even, builder.fsub(re, cross), builder.fadd(re, cross))
+
+        dst = ptr(0)
+        change = builder.fsub(product(1, args[4]), product(2, args[5]))
+        builder.store(builder.fadd(builder.load(dst, align=1), change), dst, align=1)
+        return context.get_dummy_value()
+
+    return signature, codegen
+
+
+@overload(_pair_update, inline='always')
+def _pair_impl(row, left, right, begin, end, u, v):
+    # The input rows and the destination never overlap in a skew update.
+    # Require unit-stride complex128 arrays at compile time. In particular
+    # a column-major matrix row and non-unit slices must take the scalar path.
+    if (u != types.complex128 or v != types.complex128
+            or any(not isinstance(a, types.Array) or a.ndim != 1
+                   or a.layout != 'C' or a.dtype != types.complex128
+                   for a in (row, left, right))):
+        return _pair_update
+
+    def impl(row, left, right, begin, end, u, v):
+        start = begin + (end-begin) % 2
+        if start > begin:
+            row[begin] += u*left[begin] - v*right[begin]
+        for j in range(start, end, 2):
+            _pair_two(row, left, right, j, u, v)
+    return impl
 
 
 @jit
 def _logpf_upper(a):
     """Destructive pivoted log Pfaffian. Access only the upper triangle."""
     n = len(a)
+    if n % 2 or a.shape[1] != n:
+        raise ValueError('Log Pfaffian needs an even square matrix')
     value = 0j
     for k in range(0,n,2):
         pivot,best = _pair_pivot(a,k)
@@ -236,26 +327,8 @@ def _logpf_upper(a):
         value += np.log(p)
         for i in range(k+2,n):
             u,v = a[k+1,i]/p,a[k,i]/p
-            # Do not build three views for a short tail. For longer
-            # tails retain the contiguous, vectorizable update.
-            if n-i-1 < 32:
-                for j in range(n-i-1):
-                    m = i+j+1
-                    a[i,m] += u*a[k,m]-v*a[k+1,m]
-            else:
-                _pair_update(a[i,i+1:],a[k,i+1:],a[k+1,i+1:],u,v)
+            _pair_update(a[i], a[k], a[k+1], i+1, n, u, v)
     return value
-
-
-@njit(inline='always')
-def _sweep_tail(f, i, left, right, u, v):
-    size = len(f)-i-1
-    if size < 64:
-        for j in range(size):
-            m = i+j+1
-            f[i,m] += u*left[m]-v*right[m]
-    else:
-        _pair_update(f[i,i+1:],left[i+1:],right[i+1:],u,v)
 
 
 @jit
@@ -298,11 +371,11 @@ def _sweep_inverse(a):
         # cross block once, with the sign of its stored upper triangle.
         for i in range(k):
             u,v = right[i]/w,left[i]/w
-            _sweep_tail(f,i,left,right,u,v)
+            _pair_update(f[i], left, right, i+1, n, u, v)
             f[i,k],f[i,q] = -u,v
         for i in range(q+1,n):
             u,v = right[i]/w,left[i]/w
-            _sweep_tail(f,i,left,right,u,v)
+            _pair_update(f[i], left, right, i+1, n, u, v)
             f[k,i],f[q,i] = u,-v
         f[k,q] = -1./w
     inv = np.empty_like(a)
@@ -566,8 +639,10 @@ def _move_lazy_contractions(inv,ids,vals,counts,d,small,wt):
     # U columns each have only a few particle slots; only the first r-1
     # rows of D inv are needed for off-diagonal D inv D.T. Build the
     # complete inverse products only when an accepted update needs them.
-    np.dot(d[:-1],inv,wt[rank:-1])
+    # At most two rows. A separate GEMV for each row avoids packing
+    # the whole inverse for a very narrow GEMM. This is bilinear.
     for l in range(rank-1):
+        np.dot(d[l],inv,wt[rank+l])
         for j in range(n):
             wt[rank+l,j]=-wt[rank+l,j]
     for l in range(rank):
@@ -661,8 +736,7 @@ def _skew_update(inv, small, wt):
             for j in range(i+1,m):
                 z = small[i,j]+(u*small[k,j]-v*small[k+1,j])
                 small[i,j],small[j,i] = z,-z
-            for j in range(n):
-                wt[i,j] += u*wt[k,j]-v*wt[k+1,j]
+            _pair_update(wt[i], wt[k], wt[k+1], 0, n, u, v)
         for i in range(n):
             wt[k+1,i] /= pivot
     for i in range(n):
@@ -670,11 +744,7 @@ def _skew_update(inv, small, wt):
             u,v = wt[k+1,i],wt[k,i]
             # Both row tails are contiguous; do the rank-two update
             # before the strided copy of the conjugate-free skew triangle.
-            if i < 32:
-                for j in range(i):
-                    inv[i,j] += u*wt[k,j]-v*wt[k+1,j]
-            else:
-                _pair_update(inv[i,:i],wt[k,:i],wt[k+1,:i],u,v)
+            _pair_update(inv[i], wt[k], wt[k+1], 0, i, u, v)
         for j in range(i):
             inv[j,i] = -inv[i,j]
     return True
@@ -689,7 +759,7 @@ def _commit_move(a, inv, ids, vals, counts, d, small, wt, check, lazy=False):
         s = 1./small[1,0]
         for i in range(n):
             u, v = wt[0,i]*s, wt[1,i]*s
-            _pair_update(inv[i,:i],wt[1,:i],wt[0,:i],u,v)
+            _pair_update(inv[i], wt[1], wt[0], 0, i, u, v)
             for j in range(i):
                 inv[j,i] = -inv[i,j]
     else:
@@ -916,10 +986,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             fallbacks += int(gi < 0)
             trial_a = _matrix(s, y, ry)
             if gi >= 0 and not dense and safe:
-                # Only a probability is needed. Rebuild accepted roots with
-                # the signed Pfaffian. Never use sqrt(det) for a phase.
-                _, ld = np.linalg.slogdet(trial_a)
-                logabs = .5*ld if np.isfinite(ld) else logpf(trial_a).real
+                logabs = _global_logabs(trial_a)
             else:
                 logabs = logpf(trial_a).real
             trial_lp = logabs + _jastrow(s,y)
@@ -1161,20 +1228,31 @@ def _green_residual(s, x, r, a, inv, p, g):
 
 
 @jit
-def _checked_green(s, x, r, a, pt):
-    """Reuse the same validated inverse in hopping and pair measurements."""
+def _checked_green(s, x, r, a, pt, buffers=None):
+    """Reuse the same validated inverse in hopping and pair measurements.
+
+    Optional site-major P and G belong to one worker. The caller must
+    consume both views before the next image overwrites these buffers.
+    """
     inv,log = _sweep_inverse(a)
-    p = np.ascontiguousarray(pt.T)
-    g = p @ inv
+    if buffers is None:
+        p = np.ascontiguousarray(pt.T)
+        g = np.empty_like(p)
+    else:
+        p,g = buffers
+        for i in range(len(p)):
+            for j in range(len(x)):
+                p[i,j] = pt[j,i]
+    np.dot(p,inv,g)
     safe = _green_residual(s,x,r,a,inv,p,g)
     if not safe:
         inv,safe = _inverse(a)
-        g = p @ inv
+        np.dot(p,inv,g)
     return inv,safe,g,p,log
 
 
 @jit
-def _energy_products(s, x, r, a, pt, local, signed=None, b=0, active=None):
+def _energy_products(s, x, r, a, pt, local, signed=None, b=0, active=None, buffers=None):
     """Keep P and G contiguous by site for both the residual and local H."""
     if local is None or not 40 <= len(a) <= 192:
         inv,safe = _inverse(a)
@@ -1182,7 +1260,7 @@ def _energy_products(s, x, r, a, pt, local, signed=None, b=0, active=None):
             signed[0][b] = _root_logpf(a)
         gt,h = _products(s,x,r,inv,False,local,pt)
         return inv,safe,gt,h
-    inv,safe,g,p,log = _checked_green(s,x,r,a,pt)
+    inv,safe,g,p,log = _checked_green(s,x,r,a,pt,buffers)
     if signed is not None:
         # An unresolved pivot, e.g. at an intrinsic node, must use
         # exactly the same signed amplitude as standalone sampling.
@@ -1305,6 +1383,10 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
     pt = np.empty((roots.shape[1],len(s[0])),np.complex128)
     active = (np.empty((len(s[0]),len(s[0])),np.bool_)
               if local is not None and 40 <= roots.shape[1] <= 192 else None)
+    buffers = None
+    if active is not None and len(roots) > 1:
+        shape = (len(s[0]),roots.shape[1])
+        buffers = np.empty(shape,np.complex128),np.empty(shape,np.complex128)
     # A single-site orbital changes exactly one slot. On sparse graphs
     # contract that row of the inverse only with active destinations.
     direct = s[1].shape[1] == 1 and 4*len(edge_i) < roots.shape[1]*len(s[0])
@@ -1331,7 +1413,7 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
         else:
             if active is not None:
                 _hop_mask(s,reverse,edge_i,edge_j,filled,active)
-            inv,safe,product,h = _energy_products(s,x,r,a,pt,local,signed,b,active)
+            inv,safe,product,h = _energy_products(s,x,r,a,pt,local,signed,b,active,buffers)
         if signed is not None:
             signed[0][b] += _jastrow(s,x)+signed[1]
             if not np.isfinite(signed[0][b].real):

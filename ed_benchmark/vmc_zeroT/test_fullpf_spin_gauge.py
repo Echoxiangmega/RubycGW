@@ -99,3 +99,12 @@ def test_joint_spin_energy():
     ref = _spin_energy(s,x,maps,hop,den,1,9,logs)
     actual = projected_spin_energy(s,x,n,sec,hop,den,threads=2,chunk=2)
     np.testing.assert_allclose(actual,ref,atol=2.e-10,rtol=2.e-10)
+    # More images than rows. Include repeats across worker boundaries
+    # and keep an unsorted set of slots in each fixed spin population.
+    order = np.array([2,0,2,1,1,0,1])
+    repeated = x[order].copy()
+    repeated[:,[0,1]] = repeated[:,[1,0]]
+    repeated[:,[n,n+2]] = repeated[:,[n+2,n]]
+    actual = projected_spin_energy(s,repeated,n,sec,hop,den,threads=3,chunk=32)
+    np.testing.assert_allclose(actual,ref[order],atol=2.e-10,rtol=2.e-10)
+    np.testing.assert_array_equal(actual[[0,1,3]],actual[[2,5,4]])

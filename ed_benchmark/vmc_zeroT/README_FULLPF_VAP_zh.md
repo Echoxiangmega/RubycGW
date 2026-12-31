@@ -1,5 +1,8 @@
 # 从无约束 Pfaffian 末态做对称性恢复和再优化
 
+[逐格点自由参数的整步计时和续算复核](reference_results/fullpf_vector_20261231/README.md)
+比较相同扇区和样本数下的采样、局域能与梯度、SR 和步长控制，另列受限参数化的结果。
+
 [216 和 288 格点继续优化后的参数、速度对照及复核命令](reference_results/fullpf_sweep/README.md) 包含无超胞约束的 Γ 末态、相同随机流的整步计时、独立扇区筛查，以及固定双组分的内核测试。
 
 [可直接使用的参数和测试结果](reference_results/fullpf_speed/README.md) 包含 216 格点从普通末态启动 Γ VAP 的完整脚本、288 格点精修结果，以及固定配对模式后的独立复测。

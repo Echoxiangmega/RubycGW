@@ -1,5 +1,8 @@
 # Ruby VMC: Slater 与 PF 的对称性恢复和提速
 
+最新的 [Pfaffian 整步计时、长链采样和断点复核](reference_results/fullpf_vector_20261231/README.md)
+单列 216 和 288 格点全自由度的结果。运行命令和已有普通 VMC 末态均可沿用。
+
 PF 后续更新见[单跳、轨道行缓存和固定自旋投影的对照](reference_results/fullpf_signed_hops_20261231/README.md)。
 原有无约束计算、分扇区训练和 release 命令均可沿用。完整优化步以同一初态、
 随机流和投影群重跑，单独报告受限和解除约束的计时。
