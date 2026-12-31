@@ -26,8 +26,14 @@ def audit(root):
     try:
         for k in ('pair','rho','spatial'):np.testing.assert_array_equal(np.concatenate([z[k] for z in shards],axis=0),merged[k])
         n,chains=summary['shard_samples'],summary['shard_chains']
-        origins=np.concatenate([z['origins'].reshape(n//chains,chains,-1) for z in shards],axis=1).reshape(summary['samples'],-1)
+        r=merged['origins'].shape[1]
+        origins=np.concatenate([z['origins'].reshape(n//chains,chains,r) for z in shards],axis=1).reshape(summary['samples'],r)
         np.testing.assert_array_equal(origins,merged['origins'])
+        if summary.get('pair_estimator')=='conditional_psd':
+            for k in ('pair_sources','rho_sources'):
+                r=merged[k].shape[1]
+                q=np.concatenate([z[k].reshape(n//chains,chains,r) for z in shards],axis=1).reshape(summary['samples'],r)
+                np.testing.assert_array_equal(q,merged[k])
         t,_,_,_=prepare(summary['candidate'],1)
         obs,_,_=analyze(t.g,merged['pair'],merged['rho'],merged['basis'].item(),merged['spatial'])
         for k in ('sc_m2_cv','sc_m2_cv_error','sc_far_cv','sc_far_cv_error','nk_sum'):

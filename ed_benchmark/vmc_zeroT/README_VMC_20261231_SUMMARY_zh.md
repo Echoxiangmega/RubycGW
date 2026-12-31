@@ -801,3 +801,39 @@ chunks 的最大特征值，而是在该 shard 完成后重新分析。默认 `P
 72-site 实际128样本/8链/2 shard，32样本/chunk，首 shard 暂停后续算与独立
 同随机流连续执行的 pair/rho/spatial、origin、mode **逐位完全相同**；
 最终合并和 holdout 重算通过。该功能不改变原 PF 变分优化。
+
+### 可选：条件 RDM 测量（不近似投影，不改训练）
+
+另一个独立的 pair measurement estimator 可以对固定波函数的 pair-RDM
+以及一体 RDM 做条件抽样。每帧从真实完整投影态的采样构型选择一个已占据
+物理 pair（或 site），移走相应粒子后遍历相同 pair basis 的全部可插入位置，
+构造条件振幅外积。pair-RDM 每个样本是 PSD；没有可删除 pair 时输出零，
+但仍计作一个样本，绝不丢弃。不对自然占据数或特征值做人工裁剪。
+这不是略去投影项，也不影响 PF 优化或 Slater LC/CO 测量。详见
+`README_PF_CONDITIONAL_RDM_RESEARCH.md` 和独立精确 Fock 检验。
+
+沿用上面的 shard 提交命令，增加以下环境变量（合并脚本不变）：
+```bash
+PAIR_ESTIMATOR=conditional_psd PAIR_REMOVALS=1 RHO_REMOVALS=1
+CONDITIONAL_DENSITY_DIAGONAL=psd
+```
+默认仍然是旧 local estimator；不同 estimator 不能混合为同一测量的 shards。
+可使用 `PAIR_REMOVALS=2` 或 `RHO_REMOVALS=2` 把每帧多个独立条件外积
+取平均，通常增加 CPU；建议通过固定模式误差和 cost 选择，而非追求最大的
+样本内特征值。已有 144-site、Nf=44、完整96-image signed LC 与48-image CO
+两个冻结态的512 samples/32 chains配对比较：pair+rho kernel CPU
+342.2→89.0s、161.49→43.25s（3.84/3.73倍），固定模式配对误差为
+−0.0882±0.0645、−0.0635±0.0615（分别1.37、1.03个标准误），
+不是物理超导值的最终收敛结果。完整 pair/RDM 的72-site 128 samples、
+8 chains、2 shards、2 removals、32 samples/chunk 暂停续算与相同 RNG
+连续计算在 pair/rho/spatial、逐帧 source IDs 上逐位一致，合并同样通过。
+
+可通过独立 discovery mode 比较不同 RNG 的冻结态，不重选最大特征值：
+```bash
+python ed_benchmark/vmc_zeroT/compare_pf_pair_fixed_mode.py --help
+```
+实际144-site冻结LC的旧 local 二 origin 256 samples / 32 chains
+1×1CPU 和 2×1CPU shards，wall180.45→109.55s（1.65倍），
+aggregate CPU176.51→189.86s。两布局部分随机流共享；固定 discovery
+mode 用另一个独立 shard 的 heldout 链比较，m²差−.001915±.002871，
+远距差−.000231±.001130。不能拿两次各自最大谱值直接判断 SC。

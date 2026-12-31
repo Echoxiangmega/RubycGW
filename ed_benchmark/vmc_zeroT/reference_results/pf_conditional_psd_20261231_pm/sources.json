@@ -1,0 +1,38 @@
+[
+  {
+    "checkpoint_fixture": "gauge_PF_LC144_sg_A1_realpi2/state",
+    "seed": "lc_opposite",
+    "parameter_sha256": "f123389f5e357e6d2862dc5f25c085ca81a1cb1f55a28ac05c9fe87ca4e90d50",
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "steps_completed": 12
+  },
+  {
+    "checkpoint_fixture": "pf_CO144_refine_safe/block_002/state",
+    "seed": "ps_co_even",
+    "parameter_sha256": "7c24ea9a4500ebe4c8f55ae17463dcfce604dc78499eb8250b1e09c52bf0bc6a",
+    "V": 4.0,
+    "physical_projection": {
+      "q": [
+        0.0,
+        0.0
+      ],
+      "point": "lg_A1",
+      "time_reversal": false,
+      "phase": 0.0,
+      "images": 48
+    },
+    "steps_completed": 6
+  }
+]

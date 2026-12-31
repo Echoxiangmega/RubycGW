@@ -1,0 +1,6 @@
+exhaustive m=0 probability 0.053730953757304904 rho error 2.2210241374020763e-16 pair error 5.564361847273724e-17 trace 1.7019387613720989
+lg_A1 False False roots 24 m0 12 intrinsic nodes 0 rho ratio error 1.8223897527643367e-14 pair ratio error 1.8094932425220502e-14
+sg_A1 False False roots 24 m0 12 intrinsic nodes 0 rho ratio error 2.3752976351338058e-14 pair ratio error 2.1131090973877612e-14
+sg_A1 True False roots 24 m0 12 intrinsic nodes 0 rho ratio error 4.529709940470639e-14 pair ratio error 6.039613253960852e-14
+sg_A1 True True roots 12 m0 0 intrinsic nodes 416 rho ratio error 1.7053025658242404e-13 pair ratio error 1.2073453348193652e-11
+direct displacement vs global Fourier rank-one PSD max 1.9860273225978185e-15
