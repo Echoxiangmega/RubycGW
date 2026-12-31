@@ -50,4 +50,5 @@ if [[ "${RELEASE_CHART:-0}" == 1 ]]; then args+=(--release-chart); fi
 if [[ -n "${CONTROL_SUBSET_SAMPLES:-}" ]];then args+=(--control-subset-samples "$CONTROL_SUBSET_SAMPLES" --control-subset-sigma "${CONTROL_SUBSET_SIGMA:-4}");fi
 if [[ "${CONTROL_SUBSET_PROGRESSIVE:-0}" == 1 ]]; then args+=(--control-subset-progressive); fi
 if [[ -n "${VAP_OVERLAP_FRACTION:-}" ]]; then args+=(--projected-overlap-fraction "$VAP_OVERLAP_FRACTION");fi
+if [[ -n "${SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--sr-parameter-row-rank "$SR_PARAMETER_ROW_RANK"); fi
 python -u ed_benchmark/vmc_zeroT/continue_vmc_sector.py "${args[@]}"

@@ -27,7 +27,7 @@ def main():
     p.add_argument('--index',type=int,default=0);p.add_argument('--output',type=Path,required=True)
     for k,v in dict(blocks=3,block_steps=20,samples=8192,eval_samples=16384,order_samples=2048,
                   chains=32,threads=3,micro=124,thin=1,eval_thin=2,burn=6,eval_burn=96,raw_burn=64,
-                  seed=638271,sr_mixed_iterations=0,sr_precondition_rank=64,max_mib=8192,correction_span=1).items():
+                  seed=638271,sr_mixed_iterations=0,sr_precondition_rank=64,sr_parameter_row_rank=0,max_mib=8192,correction_span=1).items():
         p.add_argument('--'+k.replace('_','-'),type=int,default=v)
     p.add_argument('--lr',type=float,default=.003);p.add_argument('--shift',type=float,default=.1)
     p.add_argument('--lr-decay',type=float,default=.8)
@@ -40,7 +40,7 @@ def main():
             or any(n%a.chains for n in (a.samples,a.eval_samples,a.order_samples))
             or not np.isfinite(a.lr+a.shift) or min(a.lr,a.shift)<=0 or not 0<a.lr_decay<=1
             or not 0<a.restart_lr_factor<=1 or (a.restart_rise_sigma is not None and not a.restart_rise_sigma>0)
-            or not 0<=a.sr_mixed_iterations<=300):p.error('Invalid optimizer settings')
+            or not 0<=a.sr_mixed_iterations<=300 or not 0<=a.sr_parameter_row_rank<=512):p.error('Invalid optimizer settings')
     root=a.output.resolve();root.mkdir(parents=True,exist_ok=True)
     if a.source:c=candidate(a.source.resolve())
     else:
@@ -57,6 +57,7 @@ def run(a,root,c):
     t,u,sec,p=prepare(c,a.threads)
     if not c['projection'] or c['projection']['q'] is None:raise ValueError('Refine a completed physical sector, not raw')
     settings={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output')}
+    if not settings.get('sr_parameter_row_rank',0):settings.pop('sr_parameter_row_rank',None)
     identity=dict(source=c,settings=settings);cf=root/'refine_config.json'
     if cf.exists() and read(cf)!=identity:raise ValueError('Changed refinement source or settings: choose new output')
     r.write_json(cf,identity)
@@ -69,6 +70,7 @@ def run(a,root,c):
              source=Path(current['run_dir']),plan=None,index=0,output=dest,
              target_v=V,steps=a.block_steps,lr=lr,control='energy',projected_overlap_fraction=0.,seed=a.seed+i*11003,
              release_chart=bool(a.release_chart and (current['restricted_chart'] or current['restricted_periodic72'])),check_initial_samples=0)
+        if getattr(a,'sr_parameter_row_rank',0):o.sr_parameter_row_rank=a.sr_parameter_row_rank
         outcome=continue_run(o,current,dest)
         new=candidate(Path(outcome['run_dir']));pool.append(new)
         if new['projection']!=c['projection'] or new['model']!=c['model']:raise ValueError('Refinement changed physical sector/model')

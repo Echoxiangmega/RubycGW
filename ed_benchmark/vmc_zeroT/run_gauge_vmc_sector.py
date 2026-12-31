@@ -31,14 +31,14 @@ def main():
     p.add_argument('--jitter',type=float,default=0.,help='Explicit full-space restart perturbation (relative norm, separate new state)')
     for k,v in dict(steps=40,samples=8192,eval_samples=16384,order_samples=8192,chains=32,threads=3,
         micro=124,thin=1,eval_thin=2,burn=6,eval_burn=96,raw_burn=64,seed=2026,sr_mixed_iterations=0,
-        sr_precondition_rank=64,max_mib=8192,correction_span=1,quantum_samples=128).items():
+        sr_precondition_rank=64,sr_parameter_row_rank=0,max_mib=8192,correction_span=1,quantum_samples=128).items():
         p.add_argument('--'+k.replace('_','-'),type=int,default=v)
     p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     a=p.parse_args();a.output=a.output.resolve()
     if (min(a.chains,a.samples,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span)<1
         or a.steps<0 or a.chains<4 or a.eval_samples<4*a.chains or a.order_samples<a.chains
         or any(n%a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.quantum_samples))
-        or not 0<=a.jitter<.5 or (a.jitter and not a.release_chart) or not 0<=a.sr_mixed_iterations<=300):
+        or not 0<=a.jitter<.5 or (a.jitter and not a.release_chart) or not 0<=a.sr_mixed_iterations<=300 or not 0<=a.sr_parameter_row_rank<=512):
         p.error('Invalid sampling settings or jitter; jitter requires --release-chart')
     if not a.point.startswith('sg_'):p.error('Specify an actual gauge-compensated sg_* irrep; plain sectors use original scan')
     if a.output==a.source.resolve() or a.source.resolve() in a.output.parents:p.error('Use independent destination')
@@ -70,6 +70,7 @@ def run(a):
     a.output.mkdir(parents=True,exist_ok=True)
     identity=dict(source=c,physical_projection=physical.description(),computed_images=len(computed.coeff),
         options={k:v for k,v in vars(a).items() if k not in ('source','output')})
+    if not identity['options'].get('sr_parameter_row_rank',0):identity['options'].pop('sr_parameter_row_rank',None)
     meta=a.output/'gauge_run.json'
     if meta.exists() and read(meta)!=identity:raise ValueError('Signed run source/options changed; choose a new output')
     r.write_json(meta,identity)
@@ -87,6 +88,7 @@ def run(a):
     else:
         values={k:getattr(a,k) for k in ('threads','chains','samples','eval_samples','order_samples','micro','thin','eval_thin',
                  'burn','eval_burn','raw_burn','lr','shift','max_mib','sr_precondition_rank','correction_span')}
+        if getattr(a,'sr_parameter_row_rank',0):values['sr_parameter_row_rank']=a.sr_parameter_row_rank
         values.update(sr_blas_threads=a.threads,balanced_probability=.4,probes=0,origins=2,batch=64,basis='off',intermediate_basis='off')
         o=SimpleNamespace(opts=dict(staged.resolved(values),sr_mixed_iterations=a.sr_mixed_iterations),
                           projected_control='energy',raw_order_samples=None,raw_competition_only=False)

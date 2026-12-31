@@ -1,0 +1,21 @@
+{
+  "Ns": 216,
+  "Nf": 66,
+  "target_V": 3.9,
+  "steps_completed": 1,
+  "projection": {
+    "q": [
+      0.0,
+      0.0
+    ],
+    "point": "none",
+    "time_reversal": false,
+    "phase": 0.0,
+    "images": 36
+  },
+  "continuation_option_row_rank": 64,
+  "vap_option_row_rank": 64,
+  "samples": 16,
+  "chains": 4,
+  "notes": "Functional continuation and option propagation check only; tiny sample not physical energy or row solver speed benchmark."
+}

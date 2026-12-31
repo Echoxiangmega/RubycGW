@@ -30,6 +30,7 @@ def opts(a):
         argv+=['--'+k.replace('_','-'),str(getattr(a,k))]
     argv+=['--sr-blas-threads',str(a.threads),'--control',a.control,'--projected-overlap-fraction',str(getattr(a,'projected_overlap_fraction',0.)),'--output',str(a.output),
            '--competition-only','--intermediate-order-samples',str(a.order_samples),'--rng-seed',str(a.seed)]
+    if getattr(a,'sr_parameter_row_rank',0):argv+=['--sr-parameter-row-rank',str(a.sr_parameter_row_rank)]
     if getattr(a,'control_subset_samples',0):argv+=['--control-subset-samples',str(a.control_subset_samples),'--control-subset-sigma',str(a.control_subset_sigma)]
     if getattr(a,'control_subset_progressive',False):argv+=['--control-subset-progressive']
     return d.parser().parse_args(argv)
@@ -96,6 +97,7 @@ def locked(a,c,dest):
     elif c['restricted_periodic72'] and not release:
         chart=periodic_trial(t,s_cfg);u=restrict(t,chart,theta)
     settings={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output','V_values')}
+    if not settings.get('sr_parameter_row_rank',0):settings.pop('sr_parameter_row_rank',None)
     if not settings.get('projected_overlap_fraction'):settings.pop('projected_overlap_fraction',None)
     if not settings.get('control_subset_samples'):
         settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
@@ -122,6 +124,7 @@ def locked(a,c,dest):
         # full-space p=None. No new wavefunction representation or SR kernel.
         values={k:getattr(a,k) for k in ('threads','chains','samples','eval_samples','order_samples','micro','thin',
                   'eval_thin','burn','eval_burn','raw_burn','lr','shift','max_mib','sr_precondition_rank','correction_span')}
+        if getattr(a,'sr_parameter_row_rank',0):values['sr_parameter_row_rank']=a.sr_parameter_row_rank
         values.update(sr_blas_threads=a.threads,balanced_probability=0.,probes=0,origins=2,batch=64,
                       basis='off',intermediate_basis='off')
         if getattr(a,'control_subset_samples',0):values.update(control_subset_samples=a.control_subset_samples,control_subset_sigma=a.control_subset_sigma)
@@ -189,6 +192,7 @@ def branch_scan(a,c,dest):
     with (dest/'.branch_scan.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         settings={k:v for k,v in vars(a).items() if k not in ('source','plan','index','output','target_v','V_values')}
+        if not settings.get('sr_parameter_row_rank',0):settings.pop('sr_parameter_row_rank',None)
         if not settings.get('control_subset_samples'):
             settings.pop('control_subset_samples',None);settings.pop('control_subset_sigma',None)
         if not settings.get('control_subset_progressive',False):settings.pop('control_subset_progressive',None)
@@ -271,7 +275,7 @@ def main():
     p.add_argument('--release-chart',action='store_true')
     for k,v in dict(steps=40,samples=8192,eval_samples=65536,order_samples=16384,chains=32,threads=3,
         micro=124,thin=1,eval_thin=2,burn=6,eval_burn=96,raw_burn=64,seed=93021,
-        sr_mixed_iterations=0,sr_precondition_rank=64,max_mib=8192,correction_span=1,check_initial_samples=0).items():
+        sr_mixed_iterations=0,sr_precondition_rank=64,sr_parameter_row_rank=0,max_mib=8192,correction_span=1,check_initial_samples=0).items():
         p.add_argument('--'+k.replace('_','-'),type=int,default=v)
     p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     p.add_argument('--control',choices=('energy','overlap'),default='energy')
@@ -288,7 +292,7 @@ def main():
             or a.chains<4 or min(a.samples,a.order_samples)<a.chains or a.eval_samples<4*a.chains
             or any(n%a.chains for n in (a.samples,a.eval_samples,a.order_samples,a.check_initial_samples))
             or a.check_initial_samples<0 or (0<a.check_initial_samples<4*a.chains)
-            or not 0<=a.sr_mixed_iterations<=300):p.error('Invalid sample, optimizer or V settings')
+            or not 0<=a.sr_mixed_iterations<=300 or not 0<=a.sr_parameter_row_rank<=512):p.error('Invalid sample, optimizer or V settings')
     a.output=a.output.resolve()
     if a.source:
         report=read(a.source/'summary.json')

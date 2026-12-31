@@ -28,4 +28,5 @@ else
 fi
 if [[ -n "${RESTART_RISE_SIGMA:-}" ]];then args+=(--restart-rise-sigma "$RESTART_RISE_SIGMA" --restart-lr-factor "${RESTART_LR_FACTOR:-0.5}");fi
 if [[ "${RELEASE_CHART:-0}" == 1 ]];then args+=(--release-chart);fi
+if [[ -n "${SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--sr-parameter-row-rank "$SR_PARAMETER_ROW_RANK"); fi
 python -u ed_benchmark/vmc_zeroT/refine_vmc_competitor.py "${args[@]}"

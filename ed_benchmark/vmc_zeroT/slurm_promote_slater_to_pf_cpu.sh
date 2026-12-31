@@ -34,4 +34,5 @@ fi
 if [[ "${EXPORT_ONLY:-0}" == 1 ]]; then args+=(--export-only);fi
 if [[ "${AUDIT_ONLY:-0}" == 1 ]]; then args+=(--audit-only);fi
 if [[ -n "${OCCUPIED_ROTATION_SEED:-}" ]]; then args+=(--occupied-rotation-seed "$OCCUPIED_ROTATION_SEED"); fi
+if [[ -n "${SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--sr-parameter-row-rank "$SR_PARAMETER_ROW_RANK"); fi
 python -u ed_benchmark/vmc_zeroT/promote_slater_to_pf.py "${args[@]}"

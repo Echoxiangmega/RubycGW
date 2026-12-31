@@ -203,9 +203,10 @@ def main(argv=None):
     parser.add_argument('--eval-burn',type=int,default=96);parser.add_argument('--raw-burn',type=int,default=64)
     parser.add_argument('--lr',type=float,default=.01);parser.add_argument('--shift',type=float,default=.05)
     parser.add_argument('--projected-overlap-fraction',type=float,default=0.)
-    parser.add_argument('--sr-mixed-iterations',type=int,default=0);parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--max-mib',type=int,default=8192)
+    parser.add_argument('--sr-mixed-iterations',type=int,default=0);parser.add_argument('--sr-precondition-rank',type=int,default=64);parser.add_argument('--sr-parameter-row-rank',type=int,default=0);parser.add_argument('--max-mib',type=int,default=8192)
     parser.add_argument('--seed',type=int,default=929011);parser.add_argument('--resume',action='store_true')
     a=parser.parse_args(argv)
+    if not 0<=a.sr_parameter_row_rank<=512:parser.error('Parameter row rank must be in 0..512')
     if not 0<=a.projected_overlap_fraction<1:parser.error('Projected overlap fraction must be in [0,1)')
     if (a.source is None)==(a.plan is None):parser.error('Supply exactly one source or --plan')
     root=a.output.resolve()
@@ -234,6 +235,7 @@ def run_locked(a,root):
               '--sr-blas-threads',str(a.threads),'--no-auto-scan']
         for k in ('threads','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
             args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+        if getattr(a,'sr_parameter_row_rank',0):args+=['--sr-parameter-row-rank',str(a.sr_parameter_row_rank)]
         if a.projected_overlap_fraction:args+=['--projected-overlap-fraction',str(a.projected_overlap_fraction)]
         return sector_main(args)
     p=audit['source_projection'];q='off' if not p or p['q'] is None else ','.join(str(v) for v in p['q'])
@@ -243,6 +245,7 @@ def run_locked(a,root):
     if p and p['time_reversal']:args+=['--tr']
     for k in ('threads','steps','samples','eval_samples','chains','micro','thin','eval_thin','burn','eval_burn','raw_burn','lr','shift','sr_precondition_rank','sr_mixed_iterations','max_mib','seed'):
         args+=['--'+k.replace('_','-'),str(getattr(a,k))]
+    if getattr(a,'sr_parameter_row_rank',0):args+=['--sr-parameter-row-rank',str(a.sr_parameter_row_rank)]
     if a.projected_overlap_fraction:args+=['--overlap-fraction',str(a.projected_overlap_fraction)]
     if a.resume:args+=['--resume','--reuse-complete']
     result=vap.main(args)

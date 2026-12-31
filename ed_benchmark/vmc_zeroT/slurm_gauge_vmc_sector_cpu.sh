@@ -24,4 +24,5 @@ args=(--source "$SOURCE_RUN" --output "$OUT_ROOT" --momentum "$MOMENTUM" --point
       --max-mib "${MAX_MIB:-8192}" --correction-span "${CORRECTION_SPAN:-1}")
 if [[ "${TR:-0}" == 1 ]];then args+=(--tr);fi
 if [[ "${RELEASE_CHART:-0}" == 1 ]];then args+=(--release-chart --jitter "${JITTER:-0}");fi
+if [[ -n "${SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--sr-parameter-row-rank "$SR_PARAMETER_ROW_RANK"); fi
 python -u ed_benchmark/vmc_zeroT/run_gauge_vmc_sector.py "${args[@]}"

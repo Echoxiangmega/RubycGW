@@ -1013,3 +1013,12 @@ sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_slater_symmetry_cpu.sh
 新脚本无强制Γ假定，但 budget=2只是筛选后的两个候选，不证明穷举基态。
 正式竞争点可对缺失/接近扇区额外复算或用 budget=0，再以独立大样本能量
 和关联测量作判断。上述两个 PLAN_ONLY 已实测列出预期36个条目。
+
+SR_PARAMETER_ROW_RANK 的可选传递也覆盖已冻结扇区的
+slurm_fullpf_sector_search_cpu.sh、slurm_continue_vmc_sector_cpu.sh、
+slurm_gauge_vmc_sector_cpu.sh、slurm_refine_vmc_competitor_cpu.sh 和
+slurm_promote_slater_to_pf_cpu.sh。为0时旧任务 settings hash 保持不变。
+真实216-site/66粒子已投影Γ的V=4→3.9一小步 smoke 验证，参数
+row rank=64从外层 continuation options 原样进入内层 VAP config，
+且物理投影保持36 images、步骤成功；这是16样本功能检验，不是
+物理结果或 row64 性能检验。
