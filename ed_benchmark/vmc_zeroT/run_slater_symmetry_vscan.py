@@ -76,7 +76,8 @@ def step(t,theta,c,V,a,samples,lr,shift,burn,chart=None):
         del z,j
         direction,info=sr_direction(d,g,shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                              solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
-                             precondition_rank=a.sr_precondition_rank,mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib)
+                             precondition_rank=a.sr_precondition_rank,mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib,
+                             parameter_row_rank=getattr(a,'sr_parameter_row_rank',0))
         if not np.isfinite(direction).all() or g@direction<0:raise FloatingPointError('Invalid SR direction')
         delta=-lr*direction
         delta*=min(1.,a.max_norm/max(np.linalg.norm(delta),1e-300),
@@ -139,7 +140,7 @@ def stage_options(a,level):
     # do not leak into an old stage key when the effective values match.
     opts=SimpleNamespace(**vars(a))
     if level=='raw':
-        for k in ('micro','thin','sr_mixed_iterations'):
+        for k in ('micro','thin','sr_mixed_iterations','sr_parameter_row_rank'):
             value=getattr(a,'raw_'+k,None)
             if value is not None:setattr(opts,k,value)
     return opts
@@ -152,10 +153,11 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
     folder=folder.resolve();folder.mkdir(parents=True,exist_ok=True)
     parent=io.digest(lift(theta))
     opts={k:v for k,v in vars(a).items() if k not in
-          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_labels','sector_screen_samples','sector_screen_method','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
+          ('output','list_seeds','seed_index','V_values','V_min','V_max','V_step','seeds','random_seeds','auto_scan','sector_mode','start_raw_root','sector_budget','sector_labels','sector_screen_samples','sector_screen_method','sector_steps','scan_root','resume','release_steps','release_jitter','raw_chart','start_legacy_root','intermediate_order_samples','raw_order_samples','raw_micro','raw_thin','raw_sr_mixed_iterations','raw_sr_parameter_row_rank','raw_overlap_fraction','projected_overlap_fraction','irrep_start_trials','order_micro','order_thin','quantum_samples')}
     # The phase-specific schedule is frozen; mode can change from raw-only to all.
     for k in ('balanced_probability','local_filter','global_filter'):
         if not opts.get(k):opts.pop(k,None)
+    if not opts.get('sr_parameter_row_rank',0):opts.pop('sr_parameter_row_rank',None)
     if not opts.get('sr_mixed_iterations',0):opts.pop('sr_mixed_iterations',None)
     if not opts.get('control_subset_samples',0):
         opts.pop('control_subset_samples',None);opts.pop('control_subset_sigma',None)
@@ -184,6 +186,7 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
                           restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,
                           computed_images=len(sec.coeff),sampling_micro=a.micro,sampling_thin=a.thin,
                           sampling_sr_mixed_iterations=getattr(a,'sr_mixed_iterations',0),
+                          sampling_sr_parameter_row_rank=getattr(a,'sr_parameter_row_rank',0),
                           source_run=None if source is None else str(source),
                           source_theta_sha256=(None if source is None else io.digest(np.load(Path(source)/'final_params.npz')['theta'])),
                           initial_theta_sha256=parent,
@@ -221,7 +224,8 @@ def stage(a,t,cfg,theta,sec,folder,steps,level,source=None,schedule=None,chart=N
                   initial_parameter_sha256=parent,projection=None if level=='raw' else physical.description(),
                   restricted_chart=chart is not None,reduced_nparam=t.nparam if chart is None else chart.nparam,computed_images=len(sec.coeff),
                   order_stage_samples=order_budget,level=level,sampling_micro=a.micro,sampling_thin=a.thin,
-                  sampling_sr_mixed_iterations=getattr(a,'sr_mixed_iterations',0))
+                  sampling_sr_mixed_iterations=getattr(a,'sr_mixed_iterations',0),
+                  sampling_sr_parameter_row_rank=getattr(a,'sr_parameter_row_rank',0))
     io.save_npz(folder/'final_params.npz',theta=full)
     if chart is not None:io.save_npz(folder/'reduced_params.npz',theta=theta)
     runner.write_json(folder/'observables.json',obs);runner.write_json(summary,report)
@@ -586,7 +590,9 @@ def parser():
     p.add_argument('--global-filter',action=argparse.BooleanOptionalAction,default=False)
     p.add_argument('--correction-span',type=int,default=1);p.add_argument('--lr',type=float,default=.01);p.add_argument('--shift',type=float,default=.05)
     p.add_argument('--max-mib',type=int,default=8192);p.add_argument('--sr-blas-threads',type=int,default=3);p.add_argument('--sr-precondition-rank',type=int,default=64)
+    p.add_argument('--sr-parameter-row-rank',type=int,default=0,help='Optional exact fixed-shift parameter CG row preconditioner; 0 unchanged')
     p.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
+    p.add_argument('--raw-sr-parameter-row-rank',type=int,help='Raw-only parameter row CG preconditioner rank override')
     p.add_argument('--raw-sr-mixed-iterations',type=int,help='Override mixed SR only during raw training')
     p.add_argument('--gauge-sectors',action='store_true',help='Include verified gauge-compensated point irreps for fixed even Nf')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Optional one real-component VAP after optimizing its phase on the complex-state energy pool')
@@ -636,6 +642,7 @@ def main(argv=None):
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=max(a.samples,a.raw_samples) or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.projected_overlap_fraction<1 or (a.projected_overlap_fraction and a.control!='energy'):p.error('VAP_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
     if not 0<=a.raw_overlap_fraction<1 or (a.raw_overlap_fraction and a.control!='energy'):p.error('RAW_OVERLAP_FRACTION needs 0<=fraction<1 and energy control')
+    if any(v is not None and not 0<=v<=512 for v in (a.sr_parameter_row_rank,a.raw_sr_parameter_row_rank)):p.error('Parameter row preconditioner rank must be in 0..512')
     if any(v is not None and not 0<=v<=3*a.cg_maxiter for v in (a.sr_mixed_iterations,a.raw_sr_mixed_iterations)):p.error('Invalid mixed SR iterations (0..3*CG_MAXITER)')
     if any(v is not None and v<1 for v in (a.raw_micro,a.raw_thin)):p.error('Invalid raw sampling override')
     if min(a.chains,a.threads,a.micro,a.thin,a.eval_thin,a.correction_span,a.max_mib)<1 or a.chains<4:p.error('Invalid sampling settings')

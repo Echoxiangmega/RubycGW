@@ -134,7 +134,8 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
         d,info = sr_direction(design,g,a.shift,tol=a.cg_tol,maxiter=a.cg_maxiter,
                               solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
                               precondition_rank=getattr(a,'sr_precondition_rank',64),
-                              mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib)
+                              mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib,
+                              parameter_row_rank=getattr(a,'sr_parameter_row_rank',0))
         if not np.isfinite(d).all() or g@d < 0:
             raise FloatingPointError('Invalid projected SR direction')
         delta = -a.lr*d
@@ -360,6 +361,7 @@ def run(a):
     if not signature.get('control_subset_samples',0):
         signature.pop('control_subset_samples',None);signature.pop('control_subset_sigma',None)
     if not signature.get('control_subset_progressive',False):signature.pop('control_subset_progressive',None)
+    if not signature.get('sr_parameter_row_rank',0):signature.pop('sr_parameter_row_rank',None)
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -492,7 +494,7 @@ def main(argv=None):
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),
                        ('batch',16),('probes',0),('cg-maxiter',100),('dual-rows',2048),('max-backtracks',5),
-                       ('sr-blas-threads',0),('sr-precondition-rank',64),('sr-mixed-iterations',0)):
+                       ('sr-blas-threads',0),('sr-precondition-rank',64),('sr-mixed-iterations',0),('sr-parameter-row-rank',0)):
         p.add_argument('--'+name,type=int,default=value)
     for name,value in (('shift',.05),('lr',.01),('max-norm',.25),('radius',.1),
                        ('cg-tol',1.e-6),('min-ess',.6),('global-probability',.01),
@@ -502,6 +504,7 @@ def main(argv=None):
     if a.control_subset_progressive and not a.control_subset_samples:p.error('Progressive subset requires --control-subset-samples')
     if a.control_subset_samples<0 or (a.control_subset_samples and (a.chains<4 or a.control_subset_samples<4*a.chains or a.control_subset_samples%a.chains or a.control_subset_samples>=a.samples or a.control!='energy' or not np.isfinite(a.control_subset_sigma) or a.control_subset_sigma<3)):p.error('Subset control needs energy control, >=4 complete chain frames, sigma >=3')
     if not 0<=a.overlap_fraction<1 or (a.overlap_fraction and a.control!='energy'):p.error('Overlap fraction requires 0<=fraction<1 and energy control')
+    if not 0<=a.sr_parameter_row_rank<=512:p.error('Parameter row preconditioner rank must be in 0..512')
     if not 0<=a.sr_mixed_iterations<=3*a.cg_maxiter:
         p.error('Early mixed SR iterations must be between 0 and 3*CG_MAXITER')
     if not np.isfinite(a.sector_jitter) or a.sector_jitter<0:

@@ -45,6 +45,7 @@ def add_options(p,prefix=''):
         if key in ('basis','intermediate_basis'):
             kw['choices']=('off','ab','extended')
         p.add_argument(flag,**kw)
+    p.add_argument('--'+prefix+'sr-parameter-row-rank',type=int,default=None,dest='sr_parameter_row_rank')
     p.add_argument('--'+prefix+'tr-phase-budget',type=int,choices=(1,2),default=None,dest='tr_phase_budget')
     p.add_argument('--'+prefix+'control-subset-samples',type=int,default=None,dest='control_subset_samples')
     p.add_argument('--'+prefix+'control-subset-sigma',type=float,default=None,dest='control_subset_sigma')
@@ -80,6 +81,11 @@ def resolved(options,inherited=None):
           'tag','must contain letters/numbers and optionally hyphens/underscores')
     if errors:
         raise ValueError('Invalid staged settings:\n  '+ '\n  '.join(errors))
+    row_rank=options.get('sr_parameter_row_rank')
+    if row_rank is None:row_rank=a.get('sr_parameter_row_rank',0)
+    if not 0<=row_rank<=512:raise ValueError('Parameter row preconditioner rank must be in 0..512')
+    if row_rank:a['sr_parameter_row_rank']=row_rank
+    else:a.pop('sr_parameter_row_rank',None)
     phase_budget=options.get('tr_phase_budget')
     if phase_budget is None:phase_budget=a.get('tr_phase_budget',1)
     if phase_budget not in (1,2):raise ValueError('TR phase budget must be 1 or 2')
@@ -180,6 +186,7 @@ def train_args(a,s,source,out,seed):
                 'correction_span','probes','eval_probes','full_from','micro','max_mib','sr_scratch_dir','batch','sr_blas_threads','sr_precondition_rank'):
         if a[key] is not None:
             args+=['--'+key.replace('_','-'),a[key]]
+    if a.get('sr_parameter_row_rank',0):args+=['--sr-parameter-row-rank',a['sr_parameter_row_rank']]
     if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
     if 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control','energy','--control-subset-samples',a['control_subset_samples'],'--control-subset-sigma',a.get('control_subset_sigma',4.)]
     if a.get('control_subset_progressive',False) and 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control-subset-progressive']

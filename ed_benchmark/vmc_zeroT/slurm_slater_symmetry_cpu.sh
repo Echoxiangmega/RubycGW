@@ -24,7 +24,7 @@ args=(--L1 "$L1" --L2 "$L2" --t "${T:-1}" --t1 "${T1:--0.5}" --t2 "${T2:-0.5}"
       --random-amplitude "${RANDOM_AMPLITUDE:-0.5}" --jitter "${JITTER:-0.01}"
       --scan-mode "${SCAN_MODE:-continuation}" --direction "${DIRECTION:-down}"
       --threads "$threads" --sr-blas-threads "${SR_BLAS_THREADS:-$threads}"
-      --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}" --max-mib "${MAX_MIB:-8192}"
+      --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-parameter-row-rank "${SR_PARAMETER_ROW_RANK:-0}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}" --max-mib "${MAX_MIB:-8192}"
       --raw-chart "${RAW_CHART:-full}" --release-steps "${RELEASE_STEPS:-24}" --release-jitter "${RELEASE_JITTER:-0.005}"
       --raw-steps "${RAW_STEPS:-200}" --continuation-steps "${CONT_STEPS:-100}"
       --raw-samples "${RAW_SAMPLES:-8192}" --raw-schedule "${RAW_SCHEDULE:-four-stage-decay}"
@@ -53,6 +53,7 @@ if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi
 if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
 if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
 if [[ -n "${RAW_SR_MIXED_ITERATIONS:-}" ]]; then args+=(--raw-sr-mixed-iterations "$RAW_SR_MIXED_ITERATIONS"); fi
+if [[ -n "${RAW_SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--raw-sr-parameter-row-rank "$RAW_SR_PARAMETER_ROW_RANK"); fi
 if [[ -n "${RAW_OVERLAP_FRACTION:-}" ]]; then args+=(--raw-overlap-fraction "$RAW_OVERLAP_FRACTION"); fi
 if [[ -n "${IRREP_START_TRIALS:-}" ]]; then args+=(--irrep-start-trials "$IRREP_START_TRIALS"); fi
 if [[ "${OPTIMAL_TR_PHASE:-0}" == 1 ]]; then args+=(--optimal-tr-phase);fi

@@ -711,7 +711,8 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
 
 def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                  solver='cg',dual_max_rows=2048,progress=None,sample_force=None,
-                 preconditioner='auto',precondition_rank=64,mixed_until=0,mixed_max_mib=None):
+                 preconditioner='auto',precondition_rank=64,mixed_until=0,mixed_max_mib=None,
+                 parameter_row_rank=0):
     """Solve SR with checked residuals and, on failure, stronger damping.
 
     A fixed absolute shift can disappear numerically when rare near-node
@@ -729,6 +730,8 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         solver = 'cg'
     if not isinstance(mixed_until,(int,np.integer)) or not 0<=mixed_until<=3*maxiter:
         raise ValueError('Early mixed SR iterations must be in [0,3*maxiter]')
+    if not isinstance(parameter_row_rank,(int,np.integer)) or not 0<=parameter_row_rank<=512:
+        raise ValueError('Parameter-row SR rank must be between 0 and 512')
     if preconditioner not in ('auto','diagonal','sample-lowrank') or precondition_rank < 1:
         raise ValueError('Invalid SR preconditioner/rank')
     p = len(gradient)
@@ -802,6 +805,25 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             if progress:
                 progress(0,1,'Sample CG accuracy guard: continuing in parameter CG' if sample_initial is not None
                          else 'Sample CG accuracy guard: falling back to parameter CG')
+    row_fallback = None
+    row_initial = None
+    if parameter_row_rank and real_design:
+        from unrestricted_sr import parameter_row_cg_direction, SampleSRConvergenceError
+        try:
+            direction,info=parameter_row_cg_direction(jac,gradient,shift,tol,maxiter,
+                parameter_row_rank,mixed_max_mib,progress,x0=sample_initial)
+            info.update(sr_parameter_row_rank_requested=parameter_row_rank,
+                        sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason)
+            if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,
+                sr_mixed_iterations_used=0,sr_mixed_skip_reason='exact_parameter_row_solver')
+            return direction,info
+        except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError,TypeError) as error:
+            row_fallback=str(error)
+            if (isinstance(error,SampleSRConvergenceError) and np.isfinite(error.residual)
+                    and error.residual<1. and error.direction.shape==gradient.shape
+                    and np.isfinite(error.direction).all()):
+                row_initial=error.direction
+            if progress:progress(0,1,'Parameter-row accuracy guard: continuing at requested shift')
     count = [0]
     def callback(_):
         count[0] += 1
@@ -828,7 +850,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         op = LinearOperator((p,p),matvec=mv,dtype=float)
         pre = LinearOperator((p,p),matvec=lambda v:v/np.maximum(diagonal,1e-15),dtype=float)
         # Reuse the original solve only when its regularization is unchanged.
-        x0 = sample_initial if attempt == 0 else direction if attempt == 1 else None
+        x0 = (row_initial if row_initial is not None else sample_initial) if attempt == 0 else direction if attempt == 1 else None
         direction,info = cg(op,gradient,M=pre,x0=x0,rtol=tol,atol=0.,
                             maxiter=budget,callback=callback)
         if first_info is None:
@@ -851,6 +873,9 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                 cg_first_relative_residual=first_residual,sr_fixed_shift_relative_residual=fixed_residual,
                 sr_regularization_retries=max(0,attempt-1),sr_shift_effective=effective_shift,
                 sr_relative_shift=relative_shift,sr_shift_requested=shift)
+            if parameter_row_rank:
+                info_out.update(sr_parameter_row_rank_requested=parameter_row_rank,sr_parameter_row_fallback=row_fallback,
+                                sr_parameter_row_warm_start=row_initial is not None)
             if mixed_until:
                 info_out.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
                                 sr_mixed_skip_reason='exact_parameter_solver',

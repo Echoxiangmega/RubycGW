@@ -51,7 +51,7 @@ if [[ "${STAGED_SYMMETRY:-1}" == 1 ]]; then
         --correlation-probes "${CORRELATION_PROBES:-0}" --order-probes "${ORDER_PROBES:-0}"
         --origins "${ORIGINS:-2}" --basis "${BASIS:-ab}" --intermediate-basis "${INTERMEDIATE_BASIS:-off}"
         --batch "${BATCH:-16}" --max-mib "${MAX_MIB:-3072}" --sr-blas-threads "${SR_BLAS_THREADS:-0}"
-        --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}"
+        --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-parameter-row-rank "${SR_PARAMETER_ROW_RANK:-0}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}"
         --x-order "${X_ORDER:-S_LC_opposite}" --y-order "${Y_ORDER:-CO_ps_xy_qmax}"
         --scan-root "${SCAN_ROOT:-$OUT_ROOT}")
     if [[ "${TR:-1}" == 0 ]]; then staged+=(--no-tr); fi
@@ -69,7 +69,7 @@ base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --burn "${BURN:-6}" --lr "${LR:-0.01}" --shift "${SHIFT:-0.05}"
       --correction-span "${CORRECTION_SPAN:-1}" --eval-probes "${EVAL_PROBES:-0}"
       --balanced-probability "${BALANCED:-0.4}" --batch "${BATCH:-16}" --max-mib "${MAX_MIB:-3072}"
-      --sr-blas-threads "${SR_BLAS_THREADS:-0}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}"
+      --sr-blas-threads "${SR_BLAS_THREADS:-0}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-parameter-row-rank "${SR_PARAMETER_ROW_RANK:-0}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}"
       --momentum "${MOMENTUM:-gamma}")
 if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then base+=(--global-filter); fi
 if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then base+=(--local-filter); fi

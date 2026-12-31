@@ -329,3 +329,92 @@ def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force
         if not np.isfinite(residual):break
         if iteration<3:direction += apply(remainder)
     raise np.linalg.LinAlgError(f'Woodbury SR residual {residual:g} exceeds tolerance {tol:g}')
+
+
+def _parameter_selected_rows(design, ids):
+    """Materialize only the requested rows in physical parameter order."""
+    from fullpf_sr import PfDesign, RealTRDesign
+    if isinstance(design, PfDesign):
+        n = len(design.z)
+        z = design.z[ids % n]
+        real = (ids < n)[:, None]
+        a = np.where(real, z.real, z.imag)
+        b = np.where(real, -z.imag, z.real)
+        j = np.where(real, design.j[ids % n], 0.)
+        return np.concatenate((a[:, :design.n], b[:, :design.n], j,
+                               a[:, design.n:], b[:, design.n:]), axis=1)
+    if isinstance(design, RealTRDesign):
+        a, j = design.x[ids], design.j[ids]
+        return np.concatenate((a[:, :2*design.n:2], -a[:, 1:2*design.n:2], j,
+                               a[:, 2*design.n::2], -a[:, 2*design.n+1::2]), axis=1)
+    if isinstance(design, np.ndarray) and design.ndim == 2 and not np.iscomplexobj(design):
+        return np.ascontiguousarray(design[ids], dtype=float)
+    raise ValueError('Parameter-row SR requires a supported real design')
+
+
+def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
+                               rank=64, max_mib=None, progress=None, x0=None):
+    """Exact fixed-shift parameter CG with a small row-block preconditioner.
+
+    S = D.T D. Keep the selected high-norm rows R exactly in the
+    preconditioner and replace remaining rows by their diagonal only.
+    P = R.T R + diag(S_ii - (R.T R)_ii + shift).
+    The actual operator remains D.T D + shift I at every iteration.
+    Acceptance checks the full original residual; failures return to the
+    ordinary solver, with no acceptance of the approximate preconditioner
+    as an SR metric and no automatic damping inside this routine.
+    """
+    from scipy.sparse.linalg import cg, LinearOperator
+    if np.iscomplexobj(design) or shift <= 0 or not 1 <= rank <= 512:
+        raise ValueError('Invalid parameter-row SR rank or shift')
+    p = len(gradient)
+    k = min(rank, len(design), p)
+    # Conservative temporary bound including compact row conversion,
+    # the scaled row block, small Gram, and vector work.
+    work_bytes = 8*(6*k*p+4*k*k+16*(len(design)+p))
+    if max_mib is not None and design.nbytes+work_bytes > max_mib*2**20:
+        raise MemoryError('Parameter-row SR preconditioner exceeds max-mib')
+    start = time.perf_counter()
+    if hasattr(design, 'preconditioner_norms'):
+        cn, rn = design.preconditioner_norms()
+    else:
+        cn=np.einsum('ij,ij->j',design,design)
+        rn=np.einsum('ij,ij->i',design,design)
+    if not np.isfinite(cn).all() or not np.isfinite(rn).all():
+        raise FloatingPointError('Nonfinite parameter-row SR norms')
+    ids = np.argsort(rn,kind='stable')[-k:]
+    rows = _parameter_selected_rows(design,ids)
+    residual_diagonal = cn-np.einsum('ij,ij->j',rows,rows)
+    if np.any(residual_diagonal < -1.e-8*max(float(cn.max()),1.)):
+        raise FloatingPointError('Invalid parameter-row diagonal subtraction')
+    inverse_root = 1/np.sqrt(np.maximum(residual_diagonal,0.)+shift)
+    rows *= inverse_root[None,:]
+    gram = rows@rows.T
+    gram.flat[::k+1] += 1.
+    if not np.isfinite(gram).all() or np.trace(gram)>1.e12:
+        raise FloatingPointError('Ill-conditioned parameter-row preconditioner')
+    factor=cho_factor(gram,lower=True,check_finite=False,overwrite_a=True)
+    def precondition(v):
+        w=inverse_root*v
+        return inverse_root*(w-rows.T@cho_solve(factor,rows@w,check_finite=False))
+    def mv(v):return design.T@(design@v)+shift*v
+    setup_seconds=time.perf_counter()-start
+    count=[0]
+    def callback(_):
+        count[0]+=1
+        if progress:progress(count[0],float('inf'),f'parameter-row SR iterations={count[0]}')
+    direction,code=cg(LinearOperator((p,p),matvec=mv,dtype=float),gradient,
+        M=LinearOperator((p,p),matvec=precondition,dtype=float),x0=x0,rtol=tol,atol=0.,
+        maxiter=6*maxiter,callback=callback)
+    error=float(np.linalg.norm(mv(direction)-gradient)/max(1.e-30,np.linalg.norm(gradient)))
+    if code<0 or not np.isfinite(error) or error>tol*(1.+1.e-3)+1.e-12:
+        raise SampleSRConvergenceError(error,tol,direction,count[0])
+    if progress:progress(1,1,f'parameter-row SR residual={error:.3g}')
+    return direction,dict(sr_solver_used='cg',sr_cg_space='parameter',
+        sr_preconditioner='row_low_rank',sr_precondition_rank=k,
+        sr_precondition_solver='gram_cholesky',sr_precondition_seconds=setup_seconds,
+        cg_iterations=count[0],cg_info=0,cg_solver_info=int(code),
+        cg_first_info=0 if count[0]<=maxiter else maxiter,cg_retried=count[0]>maxiter,
+        cg_relative_residual=error,cg_first_relative_residual=None,
+        sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,
+        sr_shift_effective=shift,sr_shift_requested=shift,sr_relative_shift=0.)

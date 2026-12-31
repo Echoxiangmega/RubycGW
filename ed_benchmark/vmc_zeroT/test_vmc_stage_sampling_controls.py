@@ -19,5 +19,13 @@ def test_controls():
     assert b.opts==dict(micro=124,thin=2,sr_mixed_iterations=300)
     del b.raw_micro,b.raw_thin,b.raw_sr_mixed_iterations
     assert (p.namespace(b,'raw',2,0).micro,p.namespace(b,'raw',2,0).thin)==(124,2)
+    a=s.parser().parse_args(['--sr-parameter-row-rank','64','--raw-sr-parameter-row-rank','0'])
+    assert s.stage_options(a,'raw').sr_parameter_row_rank==0
+    assert s.stage_options(a,'sector_vap').sr_parameter_row_rank==64
+    b.opts['sr_parameter_row_rank']=64;b.raw_sr_parameter_row_rank=0
+    assert not hasattr(p.namespace(b,'raw',2,0),'sr_parameter_row_rank')
+    assert p.namespace(b,'point',2,0).sr_parameter_row_rank==64
+    del b.raw_sr_parameter_row_rank
+    assert p.namespace(b,'raw',2,0).sr_parameter_row_rank==64
     print('Raw and VAP sampling controls independent; unset legacy behaviour unchanged',flush=True)
 if __name__=='__main__':test_controls()

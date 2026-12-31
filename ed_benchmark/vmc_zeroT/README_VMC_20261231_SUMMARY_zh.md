@@ -884,3 +884,42 @@ pair/rho CPU109.331→47.937/61.376s，固定mode paired Δ
 −.02083±.08143/−.03836±.07517，预计同SE包括采样5.06/11.49倍，
 误差区间仍宽，不做物理SC判断。完全可复现的测试与独立bootstrap
 见 `reference_results/pf_conditional_psd_20261231_pm/recovery`。
+
+### 可选固定阻尼 SR 参数空间行预条件器
+
+`SR_PARAMETER_ROW_RANK=64`（或仅 raw 的
+`RAW_SR_PARAMETER_ROW_RANK=64`）是新可选加速，默认0保持旧行为。
+若原 solver 已选 sample-space 或小规模直接解，不改变该路线；在需要
+parameter-space CG 时，选择64个高范数真实 Jacobian 行。预条件器
+(P=R^T R+\mathrm{diag}(S_{ii}-(R^TR)_{ii}+\lambda))，CG 的实际
+矩阵仍为完整 (S+\lambda I)。使用指定阻尼，全精度矩阵向量积和
+独立原方程残差验证；内存不足/未收敛时先回到原请求阻尼的旧solver，
+才允许原来的显式自适应阻尼。不会缩小变分空间，不改对称性投影、
+训练样本或随机流。开启后旧训练配置 hash 可能不同，建议新 OUT_ROOT。
+要求新脚本或旧复制的 sh 补传 `--sr-parameter-row-rank`，raw-only
+则补传 `--raw-sr-parameter-row-rank`。
+
+实际在仓库已有144-site Nf44、12步预训练 LC PF raw 72-periodic
+冻结测试态，32 chains、sweep124、3 CPU，每项一个完整 SR update：
+| samples | 旧 CPU (s) | row64 CPU (s) | 旧 CG / row64 CG | λ实际旧/新 |
+|---:|---:|---:|---:|---:|
+| 4096 | 38.064 | 仍走样本空间 | 264 / — | .05 / — |
+| 8192 | 121.421 | 93.164 | 623 / 301 | .5 / .05 |
+| 16384 | 158.783 | 118.079 | 332 / 205 | .05 / .05 |
+
+相同初始参数与 RNG 下，8192、16384 measured 原能量及末构型相同，
+16384更新后的重权能量差仅1.02e−10 t/site；8192旧solver触发加大阻尼，
+新solver准确解原请求阻尼，不能强行要求更新参数相同。从同一个8192
+Jacobian独立比较旧自适应、强制sample64、row64及完整compact direct，
+solver CPU 83.97 / 51.01 / 43.82 / 52.88秒；新row64原方程残差9.67e−7，
+直接 Cholesky 2.73e−15。原始0.05阻尼没有被拟合掉。
+整步CPU改善1.30/1.34倍；共享机器 wall 随负载变化（旧41.71/55.19s，
+新49.82/56.98s），不承诺固定 wall 加速。不要用这个短训练测试态判断物理基态。
+
+同样在独立新短训练的144-site Nf44 **full-space Slater** raw，
+8192 samples，32 chains/sweep124/3CPU，固定λ=.05：
+旧→row64 整步 CPU45.86→35.95s（1.28倍），wall17.89→14.20s，
+SR7.72→4.88s，CG109→68；原采样 E 及末构型完全相同，更新后重权
+能量差3.02e−10 t/site。根据密集矩阵的独立精确测试，PfDesign、
+RealTRDesign 和普通 real Jacobian 的选行、原方程方向和 memory guard
+全部通过。该可选功能是训练加速，不是仅测量加速。
