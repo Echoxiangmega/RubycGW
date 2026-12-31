@@ -975,3 +975,41 @@ CPU：旧23.20 s，row32 18.97，row64 18.60，row128 13.94（1.25/1.67倍
 投影采样/导数/候选能量占主导。可在固定参考 checkpoint 测试 row128，
 暂不改默认rank=0。上述实际 CPU与误差可从
 `reference_results/vmc_20261231_pm/sr_projected144_8192.json` 复核。
+
+288-site补验证：仓库跟踪的Nf=104电子掺杂、12步短训练PF raw periodic
+测试态（不是Nf=88 LC物理点），12288 samples/32chains/124 sweep/3CPU，
+两次都使用相同 mapped SR scratch。旧→row64 完整CPU494.84→381.63s
+（1.30倍），wall173.26→131.87s（1.31倍），SR85.65→55.36s，
+CG671→441；旧请求.05而固定阻尼残差7.79e−5后自动加至.5，新保持
+.05、残差9.72e−7。采样E与末构型hash完全相同。不同阻尼的更新
+不要求相同。在当前共享约10GiB机器同时运行其他任务时，未经映射的
+288/16384测试曾被系统杀死（内存高峰），不能用作耗时结论。
+大系统可在超算上用已有 SR_SCRATCH_DIR（指定已存在的本地 scratch
+目录）减少 SR Jacobian 的进程常驻内存，不改变数学求解。
+
+### 本轮新任务的简洁推荐（144-site、Nf=44示例）
+
+先用 PLAN_ONLY=1 核对 seed roster。以下两个入口都可实际列出
+0–35号（8 preset+28 TR-distinct signed随机扇区）；针对新运行，不要
+把旧 mixed roster 的 OUT_ROOT 混入。将 V、steps、samples 环境变量按
+自己的原设定传给 sbatch。新路径只关注 LC/CO/CDW，配对后处理选低能
+候选再做，并不移除 PF 波函数中的配对参量。
+```bash
+git pull
+mkdir -p logs
+# PF：gauge-aware 初值及筛查，raw 参数空间预条件器可选
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 \
+RAW_SR_PARAMETER_ROW_RANK=64 SECTOR_SCREEN_METHOD=commuted-guarded \
+SECTOR_BUDGET=2 BASIS=off INTERMEDIATE_BASIS=off ORDER_COMPETITION_ONLY=1 \
+OUT_ROOT=results/pf_signed144_new AUTO_SCAN=0 \
+sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_periodic72_sector_aware_cpu.sh
+
+# 原生 Slater：不含配对
+L1=2 L2=1 NF=44 GAUGE_SECTORS=1 IRREP_START_TRIALS=16 \
+RAW_SR_PARAMETER_ROW_RANK=64 SECTOR_SCREEN_METHOD=commuted-guarded \
+SECTOR_BUDGET=2 COMPETITION_ONLY=1 OUT_ROOT=results/slater_signed144_new AUTO_SCAN=0 \
+sbatch --array=0-35 ed_benchmark/vmc_zeroT/slurm_slater_symmetry_cpu.sh
+```
+新脚本无强制Γ假定，但 budget=2只是筛选后的两个候选，不证明穷举基态。
+正式竞争点可对缺失/接近扇区额外复算或用 budget=0，再以独立大样本能量
+和关联测量作判断。上述两个 PLAN_ONLY 已实测列出预期36个条目。
