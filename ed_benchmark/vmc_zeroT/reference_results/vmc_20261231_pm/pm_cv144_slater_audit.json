@@ -1,0 +1,50 @@
+{
+  "full": {
+    "E_per_site": -0.35319417953041743,
+    "SE": 0.00021796311229787993,
+    "ESS": 3475.197855438322,
+    "Rhat": 1.0043824335180187
+  },
+  "cv": {
+    "E_per_site": -0.35318455412110916,
+    "SE": 0.00023538350649158154,
+    "ESS": 3340.1407012784407,
+    "Rhat": 1.004486747694756
+  },
+  "cheap": {
+    "E_per_site": -0.35315612649349243,
+    "SE": 0.00021373017292850612,
+    "ESS": 3795.992084144186,
+    "Rhat": 1.0038984858535775
+  },
+  "paired_cv_minus_full": {
+    "E_per_site": 9.625409308249078e-06,
+    "SE": 4.70717666264947e-05,
+    "ESS": 8192,
+    "Rhat": 1.0000802273352543
+  },
+  "paired_cheap_minus_full": {
+    "E_per_site": 3.805303692502249e-05,
+    "SE": 3.44221802068035e-05,
+    "ESS": 5069.998673091254,
+    "Rhat": 1.0024902477625692
+  },
+  "Ns": 144,
+  "Nf": 44,
+  "ansatz": "slater",
+  "images": 48,
+  "samples": 8192,
+  "exact_same_rng_endpoint": true,
+  "exact_same_interaction_counts": true,
+  "full_cpu": 202.42362255,
+  "full_wall": 227.62929231399994,
+  "full_sample_cpu": 91.149995749,
+  "full_H_cpu": 111.267465843,
+  "full_roots": 6706,
+  "CV_cpu": 144.387579777,
+  "CV_wall": 134.1632761359997,
+  "CV_exact_roots": 1950,
+  "CV_cheap_roots": 6706,
+  "measured_cpu_speedup": 1.4019462260024995,
+  "measured_CPU_efficiency_ratio": 1.2021130188382483
+}

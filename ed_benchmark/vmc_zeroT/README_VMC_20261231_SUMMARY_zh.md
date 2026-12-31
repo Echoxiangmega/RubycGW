@@ -640,3 +640,43 @@ signed/TR、全/部分 anchor 均有回归测试。
 误差缩小6.34倍（重叠0.99834）；差值仍未显著，不能据此说 update 能量更好。
 冻结跨 V=3.6–4.0 的差值均未显著。对应的具体测试数值见
 `reference_results/vmc_20261231_pm/`。
+
+### 下午追加：独立冻结能量的可选严格条件无偏控制变量
+
+只用于完成优化后的固定波函数复测，不改变 P 的物理扇区、Markov 采样目标、
+VAP 梯度、SR 或 order 测量。独立 pilot 比较真实 little group 不变子群的
+部分投影 Q（PQ=P），选择预期有收益且泄漏小的 Q；若无合适子群，回到完整
+H。对每条独立链的完整帧，随机无放回挑选比例 f（默认约 1/4）的帧，以完整
+P 局域能量校正便宜的 Q 残差。每帧估计量为
+`E_Q + I/f * (E_P - E_Q)`。固定整个 Markov 池和独立 pilot 后，对随机
+校正抽样的均值严格等于该池完整 P 局域能量均值。即使部分估计方差较大，
+也没有通过省略校正来压低能量；数值不安全时对应 chunk 回到完整 H。
+可恢复独立采样与校正 RNG，保留每条链的 ESS、Rhat 和校正误差。
+原精确独立复测 sh 仍是正式默认，CV 是独立可选路径。
+
+```bash
+PLAN_PATH=results/final_candidates.json OUT_ROOT=results/final_cv \
+EVAL_SAMPLES=262144 PILOT_SAMPLES=1024 CORRECTION_FRACTION=0.25 \
+WITH_V_SLOPE=1 sbatch --array=0-3 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_commuted_cv_cpu.sh
+```
+
+只对 plan 中已有非 raw 的物理投影态使用；数组范围按实际候选数替换。
+144-site、Nf=44、同随机流、8192 samples/32 chains、2 CPU、sweep124/thin2
+实测的强 LC 冻结态（不是两个模型的全局基态）：
+
+| 路径 | Q/P images | 完整 H CPU(s) 含 sampler | CV CPU(s) | 完整 SE | CV SE |
+|---|---:|---:|---:|---:|---:|
+| Slater | 8/48 | 202.42 | 144.39 | 2.180e-4 | 2.354e-4 |
+| PF | 24/96 | 479.45 | 342.78 | 1.884e-4 | 2.035e-4 |
+
+两者相同样本数 CPU 约1.40倍，同精度估计 CPU 效率约1.20倍，**不含一次性
+pilot 的成本**；PF 此次争用机器 wall 362.93→351.81s，Slater 227.63→134.16s，
+不要把 CPU 比率当作普适 wall 比率。长预算才值得摊薄 pilot。两次完整 P
+独立重放的随机流/最后配置/逐帧 dH/dV 计数完全相同。CV 与完整 P 的配对
+差分别 +9.63e-6±4.71e-5、−9.87e-5±8.61e-5，均不能判定偏移。
+小72-site 强制 full fallback 的暂停续算和完整重放逐样本相同。
+小完整 Fock 空间 ordinary、signed/TR、非 Gamma 与内禀节点的 Slater/PF
+能量恒等式测试及独立链校正的条件均值测试均通过。详见
+`reference_results/vmc_20261231_pm/pm_cv144_*_audit.json`。
+最终竞争态若差值接近误差，仍建议完整 P 的独立262144样本复测确认；
+CV 不是提前删扇区、缩减物理投影或证明 LC 竞争态最优的理由。
