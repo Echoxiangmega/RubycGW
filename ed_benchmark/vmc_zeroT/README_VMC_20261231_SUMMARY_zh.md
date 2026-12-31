@@ -335,6 +335,30 @@ thin2、3 threads、每块8192，先暂停在32768，再原参数续至262144，
 功能性 smoke fixture，特意不拿其能量作为物理结果或生产耗时保证。
 见 reference_results/slater_symmetry_speedups_20261231/
 pf_frozen_262144.json 及 resume/collect 记录。
+如果最终262144样本单个任务太慢，下午新增**独立链分片 Slurm**：
+四个任务各8 chains、65536 samples，仍然每链8192个 frame。
+各自独立 RNG、独立 checkpoint，完全可以在四个节点并行。不是
+将链反复截断或把四个误差简单平均。合并时按照 frame-major 顺序拼接
+链列，重新计算全部32条链的 ESS、Rhat、标准误以及 E−V 协方差。
+例如仅一位候选，或有 n 个候选时 array 取 0 到 4n−1：
+```bash
+PLAN_PATH=results/final_competitors.json OUT_ROOT=results/sharded_eval \
+SHARDS=4 EVAL_SAMPLES=262144 CHAINS=32 CHUNK_SAMPLES=8192 WITH_V_SLOPE=1 \
+sbatch --array=0-3 ed_benchmark/vmc_zeroT/slurm_remeasure_vmc_sharded_cpu.sh
+# 等对应四个 shard 已完整结束；合并时可指定 --index 0
+python ed_benchmark/vmc_zeroT/merge_vmc_remeasurement_shards.py \
+ --plan results/final_competitors.json --source-root results/sharded_eval \
+ --output results/sharded_eval_merged --shards 4 --index 0 \
+ --expected-samples 262144 --expected-chains 32
+```
+如果某个 shard 中断，仅重新提交对应 array index 和原设置即可。
+不同冻结参数哈希、物理 projector、采样设置、重复 RNG seed/状态
+或不完整 checkpoint 都会拒绝合并。最后合并的 checkpoint 只供
+collect/frozen-v，并不是可以继续采样的单个链状态。实际 72-site PF
+8192-sample 四分片（8 chains/shard），第一片暂停后续算、合并、
+跨 V 能量全部实际通过，保留32条链256 frames/chain。该例为功能
+验证，不能把四任务用额外 CPU 的并行耗时误说成单核算法提速。
+
 近态还可用 bridge 相关能差，LC 与 CO 等
 相距较远的态不一定有好概率重叠，必须保留原独立结果。
 可直接比较两个冻结 checkpoint：

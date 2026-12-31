@@ -1,0 +1,112 @@
+{
+  "candidate": {
+    "run_dir": "72-site PF functional signed M smoke state",
+    "ansatz": "pfaffian",
+    "seed": "random_0001",
+    "model": {
+      "Ns": 72,
+      "Nf": 22,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 48,
+      "gauge_compensated": true,
+      "gauge_signed_images": 24
+    },
+    "parameter_sha256": "5a0824fc092eaa12d29deb65760fdd917246032f420773af3c1f85cd32405b88",
+    "prior_E_per_site": -0.25291747301121187,
+    "prior_error_per_site": 0.020595786081367633,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": false,
+    "restricted_periodic72": false,
+    "index": 0,
+    "reason": [
+      "functional_exact_PF_large_sample_resume_test"
+    ]
+  },
+  "micro": 55,
+  "thin": 2,
+  "burn": 24,
+  "raw_burn": 24,
+  "global_probability": 0.01,
+  "balanced_probability": 0.4,
+  "correction_span": 1,
+  "physical_projection": {
+    "q": [
+      0.0,
+      0.5
+    ],
+    "point": "sg_A1",
+    "time_reversal": true,
+    "phase": 0.0,
+    "images": 48,
+    "gauge_compensated": true,
+    "gauge_signed_images": 24
+  },
+  "computed_images": 48,
+  "with_v_slope": true,
+  "method": "independent_exact_energy_merged_shards",
+  "samples": 8192,
+  "chains": 32,
+  "shard_count": 4,
+  "shard_seeds": [
+    3337650330,
+    3233885421,
+    3500617207,
+    223438569
+  ],
+  "shard_identities": [
+    "d1e013458cb838d5de2499c855d986c31b8674e9e90ed2a1144923fa9f3f835b",
+    "613fcec77bc433b044bdc0ccc200717cbd65ef2cacba7330e36cf94b705e8976",
+    "0c91670aa8ce75f20710d2fe95ece26bd6ffa49be29926c9c882d0bfd1c2612d",
+    "2a2071c7a6e306646e9190068eb92ef45c0ba8abefb2dfcfbe09fd76da6a9f5d"
+  ],
+  "shard_threads": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "shard_chains": 8,
+  "shard_samples": 2048,
+  "shard_chunk_samples": 512,
+  "frames_per_chain": 256,
+  "merge_layout": "frame_major_chain_columns",
+  "E_per_site": -0.2210185578146244,
+  "E_imag_per_site": 0.0,
+  "E_per_site_error": 0.0018143492995706296,
+  "block_error_per_site": 0.001639755024468553,
+  "variance_per_site": 0.40912048752445457,
+  "shard_elapsed_seconds": [
+    29.386783156999854,
+    17.784689457000013,
+    32.63787189899995,
+    36.19059619599989
+  ],
+  "sum_shard_elapsed_seconds": 115.9999407089997,
+  "max_shard_elapsed_seconds": 36.19059619599989,
+  "energy_chain_frames": 256,
+  "energy_independent_chains": 32,
+  "energy_chain_error": 0.13063314956908534,
+  "energy_ess_estimate": 1726.3543628820546,
+  "energy_split_rhat": 1.0153605449656218,
+  "dE_dV_per_site": 0.059290568033854164,
+  "dE_dV_error_per_site": 0.0004886706731369542,
+  "slope_ess": 1710.5233126882713,
+  "slope_rhat": 1.0162924127806812,
+  "validation_note": "8192 total; four jobs each 8 chains, 2048 samples, 512 chunk; shard 0 paused after first chunk and resumed. Pooled full 32-chain diagnostics recomputed. Smoke, not production timing.",
+  "parallel_wrapper_wall_seconds": 40
+}
