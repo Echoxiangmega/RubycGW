@@ -1,0 +1,52 @@
+--- slater_sparse_ratios.py	2026-12-31 05:01:34.706293153 +0900
++++ slater_sparse_rank3_adaptive_experimental.py	2026-12-31 09:07:05.345679203 +0900
+@@ -70,0 +71,49 @@
++
++# Fixed rank <= 3 determinant lemma for a one-particle backflow move.
++# Baseline remains for all doubles / ill-conditioned cancellation.
++_old_ratio=green_ratio
++@jit
++def green_ratio(s,x,n,green,index,reverse,field,work,src,dst,j=-1,l=-1):
++    if j>=0:
++        return _old_ratio(s,x,n,green,index,reverse,field,work,src,dst,j,l)
++    sites,b,nu=s[1],s[2],s[3]
++    ids,coef,small=work
++    rank=changed_rows(reverse,index,src,dst,-1,-1,ids,coef)
++    n[src]=False;n[dst]=True
++    if rank<=3:
++        # For small actual changed-row rank use original direct ratio;
++        # only use the fixed-rank lemma for larger support.
++        for k in range(rank):
++            for h in range(rank):
++                c=ids[h]
++                if k==0:
++                    val=green[dst,c]
++                    for z in range(sites.shape[1]):
++                        u=sites[dst,z];val+=b[dst,z]*((1. if n[u] else 0.)-nu)*green[u,c]
++                else:
++                    val=(1. if k==h else 0.)+coef[k,0]*green[src,c]+coef[k,1]*green[dst,c]
++                small[k,h]=val
++        n[src]=True;n[dst]=False
++        return small_det(small,rank)*np.exp(jastrow_change(s[4],field,src,dst,-1,-1))
++    # I+WA^-1U; moving row plus two density-response columns.
++    c=ids[0]
++    val=green[dst,c]
++    for z in range(sites.shape[1]):
++        u=sites[dst,z];val+=b[dst,z]*((1. if n[u] else 0.)-nu)*green[u,c]
++    p00=val;p10=green[src,c];p20=green[dst,c]
++    p01=0j;p02=0j;p11=1.+0j;p12=0j;p21=0j;p22=1.+0j
++    for h in range(1,rank):
++        c=ids[h];cs=coef[h,0];cd=coef[h,1]
++        val=green[dst,c]
++        for z in range(sites.shape[1]):
++            u=sites[dst,z];val+=b[dst,z]*((1. if n[u] else 0.)-nu)*green[u,c]
++        p01+=val*cs;p02+=val*cd
++        p11+=green[src,c]*cs;p12+=green[src,c]*cd
++        p21+=green[dst,c]*cs;p22+=green[dst,c]*cd
++    n[src]=True;n[dst]=False
++    p=p00*(p11*p22-p12*p21);q=p01*(p10*p22-p12*p20);r=p02*(p10*p21-p11*p20)
++    det=p-q+r
++    scale=abs(p00)*(abs(p11*p22)+abs(p12*p21))+abs(p01)*(abs(p10*p22)+abs(p12*p20))+abs(p02)*(abs(p10*p21)+abs(p11*p20))
++    if not np.isfinite(det) or abs(det)<1.e-10*scale:
++        return _old_ratio(s,x,n,green,index,reverse,field,work,src,dst,j,l)
++    return det*np.exp(jastrow_change(s[4],field,src,dst,-1,-1))

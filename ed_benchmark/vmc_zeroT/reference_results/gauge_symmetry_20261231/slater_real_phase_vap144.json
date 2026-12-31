@@ -1,0 +1,190 @@
+[
+  {
+    "point": "sg_A1",
+    "phase": 0,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_A1_real0/state",
+    "summary": {
+      "E_per_site": -0.35238637898110725,
+      "chain_error_per_site": 0.00019478862656953323,
+      "block_error_per_site": 0.00023531345573687986,
+      "energy_ess_estimate": 4912.496977325001,
+      "energy_split_rhat": 1.0030983649644627,
+      "samples": 8192,
+      "steps_completed": 8,
+      "order_stage_samples": 2048,
+      "computed_images": 48,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "competition_LC_opposite_gamma": 0.39557982899865796,
+      "competition_LC_opposite_gamma_ess": 711.5175436037847,
+      "competition_LC_opposite_gamma_rhat": 1.0221116247883975,
+      "competition_LC_opposite_intertriangle_qmax": 0.37745372923785125,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.013096540950095803,
+      "competition_CO_full_intertriangle_qmax": 0.022405370698340296,
+      "competition_CO_full_intertriangle_qmax_error": 0.005329374820105223,
+      "competition_CO_full_intertriangle_qmax_ess": 231.5808814978138,
+      "competition_CO_full_intertriangle_qmax_rhat": 1.1741768008097515,
+      "final_parameter_sha256": "deb9497350a0c7947ea90ecebf6e2943f62635c43914b3d477539ba55f561d34",
+      "sampling_micro": 124,
+      "sampling_thin": 1
+    },
+    "quantum_residuals": {
+      "T1": 5.6436033744672694e-15,
+      "T2": 4.887523110363361e-15,
+      "gauge_C2": 5.824778884085192e-15,
+      "little_mirror": 5.438959822042073e-16
+    },
+    "tr_residual": 1.8748498581523078e-16
+  },
+  {
+    "point": "sg_A1",
+    "phase": 1,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_A1_real1/state",
+    "summary": {
+      "E_per_site": -0.3531986557643103,
+      "chain_error_per_site": 0.0002373877674253914,
+      "block_error_per_site": 0.00022895899276112024,
+      "energy_ess_estimate": 3547.7442586406696,
+      "energy_split_rhat": 1.0050601817392586,
+      "samples": 8192,
+      "steps_completed": 8,
+      "order_stage_samples": 2048,
+      "computed_images": 48,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_A1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "competition_LC_opposite_gamma": 0.41213163380199086,
+      "competition_LC_opposite_gamma_ess": 691.1991211102551,
+      "competition_LC_opposite_gamma_rhat": 1.026054290496055,
+      "competition_LC_opposite_intertriangle_qmax": 0.39371105243713417,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.013646222186603824,
+      "competition_CO_full_intertriangle_qmax": 0.021911401766389647,
+      "competition_CO_full_intertriangle_qmax_error": 0.0031810466858070686,
+      "competition_CO_full_intertriangle_qmax_ess": 240.97673417102558,
+      "competition_CO_full_intertriangle_qmax_rhat": 1.1527535240204365,
+      "final_parameter_sha256": "b4f7622af1ca81ae9b20b00af97efea9a1710665285341a458b44693863d01f7",
+      "sampling_micro": 124,
+      "sampling_thin": 1
+    },
+    "quantum_residuals": {
+      "T1": 1.9100999153570945e-15,
+      "T2": 1.4834988068101926e-15,
+      "gauge_C2": 1.7781368711286406e-15,
+      "little_mirror": 6.280369834735101e-16
+    },
+    "tr_residual": 1.6908332518906666e-16
+  },
+  {
+    "point": "sg_B1",
+    "phase": 0,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_B1_real0/state",
+    "summary": {
+      "E_per_site": -0.3528073381927788,
+      "chain_error_per_site": 0.00016782072235202626,
+      "block_error_per_site": 0.00020779167931371927,
+      "energy_ess_estimate": 6308.844671053215,
+      "energy_split_rhat": 1.001871566120053,
+      "samples": 8192,
+      "steps_completed": 8,
+      "order_stage_samples": 2048,
+      "computed_images": 48,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_B1",
+        "time_reversal": true,
+        "phase": 0.0,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "competition_LC_opposite_gamma": 0.4004263771966385,
+      "competition_LC_opposite_gamma_ess": 1066.5803728437886,
+      "competition_LC_opposite_gamma_rhat": 1.0270146553076276,
+      "competition_LC_opposite_intertriangle_qmax": 0.3822790439175796,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.010332191932253015,
+      "competition_CO_full_intertriangle_qmax": 0.024865978047780145,
+      "competition_CO_full_intertriangle_qmax_error": 0.0037620975657495117,
+      "competition_CO_full_intertriangle_qmax_ess": 209.80757928900795,
+      "competition_CO_full_intertriangle_qmax_rhat": 1.1700772218260014,
+      "final_parameter_sha256": "63f3ddeaa17e5d431bfc20fbd52751f9938e06114f0e3b22b1ef5aef7d16d289",
+      "sampling_micro": 124,
+      "sampling_thin": 1
+    },
+    "quantum_residuals": {
+      "T1": 1.6910413304902302e-15,
+      "T2": 1.6095068850728637e-15,
+      "gauge_C2": 1.6639550188189857e-15,
+      "little_mirror": 8.308148362110449e-16
+    },
+    "tr_residual": 1.8241688567073488e-16
+  },
+  {
+    "point": "sg_B1",
+    "phase": 1,
+    "source": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_B1_real1/state",
+    "summary": {
+      "E_per_site": -0.35275247814871746,
+      "chain_error_per_site": 0.00023851395317900736,
+      "block_error_per_site": 0.00024351242146257673,
+      "energy_ess_estimate": 3325.588465566048,
+      "energy_split_rhat": 1.0096570525416562,
+      "samples": 8192,
+      "steps_completed": 8,
+      "order_stage_samples": 2048,
+      "computed_images": 48,
+      "projection": {
+        "q": [
+          0.0,
+          0.5
+        ],
+        "point": "sg_B1",
+        "time_reversal": true,
+        "phase": 1.5707963267948966,
+        "images": 96,
+        "gauge_compensated": true,
+        "gauge_signed_images": 48
+      },
+      "competition_LC_opposite_gamma": 0.40436251741162244,
+      "competition_LC_opposite_gamma_ess": 788.6514283802863,
+      "competition_LC_opposite_gamma_rhat": 1.0258726598968537,
+      "competition_LC_opposite_intertriangle_qmax": 0.3861980525263652,
+      "competition_LC_opposite_intertriangle_qmax_error": 0.01285134456157236,
+      "competition_CO_full_intertriangle_qmax": 0.03020687403714865,
+      "competition_CO_full_intertriangle_qmax_error": 0.003621739071547608,
+      "competition_CO_full_intertriangle_qmax_ess": 234.81242105812373,
+      "competition_CO_full_intertriangle_qmax_rhat": 1.1252069288556608,
+      "final_parameter_sha256": "f81d3fe085b6dbd2b182a4da062e0288f1a6b6b41eef2fa14ef919e560820b3f",
+      "sampling_micro": 124,
+      "sampling_thin": 1
+    },
+    "quantum_residuals": {
+      "T1": 7.781071550610022e-15,
+      "T2": 6.0022436988691825e-15,
+      "gauge_C2": 7.653807713665957e-15,
+      "little_mirror": 8.308148362110449e-16
+    },
+    "tr_residual": 1.5760638121705929e-16
+  }
+]

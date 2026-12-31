@@ -740,5 +740,12 @@ strict full-symmetry checkpoint）自动保存 `quantum_numbers.json`；
 python ed_benchmark/vmc_zeroT/measure_vmc_quantum_numbers.py \
     --source results/.../release --output results/quantum_check --samples 128
 ```
-也可通过 `--plan` 和 `--index` 读取冻结能量复测计划。原始参数
+也可 Slurm 提交：
+```bash
+SOURCE=results/.../release OUT_ROOT=results/quantum_check \
+    sbatch ed_benchmark/vmc_zeroT/slurm_measure_vmc_quantum_numbers_cpu.sh
+# 或 QUANTUM_PLAN=results/frozen_plan.json OUT_ROOT=results/quantum_plan \
+#    sbatch --array=0-实际最后索引 ed_benchmark/vmc_zeroT/slurm_measure_vmc_quantum_numbers_cpu.sh
+```
+`--plan` 和 `--index` 读取冻结能量复测计划。原始参数
 哈希与 projector 均需匹配，使用真实 chart quotient，不改变源文件。

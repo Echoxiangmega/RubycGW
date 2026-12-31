@@ -1,0 +1,28 @@
+--- slater_sparse_ratios.py	2026-12-31 05:01:34.706293153 +0900
++++ slater_sparse_l1_experimental.py	2026-12-31 09:07:58.410990324 +0900
+@@ -31,0 +32,4 @@
++def _l1(z):
++    return abs(z.real)+abs(z.imag)
++
++@jit
+@@ -36 +40 @@
+-        scale=abs(p)+abs(q)
++        scale=_l1(p)+_l1(q)
+@@ -38,5 +42,8 @@
+-        p=a[0,0]*(a[1,1]*a[2,2]-a[1,2]*a[2,1])
+-        q=a[0,1]*(a[1,0]*a[2,2]-a[1,2]*a[2,0])
+-        r=a[0,2]*(a[1,0]*a[2,1]-a[1,1]*a[2,0])
+-        v=p-q+r
+-        scale=abs(a[0,0])*(abs(a[1,1]*a[2,2])+abs(a[1,2]*a[2,1]))+abs(a[0,1])*(abs(a[1,0]*a[2,2])+abs(a[1,2]*a[2,0]))+abs(a[0,2])*(abs(a[1,0]*a[2,1])+abs(a[1,1]*a[2,0]))
++        a00,a01,a02=a[0,0],a[0,1],a[0,2]
++        a10,a11,a12=a[1,0],a[1,1],a[1,2]
++        a20,a21,a22=a[2,0],a[2,1],a[2,2]
++        x,y=a11*a22,a12*a21
++        z,w=a10*a22,a12*a20
++        g,h=a10*a21,a11*a20
++        v=a00*(x-y)-a01*(z-w)+a02*(g-h)
++        scale=_l1(a00)*(_l1(x)+_l1(y))+_l1(a01)*(_l1(z)+_l1(w))+_l1(a02)*(_l1(g)+_l1(h))
+@@ -44 +51,2 @@
+-    if not np.isfinite(v) or abs(v)<1.e-10*scale:return np.linalg.det(a[:n,:n])
++    # Lower bound on |v| and upper bound on old cancellation scale.
++    if not np.isfinite(v) or max(abs(v.real),abs(v.imag))<1.e-10*scale:return np.linalg.det(a[:n,:n])

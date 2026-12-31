@@ -99,6 +99,20 @@ TR 分量时，PF A1 对应 π/2 的权重 97.23%，B1 对应0的权重97.12%；
 固定不同初相位的匹配试验，并不表示旧 all-sector PF 代码一直固定
 phase0（此前已经用两次 PAV 选择一个实分量）。TR_PHASE_BUDGET=2
 新增真正从同一复态优化两个分量的路径，更严格但多一次 TR VAP。
+Slater 同样从各自已优化的 signed 复态出发独立完成两个 TR 分量
+（每个 8 步，2048 train、8192 eval、2048 order）：
+| signed sector / phase | E/site | LC opposite (intertriangle) | CO full (intertriangle) |
+|---|---:|---:|---:|
+|A1 / 0|−0.352386 ± 0.000195|.37745|.02241|
+|A1 / π/2|−0.353199 ± 0.000237|.39371|.02191|
+|B1 / 0|−0.352807 ± 0.000168|.38228|.02487|
+|B1 / π/2|−0.352752 ± 0.000239|.38620|.03021|
+
+A1 π/2 比 phase0 低约 2.65 个合并标准误；最优 A1 与 B1 的
+能差 0.000391±0.000291 仍未充分分辨。所有实态的独立 symmetry
+overlap residual 在数值误差内；仅有2048个 order samples 时部分
+CO Rhat 仍大于1.15，所以不能仅据能量误差判断关联收敛。
+
 对非 self-conjugate 的 Q 或 irrep，保存直接复共轭 TR_partner；
 相等能量是严格的时间反演等价，标记 independent_mc=false，避免
 将同一个态当作独立采样或重复优化。
@@ -110,6 +124,12 @@ phase0（此前已经用两次 PAV 选择一个实分量）。TR_PHASE_BUDGET=2
 对于已严格取实 TR 的 PF A1(π/2)/B1(0)，独立混合测量也得纯虚 LC
 非对角元，模²=.38766±.00326，相对两个总结构因子 .40563 和 .42375
 约 95.6%/91.5%；CO even/odd 模²仅约 8.5e−5/1.3e−5。
+新 Slater 严格实态 A1(π/2)/B1(0) 也完成4096 samples/state
+独立混合矩阵元：LC opposite 模=.63499±.00210，模²=.40321±.00267；
+对应各自的总 q=0 结构因子 .41213±.01371 和 .40043±.01036，
+在误差内几乎饱和。CO even/odd 模²仅1.8e−6/8.7e−6。
+相对 ±i 组合具有相反 LC 期望 ±.635，能量为−.353003 t/site，
+相对较低母态名义成本 .000196±.000145 t/site。
 两个实 signed PF trial 态的相对 ±i 组合（同一 Q、不同 signed C2）
 可直接形成相反 LC 期望 ±0.623，能量均为两个母态的平均
 −0.353581 t/site；相对较低母态的名义成本仅 0.000155±0.000151
@@ -145,6 +165,19 @@ Bloch character 的 translation VAP 24→12 images、90.0→42.44s，
 line search。实际144 LC 4步2048 train/512 gate，Slater1.23倍、
 PF1.14倍，并且本次分别与原路线最终 theta 逐位相同；这是可选随机
 优化路径，不保证每一步都和完整能量验收一样。
+不建议通过少量 PROBES 来提速最终优化。实际 144-site signed PF 实态
+（96 个 computed images、512 个 MC 样本，同构型）用24个 probes
+时梯度/局域能评估快约3倍，但 SR 方向与精确方向的余弦只有
+.40–.41，真实梯度预测下降量仅20–22%，且样本协方差 trace 膨胀
+约4.9–5.7倍。增至2048样本、72/96 probes 的固定池测试，
+平均 E/site 偏差仅3.2e−6，SR 方向余弦却仍只有 .696，预测
+下降量约58%。这说明光看训练能量曲线不足以验证这种近似。
+建议 PROBES=0；优先 exact quotient、减少不必要的
+order 测量，以及可选的 CONTROL_SUBSET_SAMPLES，而非牺牲 SR 方向。
+`PROBES` 审核可用 benchmark_pf_image_probes.py 独立重复。
+另测试 determinant 低秩 lemma、L1 guard、rank4 展开、共享行权重；
+虽精确，但144/288投影提速不稳定，没有替换生产内核。
+
 其他提速包括 native determinant 稀疏更新、缓存与实际 symmetry quotient、
 共享 PAV 及 node-safe numerator、较小 intermediate order budget、
 仅竞争相关测量（Slater 默认 signed COMPETITION_ONLY=1），均在详细

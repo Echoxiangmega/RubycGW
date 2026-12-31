@@ -1,0 +1,210 @@
+[
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "raw",
+    "images": 1,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected",
+    "absolute_errors": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      0.1504187429999888,
+      0.15161087500001713,
+      0.1474102290000019
+    ],
+    "cpu_times": [
+      0.1504117159999998,
+      0.15152485999999987,
+      0.14741416299999965
+    ],
+    "wall_speedup": 1.0,
+    "cpu_speedup": 1.0
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "raw",
+    "images": 1,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_rank3_adaptive_experimental",
+    "absolute_errors": [
+      2.842170943040401e-14,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      0.15535915599997452,
+      0.1417519459999994,
+      0.1265695970000138
+    ],
+    "cpu_times": [
+      0.15536357800000022,
+      0.14175640500000064,
+      0.1265736430000004
+    ],
+    "wall_speedup": 1.0611405856819027,
+    "cpu_speedup": 1.0610576361611253
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "raw",
+    "images": 1,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_l1_experimental",
+    "absolute_errors": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      0.14972255400004997,
+      0.11926204299999199,
+      0.12218039000003955
+    ],
+    "cpu_times": [
+      0.14972720899999992,
+      0.11926550100000011,
+      0.12217723699999983
+    ],
+    "wall_speedup": 1.2311201740307107,
+    "cpu_speedup": 1.2310944304625258
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "raw",
+    "images": 1,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_det4_experimental",
+    "absolute_errors": [
+      2.842170943040401e-14,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      0.14614632799998617,
+      0.14263072500000362,
+      0.1431452660000332
+    ],
+    "cpu_times": [
+      0.14615043399999994,
+      0.1426347950000002,
+      0.14314983600000009
+    ],
+    "wall_speedup": 1.0508118584931334,
+    "cpu_speedup": 1.0507292233293213
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "images": 72,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected",
+    "absolute_errors": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      7.520092700000021,
+      7.630078949999984,
+      7.696817577000047
+    ],
+    "cpu_times": [
+      7.493639247000004,
+      7.605132357000002,
+      7.696797266999994
+    ],
+    "wall_speedup": 1.0,
+    "cpu_speedup": 1.0
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "images": 72,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_rank3_adaptive_experimental",
+    "absolute_errors": [
+      1.6197084762158984e-14,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      7.696558757000048,
+      9.274272746000008,
+      7.6138531149999835
+    ],
+    "cpu_times": [
+      7.693166742999999,
+      9.264367490000012,
+      7.6137781859999905
+    ],
+    "wall_speedup": 0.9913623985603175,
+    "cpu_speedup": 0.9885568077566889
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "images": 72,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_l1_experimental",
+    "absolute_errors": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      8.446661682000013,
+      9.303276169000014,
+      9.462938549
+    ],
+    "cpu_times": [
+      8.413611060000001,
+      9.277689710999994,
+      9.455308953999989
+    ],
+    "wall_speedup": 0.8201496775323742,
+    "cpu_speedup": 0.8197226458202259
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "images": 72,
+    "samples": 64,
+    "threads": 1,
+    "module": "slater_projected_det4_experimental",
+    "absolute_errors": [
+      2.122472333595362e-14,
+      0.0,
+      0.0
+    ],
+    "wall_times": [
+      8.329210227000033,
+      7.490392304000011,
+      7.6821296539999935
+    ],
+    "cpu_times": [
+      8.326378163999998,
+      7.4663400929999995,
+      7.681763736000008
+    ],
+    "wall_speedup": 0.9932244434363449,
+    "cpu_speedup": 0.9900242468222658
+  }
+]

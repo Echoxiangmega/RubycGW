@@ -1,0 +1,283 @@
+{
+  "overlap": {
+    "real": 0.008940532778910399,
+    "imag": -1.4702034349127664e-18,
+    "abs": 0.008940532778910399,
+    "abs_squared": 7.99331263707713e-05,
+    "real_error": 0.013168172060444546,
+    "imag_error": 1.0949496215837174e-18,
+    "abs_error": 0.013168172060444546,
+    "abs_squared_error": 0.0002425205760506954
+  },
+  "LC_same_direct": {
+    "real": -5.2278016107839314e-20,
+    "imag": 0.0004139546254054034,
+    "abs": 0.0004139546254054034,
+    "abs_squared": 1.7135843189452788e-07,
+    "real_error": 1.6794683164211794e-20,
+    "imag_error": 0.00029484297339162,
+    "abs_error": 0.00029484297339162,
+    "abs_squared_error": 2.483339920705452e-07
+  },
+  "LC_opposite_direct": {
+    "real": -1.857985772101982e-18,
+    "imag": 0.645256823038042,
+    "abs": 0.645256823038042,
+    "abs_squared": 0.41635636767714707,
+    "real_error": 1.2419924012716509e-18,
+    "imag_error": 0.01140537021662064,
+    "abs_error": 0.01140537021662064,
+    "abs_squared_error": 0.014711286939646125
+  },
+  "LC_same_reverse": {
+    "real": 8.345922221355866e-22,
+    "imag": 0.00036437517583465386,
+    "abs": 0.00036437517583465386,
+    "abs_squared": 1.327692687645349e-07,
+    "real_error": 2.5948590252574498e-20,
+    "imag_error": 0.0003511198943151033,
+    "abs_error": 0.0003511198943151033,
+    "abs_squared_error": 2.463687317280229e-07
+  },
+  "LC_opposite_reverse": {
+    "real": 7.92043052879641e-20,
+    "imag": 0.6247255098935199,
+    "abs": 0.6247255098935199,
+    "abs_squared": 0.3902819627117185,
+    "real_error": 1.2498949633179954e-18,
+    "imag_error": 0.011063850654533617,
+    "abs_error": 0.011063850654533617,
+    "abs_squared_error": 0.013824036261999238
+  },
+  "LC_same": {
+    "real": -2.5721711942851863e-20,
+    "imag": 0.00038916490062002864,
+    "abs": 0.00038916490062002864,
+    "abs_squared": 1.5144931987459676e-07,
+    "real_error": 1.5037115789826973e-20,
+    "imag_error": 0.0002196005105553814,
+    "abs_error": 0.0002196005105553814,
+    "abs_squared_error": 1.7165821844067465e-07
+  },
+  "LC_opposite": {
+    "real": -8.89390733407009e-19,
+    "imag": 0.634991166465781,
+    "abs": 0.634991166465781,
+    "abs_squared": 0.4032137814895732,
+    "real_error": 1.0040771897734657e-18,
+    "imag_error": 0.0021038447487997693,
+    "abs_error": 0.0021038447487997693,
+    "abs_squared_error": 0.0026717115853616
+  },
+  "CO_even_x": {
+    "real": -0.001332893495367333,
+    "imag": -3.194664664881357e-20,
+    "abs": 0.001332893495367333,
+    "abs_squared": 1.7766050699925466e-06,
+    "real_error": 0.002748121544083039,
+    "imag_error": 2.9124069443948763e-19,
+    "abs_error": 0.002748121544083039,
+    "abs_squared_error": 7.5622340657571395e-06
+  },
+  "CO_even_y": {
+    "real": 0.00017096180127957393,
+    "imag": -7.528477817582793e-20,
+    "abs": 0.00017096180127957393,
+    "abs_squared": 2.9227937496756526e-08,
+    "real_error": 0.0028412628659248438,
+    "imag_error": 2.0211457911305924e-19,
+    "abs_error": 0.0016294002360680503,
+    "abs_squared_error": 1.4895536668221771e-06
+  },
+  "CO_odd_x": {
+    "real": 0.0029530780310900433,
+    "imag": 1.989071820917201e-19,
+    "abs": 0.0029530780310900433,
+    "abs_squared": 8.720669857706646e-06,
+    "real_error": 0.0017849146027563722,
+    "imag_error": 1.4349488717634307e-19,
+    "abs_error": 0.0017849146027563722,
+    "abs_squared_error": 1.077235626639624e-05
+  },
+  "CO_odd_y": {
+    "real": -4.9569922610151627e-05,
+    "imag": -3.640680971480496e-20,
+    "abs": 4.9569922610151627e-05,
+    "abs_squared": 2.4571772275764215e-09,
+    "real_error": 0.0019298333095581878,
+    "imag_error": 1.2619651664809153e-19,
+    "abs_error": 0.0013928305503991204,
+    "abs_squared_error": 1.2302038369529547e-06
+  },
+  "CDW_even": {
+    "real": 4.9629926717811284e-18,
+    "imag": -8.161268521615787e-34,
+    "abs": 4.9629926717811284e-18,
+    "abs_squared": 2.463129626015318e-35,
+    "real_error": 7.309803906865617e-18,
+    "imag_error": 6.078191403434229e-34,
+    "abs_error": 7.309803906865617e-18,
+    "abs_squared_error": 7.473242232737222e-35
+  },
+  "CDW_odd": {
+    "real": 0.0004777727132339698,
+    "imag": -5.3748094669962565e-21,
+    "abs": 0.0004777727132339698,
+    "abs_squared": 2.2826676551094913e-07,
+    "real_error": 0.0005723698462268189,
+    "imag_error": 5.150731188474018e-20,
+    "abs_error": 0.0005723698462268189,
+    "abs_squared_error": 5.297398275533891e-07
+  },
+  "hermiticity_discrepancy": [
+    4.957944957074956e-05,
+    0.020531313144522056
+  ],
+  "hermiticity_diff_real_error": [
+    3.172257921824567e-20,
+    1.47542572710215e-18
+  ],
+  "hermiticity_diff_imag_error": [
+    0.0004770089950302667,
+    0.022074371367261918
+  ],
+  "CO_even": {
+    "abs": 0.0013438128617814695,
+    "abs_squared": 1.805833007489303e-06,
+    "abs_error": 0.0025990074060270383,
+    "abs_squared_error": 7.668480940962984e-06
+  },
+  "CO_odd": {
+    "abs": 0.0029534940384118302,
+    "abs_squared": 8.723127034934222e-06,
+    "abs_error": 0.0017907451411216303,
+    "abs_squared_error": 1.0854064622697635e-05
+  },
+  "source_a": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_A1_real1/state",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_A1",
+      "time_reversal": true,
+      "phase": 1.5707963267948966,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "parameter_sha256": "b4f7622af1ca81ae9b20b00af97efea9a1710665285341a458b44693863d01f7",
+    "prior_E_per_site": -0.3531986557643103,
+    "prior_error_per_site": 0.0002373877674253914,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "source_b": {
+    "run_dir": "/workspace/scratch/39147d252809/vmc_dec31_bench/gauge_LC144_sg_B1_real0/state",
+    "ansatz": "slater",
+    "seed": "lc_opposite",
+    "model": {
+      "Ns": 144,
+      "Nf": 44,
+      "t": 1.0,
+      "t1": -0.5,
+      "t2": 0.5,
+      "V": 4.0,
+      "backflow": "bond",
+      "jastrow_shells": 4
+    },
+    "projection": {
+      "q": [
+        0.0,
+        0.5
+      ],
+      "point": "sg_B1",
+      "time_reversal": true,
+      "phase": 0.0,
+      "images": 96,
+      "gauge_compensated": true,
+      "gauge_signed_images": 48
+    },
+    "parameter_sha256": "63f3ddeaa17e5d431bfc20fbd52751f9938e06114f0e3b22b1ef5aef7d16d289",
+    "prior_E_per_site": -0.3528073381927788,
+    "prior_error_per_site": 0.00016782072235202626,
+    "LC": null,
+    "CO": null,
+    "restricted_chart": true,
+    "restricted_periodic72": false
+  },
+  "samples_per_state": 4096,
+  "chains": 32,
+  "unique_roots": 4835,
+  "nodes_A": 0,
+  "nodes_B": 0,
+  "bridge": {
+    "log_Z1_over_Z0": -0.014100269277635807,
+    "overlap": 0.4886441905804393,
+    "mixture_ESS0": 5420.298746954998,
+    "mixture_ESS1": 5420.298746954997
+  },
+  "operator_symmetry": {
+    "C2": {
+      "gauge_compensated": true,
+      "LC_same": {
+        "character": 1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": -1,
+        "residual": 0.0
+      }
+    },
+    "m60": {
+      "gauge_compensated": false,
+      "LC_same": {
+        "character": -1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": 1,
+        "residual": 0.0
+      }
+    },
+    "m150": {
+      "gauge_compensated": true,
+      "LC_same": {
+        "character": -1,
+        "residual": 0.0
+      },
+      "LC_opposite": {
+        "character": -1,
+        "residual": 0.0
+      }
+    }
+  },
+  "seconds": 193.40366023399997,
+  "normalization": "LC J/(abs(t)/sqrt(3)), sum signed triangles / Ntriangle, q=0; phase arbitrary, magnitude invariant",
+  "real_doublet_variational_span": {
+    "orthogonal_real_central_sectors": true,
+    "positive_current_relative_phase": -1.5707963267948966,
+    "negative_current_relative_phase": 1.5707963267948966,
+    "LC_opposite_magnitude": 0.634991166465781,
+    "LC_opposite_magnitude_error": 0.0021038447487997693,
+    "trial_superposition_E_per_site": -0.35300299697854454,
+    "nominal_cost_above_lower_parent": 0.00019565878576574547,
+    "independent_SE_estimate": 0.000145358820659401,
+    "note": "Normalized equal-amplitude two-state linear combinations; H offdiagonal is zero by distinct central spatial irreps. No new PF VAP, no ground-state or gap claim. Error assumes independent parent energy estimates; may be correlated."
+  }
+}

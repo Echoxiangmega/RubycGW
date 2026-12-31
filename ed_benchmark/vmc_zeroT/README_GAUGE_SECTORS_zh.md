@@ -231,3 +231,25 @@ element 为 iM，则归一化相对 ±i 的线性组合（并非单个新优化 
 如何隐藏一阶 LC 期望。不是已分辨的能隙、低能谱证明或确切基态，
 也不等同于单一 PF trial family；脚本对不同实 central irrep 才输出
 real_doublet_variational_span。
+
+
+### 144-site native Slater, 两个实 TR 分量的实际优化
+
+同 V/t=4、Nf=44、Q=(0,1/2) 的 sg_A1、sg_B1 复态，每个相位
+独立 8 步、2048 train、8192 eval、2048 order。A1 phase0/pi2 能量
+−0.352386(195)/−0.353199(237)，B1 phase0/pi2 为
+−0.352807(168)/−0.352752(239)。A1 好相位优于坏相位约2.65 σ；
+A1 与 B1 好相位差仅1.35 σ。LC opposite intertriangle 分别为
+.37745/.39371/.38228/.38620；原始普通与 signed 结果不能混为
+同一个量子数。实 TR、平移及 signed C2 overlap residual 都在数值
+精度内。完整原始数值在 `reference_results/gauge_symmetry_20261231/slater_real_phase_vap144.json`。
+
+
+两正确实相位 Slater 母态的混合矩阵元核验（4096 samples/state，
+独立链）给出纯虚 LC opposite i 0.634991±0.002104，
+模² 0.403214±0.002672。各态总结构因子 .412132±.013709 与
+.400426±.010358，因此与该双态近饱和一致。LC same、CO、CDW
+非对角元远小；两个相反手性相对 ±i 组合的能量均为 -0.353003，
+相对低能母态成本 .000196±.000145（独立误差近似）。这是有限
+尺寸二态变分结果，不是谱隙或热力学长程序证明。
+数值见 slater_real_lc_transition144.json。

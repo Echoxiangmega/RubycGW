@@ -1,0 +1,25 @@
+===== test_slater_symmetry.py =====
+PASS signed determinant/projected local energy/finite-difference derivative
+PASS odd-particle seed target and completeness
+PASS projected nodes
+PASS native/direct/embedding coherent correlation matrices
+===== test_slater_periodic_chart.py =====
+144 images 24 12 nparam 12687 6351 gradient max error 1.0167606484773769e-13
+288 images 48 12 nparam 50703 12687 gradient max error 3.520669727777991e-13
+PASS Bloch quotient with nonzero character and folded Slater tangent
+===== test_fullpf_gauge_symmetry.py =====
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 -0.5 0.5 12 max error 3.1646225226420963e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility 2x2 -0.5 0.5 18 max error 1.2246467991473532e-16
+PASS signed Fock completeness, Hermiticity, idempotence, [H,P], ordinary compatibility ring3 0.5 0.5 12 max error 3.1646225226420963e-16
+Gauge roster 72 22 plain 27 gauge 36 TR-distinct 27
+Gauge roster 144 44 plain 36 gauge 44 TR-distinct 28
+Gauge roster 288 88 plain 81 gauge 96 TR-distinct 57
+===== test_slater_tr_partner.py =====
+PASS exact Slater TR partner 3 False
+PASS exact Slater TR partner 4 True
+===== test_fullpf_sector_search.py =====
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 -0.5 0.5 9
+PASS Fock projectors, completeness, orthogonality, [P,H], full ED spectrum 18 0.5 0.5 12
+PASS real raw MC all-sector shared screen 1.2560739669470201e-15 2.5018537765542007e-16
+PASS exact sparse nodal Pfaffian: PHpsi numerator at images with psi=0 9
+PASS dominant + competitive TR-distinct shortlist, exhaustive mode retained

@@ -1,0 +1,7 @@
+# Exact determinant-minor experiments (not enabled)
+
+For one hop, the determinant matrix change is the sum of the moved row and two changed-density column responses, hence rank at most three. The fixed-size determinant lemma agrees with direct dense ratios on 72/144/288 sites (max scaled error 1.18e-13). But in the real V=4 LC samples about 93–94% of the hopping edges already have at most three changed rows. For higher-rank support the new lemma gives little overall benefit. Fixed-rank raw Woodbury update is exact on the same RNG replay but no faster.
+
+The additional variants use a conservative l1 complex bound for the existing cancellation test, a direct rank-four expansion, or common destination-row weights across all columns. They preserve local energy and tangent to numerical precision (row-weight variant bitwise identical). 144 projected loop CPU cost ratio old/new ~0.85–0.93, 288 projected ~1.02–1.04 for the row-weight variants. Other variants are mixed/no gain. No production kernel changes.
+
+The adjacent JSON/log records hold all repeat timings. Patches are against the original production module and intentionally not applied. To reproduce the matched-pool benchmark, create a copy of `slater_sparse_ratios.py`, apply a patch to it and update the import in a copy of `slater_projected.py`, then evaluate the same sample pool (as in `benchmark_slater_sparse_replay.py`) with the same thread count and parameters. CPU time and wall time were both recorded in the final comparison.

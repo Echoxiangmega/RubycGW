@@ -1,0 +1,36 @@
+0	normal
+1	sd
+2	isd
+3	ps_co_even
+4	ps_co_odd
+5	lc_same
+6	lc_opposite
+7	sdw
+8	random_0000	0,0	sg_A1	lc_opposite
+9	random_0001	0,1/2	sg_A1	lc_opposite
+10	random_0002	1/2,0	sg_m0	ps_co_even
+11	random_0003	1/2,1/2	sg_m0	normal
+12	random_0004	1/3,1/3	lg_A1	lc_opposite
+13	random_0005	0,1/4	sg_A1	ps_co_odd
+14	random_0006	1/6,1/6	none	lc_same
+15	random_0007	1/6,5/12	lg_A1	lc_opposite
+16	random_0008	1/6,2/3	none	lc_opposite
+17	random_0009	1/6,11/12	lg_A1	lc_opposite
+18	random_0010	1/3,1/12	none	ps_co_even
+19	random_0011	1/3,7/12	none	normal
+20	random_0012	1/3,5/6	lg_A1	lc_opposite
+21	random_0013	1/2,1/4	lg_A1	ps_co_odd
+22	random_0014	0,0	sg_A2	lc_same
+23	random_0015	0,1/2	sg_A2	lc_opposite
+24	random_0016	1/2,0	sg_m1	lc_opposite
+25	random_0017	1/2,1/2	sg_m1	lc_opposite
+26	random_0018	1/3,1/3	lg_A2	ps_co_even
+27	random_0019	0,1/4	sg_A2	normal
+28	random_0020	1/6,5/12	lg_A2	lc_opposite
+29	random_0021	1/6,11/12	lg_A2	ps_co_odd
+30	random_0022	1/3,5/6	lg_A2	lc_same
+31	random_0023	1/2,1/4	lg_A2	lc_opposite
+32	random_0024	0,0	sg_B1	lc_opposite
+33	random_0025	0,1/2	sg_B1	lc_opposite
+34	random_0026	0,0	sg_B2	ps_co_even
+35	random_0027	0,1/2	sg_B2	normal

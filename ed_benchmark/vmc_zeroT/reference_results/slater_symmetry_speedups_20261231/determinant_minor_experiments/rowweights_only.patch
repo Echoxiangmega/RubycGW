@@ -1,0 +1,33 @@
+--- slater_sparse_ratios.py	2026-12-31 05:01:34.706293153 +0900
++++ slater_sparse_rowweights_only_experimental.py	2026-12-31 09:12:41.895165836 +0900
+@@ -56,12 +56,18 @@
+-    for k in range(rank):
+-        for h in range(rank):
+-            c=ids[h]
+-            if k<moved:
+-                site=dst if k==0 else l
+-                val=green[site,c]
+-                for z in range(sites.shape[1]):
+-                    u=sites[site,z];val+=b[site,z]*((1. if n[u] else 0.)-nu)*green[u,c]
+-            else:
+-                val=(1. if k==h else 0.)+coef[k,0]*green[src,c]+coef[k,1]*green[dst,c]
+-                if j>=0:val+=coef[k,2]*green[j,c]+coef[k,3]*green[l,c]
+-            small[k,h]=val
++    # Reuse destination-row backflow weights across all minor columns.
++    # The sum order for every column is unchanged.
++    for k in range(moved):
++        site=dst if k==0 else l
++        for h in range(rank):small[k,h]=green[site,ids[h]]
++        for z in range(sites.shape[1]):
++            u=sites[site,z];w=b[site,z]*((1. if n[u] else 0.)-nu)
++            for h in range(rank):small[k,h]+=w*green[u,ids[h]]
++    if j<0:
++        for k in range(moved,rank):
++            cs,cd=coef[k,0],coef[k,1]
++            for h in range(rank):
++                c=ids[h];small[k,h]=(1. if k==h else 0.)+cs*green[src,c]+cd*green[dst,c]
++    else:
++        for k in range(moved,rank):
++            cs,cd,cj,cl=coef[k,0],coef[k,1],coef[k,2],coef[k,3]
++            for h in range(rank):
++                c=ids[h];small[k,h]=(1. if k==h else 0.)+cs*green[src,c]+cd*green[dst,c]+(cj*green[j,c]+cl*green[l,c])

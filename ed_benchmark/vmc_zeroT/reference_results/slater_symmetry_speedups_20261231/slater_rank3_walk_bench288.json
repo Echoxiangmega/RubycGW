@@ -1,0 +1,62 @@
+[
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "raw",
+    "images": 1,
+    "samples": 512,
+    "threads": 1,
+    "exact_configurations": true,
+    "stats": {
+      "acceptance": 1.0,
+      "moved": 1.0,
+      "inner_acceptance": 0.22587845622119815,
+      "proposed_nodes": 0,
+      "balanced_proposals": 27669,
+      "balanced_acceptance": 0.35415085474719,
+      "filter_rejections": 0
+    },
+    "max_log_error": 0.0,
+    "times": [
+      [
+        2.8697693960000095,
+        2.4383258220000243
+      ],
+      [
+        2.729012161000014,
+        2.6764722590000076
+      ]
+    ],
+    "speedup": 0.981983260993288
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "mode": "projected",
+    "images": 72,
+    "samples": 512,
+    "threads": 1,
+    "exact_configurations": true,
+    "stats": {
+      "acceptance": 0.9928571428571429,
+      "moved": 0.9928571428571429,
+      "inner_acceptance": 0.22597926267281107,
+      "proposed_nodes": 0,
+      "balanced_proposals": 27669,
+      "balanced_acceptance": 0.3531388919006831,
+      "filter_rejections": 0
+    },
+    "max_log_error": 0.0,
+    "times": [
+      [
+        11.186392258000012,
+        10.80552728799995
+      ],
+      [
+        11.473924639000018,
+        11.35237773
+      ]
+    ],
+    "speedup": 0.9634464308098707
+  }
+]
