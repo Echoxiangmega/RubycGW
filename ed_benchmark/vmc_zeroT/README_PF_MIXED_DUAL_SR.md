@@ -97,3 +97,57 @@ python -u ed_benchmark/vmc_zeroT/benchmark_pf_projected_mixed_dual.py \
 ```
 The raw fixed-pool comparison is in
 `reference_results/pf_mixed_dual_20270102/144_projected_ref_8192.json`.
+
+## Consecutive raw optimization and independent validation
+
+This replay uses the checked solver implementation at the preceding
+mixed-dual revision with the original raw sampling kernel (before the
+compact orbital-table optimization). Thus it isolates the SR change.
+The two complete trajectories start from identical seeded parameters,
+with 8192 training samples, 32 chains, micro=120, thin=1, burn=6,
+learning rate=0.01, shift=0.05, and 3 threads. The baseline uses
+parameter-row rank64, no mixed warm start, no mixed dual; the candidate
+uses rank256, mixed warm start 200, mixed dual enabled.
+
+| Actual case | Number of steps | Full-step median baseline / new (s) | Speedup | SR median baseline / new (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 144 sites, Nf=44, ps_co_even | 8 | 19.78 / 13.56 | 1.46x | 12.50 / 6.46 |
+| 288 sites, Nf=88, lc_opposite | 5 | 60.06 / 43.46 | 1.38x | 36.27 / 19.68 |
+
+All steps accepted in both runs. The occupation and RNG endpoint hashes
+matched at EVERY iteration. Original shift and residual tolerance were
+preserved (largest residual below 1e-6). The 144 case used the mixed
+parameter-row CG warm-start path, not the direct dual factor; the 288
+case used the mixed dual factor for all five steps.
+
+Independent 16384-sample validation (32 chains, different seed,
+thin=2, burn=64):
+
+| Case | Baseline E/N | Accelerated E/N | Chain standard error |
+| --- | ---: | ---: | ---: |
+| 144 PS-CO | -0.268944653078 | -0.268944653224 | 2.93e-4 |
+| 288 LC | -0.245763116641 | -0.245763116612 | 2.26e-4 |
+
+Final parameter differences in L2 norm were 4.55e-6 and 2.71e-8,
+respectively. The numerical differences are much smaller than the MC
+uncertainty. These short training runs are checks of numerical
+equivalence, not converged energies, phase boundaries, or full scan
+timings. Absolute times vary with machine and load.
+
+For both sample-space and parameter-space eligibility across staged
+raw sample budgets, a **new output root** can use:
+```bash
+export RAW_SR_PARAMETER_ROW_RANK=256
+export RAW_SR_MIXED_ITERATIONS=200
+export RAW_SR_MIXED_DUAL=1
+```
+Replay the consecutive trajectories (from the repository root):
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_multistep_sr.py . \
+    results/bench144co.json --sites 144 --seed ps_co_even --steps 8
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_multistep_sr.py . \
+    results/bench288lc.json --sites 288 --seed lc_opposite --steps 5
+```
+The raw results include per-step energy, timing, residual, acceptance,
+occupation/RNG digests and 32 independent validation-chain means
+under `reference_results/pf_mixed_dual_20270102/multistep_*.json`.
