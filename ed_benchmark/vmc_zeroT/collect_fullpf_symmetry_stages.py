@@ -274,15 +274,32 @@ def main(argv=None):
     p.add_argument('--output',type=Path,help='Default ROOT/scan/symmetry_paths')
     p.add_argument('--x-order',default='S_LC_opposite')
     p.add_argument('--y-order',default='CO_ps_xy_qmax')
+    p.add_argument('--plot-workers',type=int,default=1,help='Independent PNG workers; CSV/selection remain serial')
     a=p.parse_args(argv)
     a.x_order=order_key(a.x_order);a.y_order=order_key(a.y_order)
+    if a.plot_workers<1:p.error('plot-workers must be positive')
     if a.x_order==a.y_order:
         p.error('Choose two distinct observables')
     root=a.root.resolve()
     dest=(a.output or root/'scan'/'symmetry_paths').resolve()
     dest.mkdir(parents=True,exist_ok=True)
-    with (dest/'.collect.lock').open('a') as lock:
+    from contextlib import ExitStack
+    # Plot processes receive only already validated/selected rows; they
+    # never inspect or modify training states. Wait for failures before
+    # reporting the analysis as complete, while the parent holds the
+    # same collector lock.
+    with ExitStack() as stack:
+        lock=stack.enter_context((dest/'.collect.lock').open('a'))
         fcntl.flock(lock,fcntl.LOCK_EX)
+        jobs=[]
+        pool=None
+        if a.plot_workers>1:
+            from concurrent.futures import ProcessPoolExecutor
+            from multiprocessing import get_context
+            pool=stack.enter_context(ProcessPoolExecutor(a.plot_workers,mp_context=get_context('spawn')))
+        def queue_plot(*args):
+            if pool is None:plot(*args)
+            else:jobs.append(pool.submit(plot,*args))
         groups=defaultdict(list);warnings=[];digest_cache={}
         for file in sorted(root.rglob('symmetry_stages.json')):
             try:
@@ -305,9 +322,9 @@ def main(argv=None):
             near=[str(i) for i,(d,e) in enumerate(gaps) if d is not None and e is not None and d<=e]
             info=f'{len(workflows)} workflows; available counts {counts}'
             if near: info+='; energy gaps <= combined SE at levels '+','.join(near)
-            plot(out/'lowest_each_symmetry_LC_CO.png',winners,levels,counts,a.x_order,a.y_order,
+            queue_plot(out/'lowest_each_symmetry_LC_CO.png',winners,levels,counts,a.x_order,a.y_order,
                  f'V={v:g}: lowest energy at each symmetry level',info+'; seed may change')
-            plot(out/'final_winner_seed_LC_CO.png',fixed,levels,counts,a.x_order,a.y_order,
+            queue_plot(out/'final_winner_seed_LC_CO.png',fixed,levels,counts,a.x_order,a.y_order,
                  f'V={v:g}: lowest last-stage energy within this layout' if any(w.get('kind')=='all_sector_vap' for w in workflows) else f'V={v:g}: trajectory of final winning seed',
                  info+(' | last-stage winner: '+label(fixed[-1]) if chosen else ' | no completed final stage'))
             table(out/'symmetry_trajectory.csv',levels,winners,fixed,counts,gaps,a.x_order,a.y_order,len(workflows))
@@ -325,10 +342,10 @@ def main(argv=None):
             out.mkdir(parents=True,exist_ok=True)
             winners,fixed,counts,gaps,chosen=select_global(candidates)
             info=f'{len(candidates)} completed verified sector candidates; other sectors may be pending or unscheduled'
-            plot(out/'lowest_each_symmetry_LC_CO.png',winners,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
+            queue_plot(out/'lowest_each_symmetry_LC_CO.png',winners,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
                  f'V={v:g}: lowest measured energy at each milestone',
                  info+'; combined-sector stages may be tied or unrestricted')
-            plot(out/'final_winner_seed_LC_CO.png',fixed,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
+            queue_plot(out/'final_winner_seed_LC_CO.png',fixed,GLOBAL_LEVELS,counts,a.x_order,a.y_order,
                  f'V={v:g}: best measured sector checkpoint ancestry',
                  info+(' | winner: '+label(chosen['best']) if chosen else ' | no completed candidate')
                  +'; absent/later stages are NA; final_best repeats the selected checkpoint')
@@ -340,13 +357,14 @@ def main(argv=None):
             out_strict.mkdir(parents=True,exist_ok=True)
             sw,sf,sc,sg,chosen_strict=select_global(strict_candidates)
             info=f'{len(strict_candidates)} completed verified strict candidates; missing sectors are not excluded'
-            plot(out_strict/'lowest_each_symmetry_LC_CO.png',sw,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
+            queue_plot(out_strict/'lowest_each_symmetry_LC_CO.png',sw,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
                  f'V={v:g}: lowest energy at each milestone among resolved candidates',info+'; seed may change')
-            plot(out_strict/'final_winner_seed_LC_CO.png',sf,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
+            queue_plot(out_strict/'final_winner_seed_LC_CO.png',sf,GLOBAL_LEVELS,sc,a.x_order,a.y_order,
                  f'V={v:g}: fully symmetry-resolved winner ancestry',
                  info+(' | strict winner: '+label(chosen_strict['best']) if chosen_strict else ' | no fully resolved candidate')
                  +'; missing milestones are NA')
             table(out_strict/'symmetry_trajectory.csv',GLOBAL_LEVELS,sw,sf,sc,sg,a.x_order,a.y_order,len(strict_candidates))
+        for job in jobs:job.result()
         (dest/'warnings.txt').write_text('\n'.join(warnings)+'\n' if warnings else 'No incomplete or invalid workflow manifests.\n')
         print(f'[symmetry scan] {len(groups)} V/model groups; {len(warnings)} warnings; {dest}',flush=True)
     return groups

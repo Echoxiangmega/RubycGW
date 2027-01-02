@@ -17,7 +17,8 @@ code=ed_benchmark/vmc_zeroT
 # Shared physical normalization excludes intra-triangle local pieces.
 python -u "$code/collect_fullpf_symmetry_stages.py" "$OUT_ROOT" \
    --x-order "${X_ORDER:-competition_LC_opposite_intertriangle_qmax}" \
-   --y-order "${Y_ORDER:-competition_CO_full_intertriangle_qmax}"
+   --y-order "${Y_ORDER:-competition_CO_full_intertriangle_qmax}" \
+   --plot-workers "${PLOT_WORKERS:-${SLURM_CPUS_PER_TASK:-1}}"
 args=("$OUT_ROOT")
 if [[ -n "${RAW_ROOT:-}" ]];then args+=(--raw-root "$RAW_ROOT");fi
 python -u "$code/collect_fullpf_vap_scan.py" "${args[@]}"

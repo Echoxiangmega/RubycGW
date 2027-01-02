@@ -1,0 +1,30 @@
+[
+  {
+    "workers": 1,
+    "wall": 9.817153832000258,
+    "files": 40,
+    "plots": 26,
+    "identical": true
+  },
+  {
+    "workers": 3,
+    "wall": 3.719628870998349,
+    "files": 40,
+    "plots": 26,
+    "identical": true
+  },
+  {
+    "workers": 3,
+    "wall": 4.500189454000065,
+    "files": 40,
+    "plots": 26,
+    "identical": true
+  },
+  {
+    "workers": 1,
+    "wall": 8.631734477999998,
+    "files": 40,
+    "plots": 26,
+    "identical": true
+  }
+]
