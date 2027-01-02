@@ -1,0 +1,58 @@
+[
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 256,
+    "rep": 0,
+    "draw": 0.550370240999996,
+    "commuted": 1.0269875390000607,
+    "fresh": 2.8073840240000436,
+    "reuse": 2.1612477520000084,
+    "fallback_reason": null,
+    "screened": 44,
+    "images": 48,
+    "equal": true
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 256,
+    "rep": 1,
+    "draw": 0.5527993379999998,
+    "commuted": 0.9984929980000743,
+    "fresh": 2.6806465229999503,
+    "reuse": 2.0877594700000373,
+    "fallback_reason": null,
+    "screened": 44,
+    "images": 48,
+    "equal": true
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 256,
+    "rep": 0,
+    "draw": 1.612443610000014,
+    "commuted": 12.009159568999962,
+    "fresh": 27.98387844399997,
+    "reuse": 25.08290600500004,
+    "fallback_reason": "resolved sector PAV error exceeds 0.01|t| per site: g049",
+    "screened": 96,
+    "images": 144,
+    "equal": true
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 256,
+    "rep": 1,
+    "draw": 1.5904292189999296,
+    "commuted": 10.595831320000002,
+    "fresh": 26.207848590000026,
+    "reuse": 24.367572598999914,
+    "fallback_reason": "resolved sector PAV error exceeds 0.01|t| per site: g049",
+    "screened": 96,
+    "images": 144,
+    "equal": true
+  }
+]

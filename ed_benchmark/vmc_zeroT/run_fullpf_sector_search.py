@@ -95,7 +95,7 @@ def screen_raw(raw,root,a,rows,samples,verified=None):
                 print('[reused exact sector screen]',prior,flush=True)
                 return cached
         t,theta,cfg,_=vap.read_start(raw,a['threads'])
-        seed=seed_for(sha,'sector-screen');reason=None
+        seed=seed_for(sha,'sector-screen');reason=None;drawn=None
         if method!='direct':
             from types import SimpleNamespace
             from fullpf_periodic_projection import periodic_trial,restrict
@@ -105,12 +105,13 @@ def screen_raw(raw,root,a,rows,samples,verified=None):
             chart=periodic_trial(t,cfg) if cfg.get('restricted_periodic72') else None
             if chart is not None:restrict(t,chart,theta)
             try:
-                result=screen_commuted(t,theta,rows,cfg['V'],samples,chain,v.eval_burn,v.eval_thin,chart)
+                drawn=chain.draw(theta,samples,v.eval_burn,v.eval_thin)
+                result=screen_commuted(t,theta,rows,cfg['V'],samples,chain,v.eval_burn,v.eval_thin,chart,drawn=drawn)
                 if method=='commuted-guarded':reason=guard_reason(result,t)
             except (ValueError,FloatingPointError,np.linalg.LinAlgError) as exc:
                 reason='commuted screen numerical guard: '+str(exc)
         if method=='direct' or reason is not None:
-            result=overlap_screen(t,theta,cfg,rows,a,samples,seed)
+            result=overlap_screen(t,theta,cfg,rows,a,samples,seed,drawn=drawn)
         if method!='direct':result.update(requested_screen_method=method,screen_fallback_reason=reason)
         result.update(identity=identity,context=context,raw=str(raw.resolve()),V=cfg['V'],seed=cfg['seed'])
         write_json(path,result)

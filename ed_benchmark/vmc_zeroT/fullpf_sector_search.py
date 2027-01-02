@@ -204,7 +204,7 @@ def image_hpsi_over_raw(trial,theta,prep,sector,occ,image_log,raw_log,v,batch,lo
     if not np.isfinite(out).all():raise ValueError('Nonfinite H psi image ratio')
     return out
 
-def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
+def overlap_screen(trial,theta,cfg,rows,a,samples,seed,drawn=None):
     """One raw Markov chain pool; share raw local H and image Pfaffians."""
     import run_fullpf_vap as vap
     from fullpf_projected import image_energy_logs
@@ -212,8 +212,16 @@ def overlap_screen(trial,theta,cfg,rows,a,samples,seed):
     from types import SimpleNamespace
     v=SimpleNamespace(**dict(a,seed=seed,eval_samples=samples,eval_probes=0))
     ident=projectors(trial.g,'off','none')
-    sampler=vap.sampler(trial,ident,v,0)
-    occ,logs,stats=sampler.draw(theta,samples,v.eval_burn,v.eval_thin)
+    if drawn is None:
+        sampler=vap.sampler(trial,ident,v,0)
+        occ,logs,stats=sampler.draw(theta,samples,v.eval_burn,v.eval_thin)
+    else:
+        # The guarded commuted screen used the identical raw projector,
+        # model, fresh RNG stream and complete sampling frames. Preserve
+        # the original sample order rather than drawing it a second time.
+        occ,logs,stats=drawn
+        if occ.shape!=(samples,trial.nf) or logs.shape!=(samples,1):
+            raise ValueError('Incompatible reused raw screen pool')
     el,_=vap.validation_values(trial,theta,ident,cfg['V'],occ,logs,v.batch,0,seed)
     prep=trial.prepare(theta)
     p=periodic_trial(trial,cfg) if cfg.get('restricted_periodic72') else None

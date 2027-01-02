@@ -90,7 +90,7 @@ def pf_raw_batch(t,p,s,x,raw,V,cutoff):
             data.append((e,slots,targets,weights))
     return data
 
-def screen_commuted(t,theta,rows,V,samples,chain,burn,thin,chart=None,cutoff=-np.inf):
+def screen_commuted(t,theta,rows,V,samples,chain,burn,thin,chart=None,cutoff=-np.inf,drawn=None):
     """Same raw sample/complete projectors as direct PAV, alternate H estimator."""
     pf=t.ansatz=='pfaffian'
     if pf:
@@ -100,7 +100,9 @@ def screen_commuted(t,theta,rows,V,samples,chain,burn,thin,chart=None,cutoff=-np
         from slater_projected import image_logs
 
     p=t.prepare(theta);s=parameters(p)
-    occ,logs,stats=chain.draw(theta,samples,burn,thin)
+    occ,logs,stats=chain.draw(theta,samples,burn,thin) if drawn is None else drawn
+    if occ.shape!=(samples,t.nf) or logs.shape!=(samples,1):
+        raise ValueError('Incompatible raw commuted screen pool')
     pool=ProjectedPool(chain.sector,occ,logs)
     maps={};entries=[]
     for r in rows:
