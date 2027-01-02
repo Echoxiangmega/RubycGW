@@ -449,7 +449,7 @@ def main(argv=None):
     parser.add_argument('--raw-shift',type=float);parser.add_argument('--raw-burn-steps',type=int,default=16)
     parser.add_argument('--raw-micro',type=int,help='Raw-only sweep size; otherwise inherit --micro')
     parser.add_argument('--raw-thin',type=int,help='Raw-only training thinning; otherwise inherit --thin')
-    parser.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional early single-precision sample CG, final exact residual')
+    parser.add_argument('--sr-mixed-iterations',type=int,default=0,help='Optional single-precision CG warm start, final exact residual')
     parser.add_argument('--order-micro',type=int);parser.add_argument('--order-thin',type=int)
     parser.add_argument('--order-competition-only',action='store_true',help='Fast exact LC/CO/CDW for projected order stages whose basis is off')
     parser.add_argument('--raw-sr-parameter-row-rank',type=int,help='Raw-only parameter row CG preconditioner rank override')

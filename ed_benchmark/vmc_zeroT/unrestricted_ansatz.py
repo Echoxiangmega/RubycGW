@@ -811,11 +811,9 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
         from unrestricted_sr import parameter_row_cg_direction, SampleSRConvergenceError
         try:
             direction,info=parameter_row_cg_direction(jac,gradient,shift,tol,maxiter,
-                parameter_row_rank,mixed_max_mib,progress,x0=sample_initial)
+                parameter_row_rank,mixed_max_mib,progress,x0=sample_initial,mixed_until=mixed_until)
             info.update(sr_parameter_row_rank_requested=parameter_row_rank,
                         sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason)
-            if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,
-                sr_mixed_iterations_used=0,sr_mixed_skip_reason='exact_parameter_row_solver')
             return direction,info
         except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError,TypeError) as error:
             row_fallback=str(error)

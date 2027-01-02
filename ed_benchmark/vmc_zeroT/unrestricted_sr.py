@@ -353,13 +353,14 @@ def _parameter_selected_rows(design, ids):
 
 
 def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
-                               rank=64, max_mib=None, progress=None, x0=None):
+                               rank=64, max_mib=None, progress=None, x0=None, mixed_until=0):
     """Exact fixed-shift parameter CG with a small row-block preconditioner.
 
     S = D.T D. Keep the selected high-norm rows R exactly in the
     preconditioner and replace remaining rows by their diagonal only.
     P = R.T R + diag(S_ii - (R.T R)_ii + shift).
-    The actual operator remains D.T D + shift I at every iteration.
+    The final CG uses D.T D + shift I. Optional single-precision products
+    only propose a warm start, checked against the exact operator.
     Acceptance checks the full original residual; failures return to the
     ordinary solver, with no acceptance of the approximate preconditioner
     as an SR metric and no automatic damping inside this routine.
@@ -368,6 +369,8 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
     from fullpf_sr import PfDesign, RealTRDesign
     if not isinstance(design,(PfDesign,RealTRDesign,np.ndarray)):
         raise ValueError('Unsupported compact parameter-row design')
+    if not isinstance(mixed_until,(int,np.integer)) or not 0<=mixed_until<=3*maxiter:
+        raise ValueError('Early mixed SR iterations must be in [0,3*maxiter]')
     if np.iscomplexobj(design) or shift <= 0 or not 1 <= rank <= 512:
         raise ValueError('Invalid parameter-row SR rank or shift')
     p = len(gradient)
@@ -401,23 +404,75 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
         w=inverse_root*v
         return inverse_root*(w-rows.T@cho_solve(factor,rows@w,check_finite=False))
     def mv(v):return design.T@(design@v)+shift*v
+    M=LinearOperator((p,p),matvec=precondition,dtype=float)
+    operator=LinearOperator((p,p),matvec=mv,dtype=float)
     setup_seconds=time.perf_counter()-start
+    mixed_start=time.perf_counter()
+    original_x0=x0
+    used_warm=False
+    mixed_retry=False
+    mixed_used=0; mixed_skip=None; mixed_bytes=0; mixed_residual=None
+    # Inexact products are permitted only to propose a warm start. The
+    # final solve and all acceptance checks use the original double design.
+    if mixed_until:
+        if max_mib is not None and 1.5*design.nbytes+work_bytes>max_mib*2**20:
+            mixed_skip='memory_limit'
+        else:
+            mixed,mixed_skip=_single_precision_sample_products(design,k,max_mib)
+            if mixed is not None:
+                mixed_bytes=mixed[2]
+                def approx(v):
+                    with np.errstate(over='ignore',invalid='ignore'):
+                        return mixed[1](mixed[0](v.astype(np.float32))).astype(float)+shift*v
+                def warm_callback(_):
+                    nonlocal mixed_used
+                    mixed_used+=1
+                try:
+                    warm,_=cg(LinearOperator((p,p),matvec=approx,dtype=float),gradient,
+                              M=M,x0=x0,rtol=tol,atol=0.,maxiter=mixed_until,
+                              callback=warm_callback)
+                    norm=max(1.e-30,np.linalg.norm(gradient))
+                    mixed_residual=float(np.linalg.norm(mv(warm)-gradient)/norm)
+                    original_residual=(float(np.linalg.norm(mv(x0)-gradient)/norm)
+                                       if x0 is not None else 1.)
+                    if np.isfinite(mixed_residual) and mixed_residual<original_residual:
+                        x0=warm
+                        used_warm=True
+                    else:
+                        mixed_skip='warm_start_residual_not_improved'
+                except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError):
+                    mixed_skip='warm_start_failed'
+                # Release the single-precision copy before the exact solve.
+                del approx,mixed
+    mixed_seconds=time.perf_counter()-mixed_start
     count=[0]
     def callback(_):
         count[0]+=1
         if progress:progress(count[0],float('inf'),f'parameter-row SR iterations={count[0]}')
-    direction,code=cg(LinearOperator((p,p),matvec=mv,dtype=float),gradient,
-        M=LinearOperator((p,p),matvec=precondition,dtype=float),x0=x0,rtol=tol,atol=0.,
+    direction,code=cg(operator,gradient,M=M,x0=x0,rtol=tol,atol=0.,
         maxiter=6*maxiter,callback=callback)
     error=float(np.linalg.norm(mv(direction)-gradient)/max(1.e-30,np.linalg.norm(gradient)))
+    if used_warm and (code<0 or not np.isfinite(error) or error>tol*(1.+1.e-3)+1.e-12):
+        # If the warm start caused an unhelpful Krylov trajectory, recover
+        # the same exact path that would have been used without mixed SR.
+        mixed_retry=True
+        direction,code=cg(operator,gradient,M=M,x0=original_x0,rtol=tol,atol=0.,
+            maxiter=6*maxiter,callback=callback)
+        error=float(np.linalg.norm(mv(direction)-gradient)/max(1.e-30,np.linalg.norm(gradient)))
     if code<0 or not np.isfinite(error) or error>tol*(1.+1.e-3)+1.e-12:
         raise SampleSRConvergenceError(error,tol,direction,count[0])
     if progress:progress(1,1,f'parameter-row SR residual={error:.3g}')
-    return direction,dict(sr_solver_used='cg',sr_cg_space='parameter',
+    info=dict(sr_solver_used='cg',sr_cg_space='parameter',
         sr_preconditioner='row_low_rank',sr_precondition_rank=k,
         sr_precondition_solver='gram_cholesky',sr_precondition_seconds=setup_seconds,
         cg_iterations=count[0],cg_info=0,cg_solver_info=int(code),
-        cg_first_info=int(code),cg_retried=False,sr_parameter_row_budget=6*maxiter,
+        cg_first_info=int(code),cg_retried=mixed_retry,sr_parameter_row_budget=6*maxiter,
         cg_relative_residual=error,cg_first_relative_residual=error,
         sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,
         sr_shift_effective=shift,sr_shift_requested=shift,sr_relative_shift=0.)
+    if mixed_until:
+        info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=mixed_used,
+                    sr_mixed_precision_bytes=mixed_bytes,sr_mixed_skip_reason=mixed_skip,
+                    sr_mixed_warm_residual=mixed_residual,sr_mixed_seconds=mixed_seconds,
+                    sr_mixed_exact_retry=mixed_retry,sr_mixed_warm_accepted=used_warm)
+    return direction,info
