@@ -1,0 +1,75 @@
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_kernels.py b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+index fe6f5e5..86c511a 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_kernels.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_kernels.py
+@@ -67,15 +67,15 @@ def _entry(s, x, r, i, j):
+ 
+ 
+ @jit
+-def _orbital_table(s, compact=False):
++def _orbital_table(s, compact=False, double=False):
+     """Cache -R F for all 16 neighborhoods or just codes 0,1,2,4,8."""
+     f,sites,weights,nu = s[0],s[1],s[2],s[3]
+     ns = len(f)
+-    lanes = 5 if compact else 16
++    lanes = 11 if double else (5 if compact else 16)
+     table = np.empty((ns,lanes,ns),np.complex128)
+     for u in range(ns):
+         for lane in range(lanes):
+-            code = 1 << (lane-1) if compact and lane else lane
++            code = (0,1,2,4,8,3,5,6,9,10,12)[lane] if double else (1 << (lane-1) if compact and lane else lane)
+             # Lane zero is the occupied site. Use the very same products
+             # and left-to-right sum as _matrix, including complex phases.
+             row = table[u,lane]
+@@ -94,7 +94,7 @@ def _orbital_table(s, compact=False):
+     return table
+ 
+ 
+-def image_table(s, visits, available=None):
++def image_table(s, visits, available=None, partial=False):
+     """One read-only table per fixed parameter call, shared by its workers.
+ 
+     An empty array keeps the same compiled signature for the direct path.
+@@ -113,6 +113,8 @@ def image_table(s, visits, available=None):
+     # A two-species lattice with 216 sites has 432 orbitals. Five
+     # neighborhoods fit in 14.24 MiB, versus 45.56 MiB for all sixteen.
+     # Amortize the additional lookup only over a substantial orbit pool.
++    if partial and visits>=1024 and 11*lane_bytes<=budget:
++        return _orbital_table(s,True,True)
+     if visits >= 1024 and 5*lane_bytes <= budget:
+         return _orbital_table(s,True)
+     return np.empty((0,0,0),complex)
+@@ -144,7 +146,7 @@ def _matrix(s, x, r, pt=None, table=None):
+             for t in range(5):
+                 targets[j,t] = sites[u,t]
+     cached = table is not None and len(table) != 0
+-    compact = table is not None and table.shape[1] == 5
++    compact = table is not None and table.shape[1] in (5,11)
+     if cached:
+         occupied = np.zeros(len(f),np.int64)
+         for u in x:
+@@ -164,7 +166,10 @@ def _matrix(s, x, r, pt=None, table=None):
+                 # Cache at most one occupied neighbor in the small table.
+                 # Every other pattern uses the original five-term product.
+                 if compact and code > 2:
+-                    code = 3 if code == 4 else (4 if code == 8 else -1)
++                    if table.shape[1]==11:
++                        code=(0,1,2,5,3,6,7,-1,4,8,9,-1,10,-1,-1,-1)[code]
++                    else:
++                        code = 3 if code == 4 else (4 if code == 8 else -1)
+             if table is not None and code >= 0:
+                 tmp = table[u,code]
+                 if pt is not None:
+diff --git a/ed_benchmark/vmc_zeroT/fullpf_projected_sampler.py b/ed_benchmark/vmc_zeroT/fullpf_projected_sampler.py
+index 9330831..8c7cd6b 100644
+--- a/ed_benchmark/vmc_zeroT/fullpf_projected_sampler.py
++++ b/ed_benchmark/vmc_zeroT/fullpf_projected_sampler.py
+@@ -97,7 +97,7 @@ def _check_image_table(s, table):
+     if table is not None and len(table):
+         ns = len(s[0])
+         if (s[1].shape[1] != 5 or table.shape[0] != ns or table.shape[2] != ns
+-                or table.shape[1] not in (5,16)):
++                or table.shape[1] not in (5,11,16)):
+             raise ValueError('Incompatible orbital table for projected images')
+ 
+ 
