@@ -1,0 +1,9 @@
+Integrated code commit cac8adef467d2115da0fcccf2ba6d9cbebd1746c
+Python 3.12.16; NumPy 2.3.5; SciPy 1.17.0; Numba 0.68.1
+31 selected pytest files; 65 passed, 2 warnings in 492.18s.
+The warnings were pytest plugin deprecation and a Numba contiguous-array performance warning in Slater screen testing.
+Actual local bash 288 completed raw smoke resume: 15 stable files SHA256 identical.
+Actual local bash 72/22/8192 raw-only one-step fresh launcher: completed.
+
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 python -m pytest -q \
+  test_collect_fullpf_vap_scan.py test_fullpf_active_hops.py test_fullpf_exact_speedups.py test_fullpf_gauge_symmetry.py test_fullpf_lazy_moves.py test_fullpf_lc_cache.py test_fullpf_projected_correlations.py test_fullpf_row_cache.py test_fullpf_sector_search.py test_fullpf_sparse_correlations.py test_fullpf_sr_preconditioner.py test_fullpf_symmetry_stages.py test_fullpf_timing.py test_fullpf_tr_phase.py test_periodic72_hybrid_schedule.py test_periodic72_hybrid_seeds.py test_periodic72_restricted.py test_real_tr_sr.py test_sr_mixed_dual.py test_sr_mixed_precision.py test_sr_parameter_row_mixed.py test_sr_parameter_row_preconditioner.py test_vmc_explicit_sector.py test_vmc_sector_coverage_summary.py test_vmc_symmetry_selection.py test_fullpf_projected_stream.py test_defer_auto_scan.py test_pf_report_digest_cache.py test_pf_drawtable.py test_pf_screen_reuse.py test_vmc_screen_commuted.py

@@ -1,0 +1,58 @@
+[
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 1024,
+    "rep": 0,
+    "draw": 0.7179496159988048,
+    "commuted": 1.3393659089997527,
+    "fresh": 7.208126416999221,
+    "reuse": 6.124003666000135,
+    "fallback_reason": "resolved sector PAV error exceeds 0.01|t| per site: g002",
+    "screened": 44,
+    "images": 48,
+    "equal": true
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "samples": 1024,
+    "rep": 1,
+    "draw": 0.8396315909994883,
+    "commuted": 1.605358062999585,
+    "fresh": 7.335467875000177,
+    "reuse": 6.142127776000052,
+    "fallback_reason": "resolved sector PAV error exceeds 0.01|t| per site: g002",
+    "screened": 44,
+    "images": 48,
+    "equal": true
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 1024,
+    "rep": 0,
+    "draw": 2.5466203060004773,
+    "commuted": 17.0283713230001,
+    "fresh": 78.83518889299921,
+    "reuse": 79.42871495100007,
+    "fallback_reason": null,
+    "screened": 96,
+    "images": 144,
+    "equal": true
+  },
+  {
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 1024,
+    "rep": 1,
+    "draw": 2.7399972479997814,
+    "commuted": 19.8233414059996,
+    "fresh": 86.81706385500001,
+    "reuse": 87.41311138899982,
+    "fallback_reason": null,
+    "screened": 96,
+    "images": 144,
+    "equal": true
+  }
+]
