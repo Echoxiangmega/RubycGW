@@ -237,3 +237,55 @@ class JointDerivatives:
         elif self.packed:
             info['active_F_fraction'] = float(op.ptr[-1]/(self.count*self.n))
         return grad,op,info
+
+@njit(cache=True,nogil=True,fastmath=False)
+def accumulate_weighted_root(buffers,x,filled,r,inv,product,from_right,weight,z,jac):
+    """Stream weighted full-space gradient directly into the coherent sum.
+
+    Only used for multi-image full rows (not the raw path or tied orbit
+    scatter). Multiplication is associated with each sparse outer product
+    instead of the completed derivative row.
+    """
+    _, features, eta, valid, targets, mask, bmat, jmat, jrows, jc, nu, factors, coeff = buffers
+    ns=len(targets)
+    width=targets.shape[1]
+    norb=ns*(ns-1)//2
+    row=np.empty(ns,np.complex128)
+    eta[0,:]=0.
+    for i,site in enumerate(x):
+        for t in range(width):
+            if not mask[site,t]:
+                continue
+            u=targets[site,t]
+            if from_right:
+                value=0j
+                for k in range(len(x)):
+                    value-=inv[i,k]*product[k,u]
+            else:
+                value=product[i,u]
+            h=value*((1. if filled[u]>=0 else 0.)-nu)
+            for k in range(len(bmat)):
+                eta[0,k]+=bmat[k,site,u]*h
+        row[:]=0.
+        if r.shape[1]==5:
+            for j,src in enumerate(x):
+                value=-inv[i,j]
+                for t in range(5):
+                    row[targets[src,t]]+=value*r[j,t]
+        else:
+            for j,src in enumerate(x):
+                value=-inv[i,j]
+                for t in range(r.shape[1]):
+                    row[targets[src,t]]+=value*r[j,t]
+        for t in range(r.shape[1]):
+            if r[i,t]!=0.:
+                u=targets[site,t]
+                base=u*(2*ns-u-1)//2-u-1
+                _add_tail(z[base+u+1:base+ns],row[u+1:],weight*r[i,t])
+    for k in range(eta.shape[1]):
+        z[norb+k]+=weight*eta[0,k]
+    if len(jmat):
+        jastrow_features(x,jmat,jrows,jc,nu,features[0])
+        for k in range(features.shape[1]):
+            jac[k]+=weight*features[0,k]
+    valid[0]=True

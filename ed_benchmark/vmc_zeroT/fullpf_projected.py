@@ -203,10 +203,11 @@ def _exact_gradient_rows(s,occ,logs,inverse,coeff,real,edge_i,edge_j,edge_t,v,
         if fold:
             expanded[:] = 0.
         total = 0j
+        stream_projected=abs(den)>=1.e-6*np.abs(a).sum()
         for start in range(0,len(finite),batch):
             idx = finite[start:start+batch]
             el,_ = _energy(s,roots[idx],edge_i,edge_j,edge_t,v,False,data,None,work,
-                           None if fold else orbit,None,(a[idx],dest,j[i]),table)
+                           None if fold else orbit,None,(a[idx],dest,j[i]),table,stream_projected)
             invalid = ~np.isfinite(el)
             bad[idx] = invalid
             # Same complex dot product on the finite image subset.
@@ -337,6 +338,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 active[:] = True
             finite = np.flatnonzero(~bad & active)
             total = second = 0j
+            stream_projected=not probes and abs(den)>=1.e-6*np.abs(a).sum()
             if fold:
                 expanded.fill(0.)
             for start in range(0,len(finite),batch):
@@ -347,7 +349,7 @@ def evaluate(trial, theta, sector, occ, logs, v, grad=False, batch=16,
                 if image_energy is None:
                     el, _ = _energy(s,roots[idx],t.edge_i,t.edge_j,t.edge_t,float(v),
                                     False,data,mask,work,None if fold else orbit,None,
-                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None,table)
+                                    (wd[idx],expanded if fold else z[i],j[i]) if grad else None,table,stream_projected)
                 else:
                     el = image_energy[i,idx]
                 invalid = ~np.isfinite(el)

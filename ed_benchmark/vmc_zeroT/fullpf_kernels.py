@@ -10,7 +10,7 @@ import numpy as np
 from numba import njit
 from fullpf_columns import _pair_update, _add_tail
 from unrestricted_compiled import _logpf_one
-from fullpf_joint import write_root, add_projected_row
+from fullpf_joint import write_root, add_projected_row, accumulate_weighted_root
 from fullpf_transitions import (incoming, workspace, single_hop,
                                 jastrow_field, jastrow_change, small_pf_value,
                                 _pair_pivot)
@@ -1307,7 +1307,7 @@ def _energy_scratch(s, edge_i, edge_j):
 
 @jit
 def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
-            mask=None, scratch=None, orbit=None, signed=None, projection=None, table=None):
+            mask=None, scratch=None, orbit=None, signed=None, projection=None, table=None, stream_projected=False):
     """Optionally select energy/gradient separately; orbit ties pairing derivatives."""
     out = np.zeros(len(roots), np.complex128)
     hops = np.zeros((len(roots) if observe else 0, len(edge_i), 2), np.complex128)
@@ -1388,13 +1388,21 @@ def _energy(s, roots, edge_i, edge_j, edge_t, v, observe, joint=None,
                     hops[b, k, int(i != src)] = ratio
         if joint is not None and need_grad and safe and (projection is None or np.isfinite(out[b])):
             row = b if projection is None else 0
-            write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit)
-            if projection is not None:
-                # Reduce this complete image derivative while its single
-                # scratch row is hot. Keep the serial image summation order.
+            streamed = (stream_projected and len(s[0])>=288 and projection is not None and len(roots)>1 and orbit is None
+                        and r.shape[1]>1 and joint[0].shape[1]==len(s[0])*(len(s[0])-1)//2)
+            if streamed:
                 weights,z,jac = projection
                 if weights[b] != 0.:
-                    add_projected_row(joint,0,weights[b],z,jac,joint[0].shape[1])
+                    accumulate_weighted_root(joint,x,filled,r,inv,product,direct or not need_energy,
+                                             weights[b],z,jac)
+            else:
+                write_root(joint,row,x,filled,r,inv,product,direct or not need_energy,orbit)
+                if projection is not None:
+                    # Reduce this complete image derivative while its single
+                    # scratch row is hot. Keep the serial image summation order.
+                    weights,z,jac = projection
+                    if weights[b] != 0.:
+                        add_projected_row(joint,0,weights[b],z,jac,joint[0].shape[1])
     return out, hops
 
 
