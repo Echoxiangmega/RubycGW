@@ -151,3 +151,44 @@ python -u ed_benchmark/vmc_zeroT/benchmark_pf_multistep_sr.py . \
 The raw results include per-step energy, timing, residual, acceptance,
 occupation/RNG digests and 32 independent validation-chain means
 under `reference_results/pf_mixed_dual_20270102/multistep_*.json`.
+
+## Combined comparison to the start-of-round implementation
+
+A separate matched replay compares main at
+`f7220ff1ddcdb391bcb37b435625525182e3a5d6` (start of this optimization
+round) to `4f53b86fd256d898ac833f9a53b18449fa7ab697` (new compact
+sampler + all new SR routes). Baseline rank64/default exact CG versus
+new raw rank256/mixed iterations200/mixed-dual enabled. The physical
+parameters, initialization, all 32 chains, micro=120, thin=1,
+learning rate=0.01 and absolute SR shift=0.05 are identical.
+Two matched AB/BA pairs per case, each with a small initial warmup.
+
+| Actual raw periodic72 case | Base full step (s) | New full step (s) | Ratio | Base/new SR (s) |
+| --- | ---: | ---: | ---: | ---: |
+| 144 sites, Nf=44, LC, 8192 | 20.29 | 13.89 | 1.46x | 12.71 / 7.07 |
+| 288 sites, Nf=88, LC, 8192 | 62.96 | 46.27 | 1.36x | 37.29 / 21.91 |
+| 288 sites, Nf=88, CO, 16384 | 120.96 | 101.82 | 1.19x | 72.46 / 53.73 |
+
+All fixed-pool sampled energies, initial parameter hashes, chain
+endpoints and RNG states matched exactly. Maximum L2 differences in
+accepted parameter updates were 1.056e-6, 1.274e-8, and 9.854e-7.
+All original fixed-shift residuals were below 1e-6. Differences in
+runtime across individual replays reflect CPU/memory load, so do not
+multiply the isolated component speedups. These are raw steps; the
+full V-scan speedup depends on stage and measurement fractions.
+
+The actual updated Slurm launcher was also executed locally with a
+288-site LC raw-only, 8192-sample, one-step job and all three SR flags;
+its trace confirms `sr_mixed_dual_used=True`, original residual
+3.72e-7, shift=0.05. This was a real computation in a local bash
+process, not a submitted Slurm cluster job; first-call compile cost is
+excluded from the matched warm timing table.
+
+Reproduce using the two exact repository checkouts:
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_latest_raw_matched.py \
+    results/latest_raw_matched.jsonl --base /path/to/old-checkout \
+    --new /path/to/new-checkout --cache /path/to/writable/numba-cache
+```
+See `reference_results/pf_mixed_dual_20270102/latest_raw_matched.jsonl`
+and `launcher_288_raw_only.csv`.
