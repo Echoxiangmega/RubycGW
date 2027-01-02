@@ -1,0 +1,39 @@
+[
+  {
+    "mode": "mapped_fp32_refine",
+    "wall": 807.4316892779971,
+    "peak_rss_kib": 8153512,
+    "Ns": 288,
+    "Nf": 88,
+    "samples": 16384,
+    "unique": 16384,
+    "timings": {
+      "precondition_seconds": 9.813826755002083,
+      "copy_seconds": 11.745389191000868
+    },
+    "checks": [
+      {
+        "outer": 0,
+        "approx_iterations": 96,
+        "approx_cg_code": 96,
+        "approx_seconds": 25.21652441599872,
+        "exact_check_seconds": 384.07515968900043,
+        "original_residual": 2.151675719458413e-06,
+        "sample_defect": 1.2176843719350013e-06
+      },
+      {
+        "outer": 1,
+        "approx_iterations": 18,
+        "approx_cg_code": 0,
+        "approx_seconds": 5.638830220999807,
+        "exact_check_seconds": 370.91258699600075,
+        "original_residual": 7.092342120469929e-08,
+        "sample_defect": 3.427344946759913e-08
+      }
+    ],
+    "approx_bytes": 5417926656,
+    "original_residual": 7.092342120469929e-08,
+    "accepted": true,
+    "shift": 0.05
+  }
+]

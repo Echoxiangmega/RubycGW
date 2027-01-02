@@ -1,0 +1,34 @@
+[
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "label": "released",
+    "samples": 8192,
+    "unique_samples": 4584,
+    "images": 96,
+    "images_total": 440064,
+    "unique_intrinsic": 440064,
+    "duplicates": 0,
+    "within_sample_duplicates": 0,
+    "fraction_saved": 0.0,
+    "draw_seconds": 13.840447539998422,
+    "duplicate_scan_seconds": 0.8989062839973485,
+    "max_multiplicity": 1
+  },
+  {
+    "Ns": 144,
+    "Nf": 44,
+    "label": "tied",
+    "samples": 8192,
+    "unique_samples": 4605,
+    "images": 48,
+    "images_total": 221040,
+    "unique_intrinsic": 221040,
+    "duplicates": 0,
+    "within_sample_duplicates": 0,
+    "fraction_saved": 0.0,
+    "draw_seconds": 9.761688795002556,
+    "duplicate_scan_seconds": 0.26080738300152007,
+    "max_multiplicity": 1
+  }
+]

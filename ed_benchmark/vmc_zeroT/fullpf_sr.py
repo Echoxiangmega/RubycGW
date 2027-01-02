@@ -50,6 +50,41 @@ def _norms_once(z):
     return _norms_once_compiled(z)
 
 
+def _mapped_column_gather_impl(z,j,codes,jids,out):
+    """Gather selected columns by resident row, avoiding repeated mmap jumps."""
+    nr=len(z)
+    for i in range(nr):
+        for c in range(len(codes)):
+            k=codes[c]
+            if k>0:
+                v=z[i,k-1]
+                out[i,c]=v.real
+                out[nr+i,c]=v.imag
+            elif k<0:
+                v=z[i,-k-1]
+                out[i,c]=-v.imag
+                out[nr+i,c]=v.real
+            else:
+                out[i,c]=j[i,jids[c]]
+                out[nr+i,c]=0.
+
+
+_mapped_column_gather_compiled=None
+
+
+def _mapped_columns(z,j,codes,jids):
+    global _mapped_column_gather_compiled
+    if _mapped_column_gather_compiled is None:
+        try:
+            from numba import njit
+        except ImportError:
+            return None
+        _mapped_column_gather_compiled=njit(cache=True,nogil=True,fastmath=False)(_mapped_column_gather_impl)
+    out=np.empty((2*len(z),len(codes)),float)
+    _mapped_column_gather_compiled(z,j,codes,jids,out)
+    return out
+
+
 class PfDesign:
     dtype = np.dtype(float)
 
@@ -108,6 +143,17 @@ class PfDesign:
         # Positive encodes Z, negative i Z, zero the real J block.
         a = np.arange(1, self.z.shape[1]+1)
         code = self._pack(a, -a, np.zeros(self.j.shape[1], int))[ids]
+        # Mapped full-space derivatives can be larger than RAM. A separate
+        # strided scan for each column can reread the same pages repeatedly.
+        # Row-oriented gathering selects exactly the same columns/signs,
+        # without altering the preconditioner or the original SR operator.
+        indices=np.asarray(ids)
+        if (isinstance(self.z,np.memmap) and self.z.nbytes>=256*2**20
+                and indices.ndim==1 and indices.dtype.kind in 'iu'
+                and len(indices)>=8 and np.all(indices>=0)):
+            out=_mapped_columns(self.z,self.j,code,indices-2*self.n)
+            if out is not None:
+                return out
         selected = np.empty((len(self.z), len(ids)), complex)
         for col, k in enumerate(code):
             if k == 0:

@@ -266,3 +266,20 @@ OUT_ROOT=results/你的结果目录 ANALYSIS_MODE=quick \\
 与 quick 的3个核心 CSV/PNG 逐字节一致，quick 未修改8个阶段 PNG；
 两次配对中位数7.79→5.29s（1.47x，单个小型本机结果目录）。
 不是实际集群 Lustre 大目录耗时的保证。全部 V 完成后建议仍做一次 full。
+
+## 11. 288-site 全空间及大样本的磁盘 I/O
+
+在9.7GiB内存机器上实际生成了288/Nf88/full-space、16384 unique roots
+的精确 FP64 紧凑导数（10,835,853,312 bytes，约10.09GiB），使用
+`SR_SCRATCH_DIR` 映射磁盘。发现 sample-CG 预条件器逐列读取有严重
+重复页读取。新版对大 mmap 采用逐行局部 gather（相同列、参数、原始
+方程、阻尼；不是截断变分空间），RAM 的路径不变。
+实际 rank256 选列 453.86→4.86s（两次配对中位，**仅选列**；
+cache/文件系统极敏感）；rank64 冷/早访问25.06→5.16s，热缓存~.06s
+两者相近。14项相关回归测试通过。详见 README_PF_MAPPED_COLUMNS.md，
+不能把这个局部倍率当作整个 PF 的提速。
+
+对 full-space 288 的16384样本，若超算资源允许，优先实际申请16–24GiB
+每 seed，并将 `MAX_MIB` 与实际分配对应，避免反复走磁盘；
+例如有24GiB实际内存时可以先试 `MAX_MIB=16384`。
+注意这和周期限制 seed 不是同样内存要求。
