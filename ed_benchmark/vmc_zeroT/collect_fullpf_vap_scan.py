@@ -55,15 +55,37 @@ def finite(x):
     return isinstance(x,(float,int)) and np.isfinite(x)
 
 
-def digest(root, summary, verify=False):
-    """Read the saved digest or verify against the actual theta file."""
+def _file_identity(path):
+    stat=path.stat()
+    return (stat.st_dev,stat.st_ino,stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
+
+
+def digest(root, summary, verify=False, cache=None):
+    """Read the saved digest or verify against the actual theta file.
+
+    A cache, when supplied, belongs to one collector invocation only.
+    Store the actual hash, not the verdict against a particular summary.
+    Recheck the file identity and expected hash on each use, refuse a
+    file that changed during the read, and never cache failed reads.
+    """
     expected=summary.get('final_parameter_sha256')
     if expected and not verify:
         return expected
     try:
-        with np.load(root/'final_params.npz',allow_pickle=False) as data:
-            actual=hashlib.sha256(data['theta'].tobytes()).hexdigest()
-            return actual if expected is None or actual==expected else None
+        path=(root/'final_params.npz').resolve()
+        before=_file_identity(path) if cache is not None else None
+        entry=cache.get(path) if cache is not None else None
+        if entry is not None and entry[0]==before:
+            actual=entry[1]
+        else:
+            with np.load(path,allow_pickle=False) as data:
+                actual=hashlib.sha256(data['theta'].tobytes()).hexdigest()
+            if cache is not None:
+                if _file_identity(path)!=before:
+                    cache.pop(path,None)
+                    return None
+                cache[path]=(before,actual)
+        return actual if expected is None or actual==expected else None
     except (OSError, KeyError, ValueError):
         return None
 
@@ -87,7 +109,7 @@ def projection_label(p):
     return f"q={qtext}; {p.get('point','none')}; TR={int(bool(p.get('time_reversal')))}"
 
 
-def find_by_hash(candidates, wanted, predicate=lambda p: True):
+def find_by_hash(candidates, wanted, predicate=lambda p: True, cache=None):
     if not wanted:
         return None
     visited = set()
@@ -100,12 +122,12 @@ def find_by_hash(candidates, wanted, predicate=lambda p: True):
         visited.add(p)
         if (p/'config.json').exists() and (p/'final_params.npz').exists() and predicate(p):
             report=read(p/'summary.json')
-            if digest(p,report)==wanted and digest(p,report,verify=True)==wanted:
+            if digest(p,report,cache=cache)==wanted and digest(p,report,verify=True,cache=cache)==wanted:
                 return p
     return None
 
 
-def raw_ancestor(target, index):
+def raw_ancestor(target, index, cache=None):
     visited = set()
     while target not in visited:
         visited.add(target)
@@ -128,14 +150,14 @@ def raw_ancestor(target, index):
             if expected is None:
                 return pc.get('trial_kind')!='fullpf_vap'
             return pc.get('trial_kind')=='fullpf_vap' and pc.get('projection')==expected
-        parent = find_by_hash(options,sha,valid_parent)
+        parent = find_by_hash(options,sha,valid_parent,cache)
         if parent is None:
             return None
         target = parent
     return None
 
 
-def raw_row(root):
+def raw_row(root,cache=None):
     summary = read(root/'summary.json')
     cfg = read(root/'config.json')
     if not summary or not cfg or cfg.get('trial_kind') in ('fullpf_vap','fullpf_vap_measurement'):
@@ -146,16 +168,18 @@ def raw_row(root):
             'stage':'raw','sector':'unrestricted','branch':str(cfg.get('seed',summary.get('seed','unknown'))),
             'direction':cfg.get('direction',summary.get('direction','up')),
             'optimizer':cfg.get('optimizer',summary.get('optimizer','unknown')),
-            'parameter_sha256':digest(root,summary),'run_dir':str(root),'measurement_dir':str(root)}
+            'parameter_sha256':digest(root,summary,cache=cache),'run_dir':str(root),'measurement_dir':str(root)}
 
 
-def collect(root,raw_roots=()):
+def collect(root,raw_roots=(),digest_cache=True):
     warnings,projected,raws = [],[],{}
+    cache={} if digest_cache else None
     index=defaultdict(list)
     # Index complete training states by parameter hash. Raw roots are optional:
     # the original source path recorded by run_fullpf_vap works by default.
+    root_summaries=list(root.rglob('summary.json'))
     for r in (root,*raw_roots):
-        for p in r.rglob('summary.json'):
+        for p in (root_summaries if r==root else r.rglob('summary.json')):
             d=p.parent
             c=read(d/'config.json')
             if c.get('trial_kind')=='fullpf_vap_measurement':
@@ -163,7 +187,7 @@ def collect(root,raw_roots=()):
             h=read(p).get('final_parameter_sha256')
             if h:
                 index[h].append(d)
-    for f in sorted(root.rglob('summary.json')):
+    for f in sorted(root_summaries):
         d=f.parent
         c=read(d/'config.json')
         if c.get('trial_kind')!='fullpf_vap_measurement':
@@ -177,7 +201,7 @@ def collect(root,raw_roots=()):
             tc=read(p/'config.json')
             return (tc.get('trial_kind')=='fullpf_vap' and tc.get('projection')==c.get('projection')
                     and same_model(model(c,z),model(tc,read(p/'summary.json'))))
-        target=find_by_hash([c.get('source_run'),d.parent/'target',*index.get(sha,())],sha,valid_target)
+        target=find_by_hash([c.get('source_run'),d.parent/'target',*index.get(sha,())],sha,valid_target,cache)
         if target is None:
             warnings.append(f'Unverified target, skipping: {d}')
             continue
@@ -194,8 +218,8 @@ def collect(root,raw_roots=()):
             continue
         sec=projection_label(tc['projection'])
         stage='VAP' if (meta.get('workflow_kind')=='all_sector_vap' or ts.get('steps_completed',tc.get('steps',0))>0) else 'PAV'
-        parent=raw_ancestor(target,index)
-        raw=None if parent is None else raw_row(parent)
+        parent=raw_ancestor(target,index,cache)
+        raw=None if parent is None else raw_row(parent,cache)
         if raw is None or not same_model(raw,m):
             warnings.append(f'Matching original unrestricted summary unavailable: {d}')
             raw=None
@@ -212,7 +236,7 @@ def collect(root,raw_roots=()):
     # start. Retain these for an honest lowest-energy unrestricted comparison.
     for r in raw_roots:
         for f in r.rglob('summary.json'):
-            item=raw_row(f.parent)
+            item=raw_row(f.parent,cache)
             if item is not None and any(same_model(item,p) for p in projected):
                 raws[str(f.parent.resolve())]=item
     best={}

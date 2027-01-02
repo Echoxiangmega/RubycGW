@@ -32,14 +32,14 @@ def level_signature(plan):
     return tuple((s['level'],s['momentum'].lower()!='off',group(s),bool(s['tr'])) for s in plan)
 
 
-def load_manifest(path):
+def load_manifest(path,cache=None):
     m=read(path)
     if not m.get('plan') or not m.get('records'):
         return None
     raw=Path(m['raw_dir'])
     rc=read(raw/'config.json'); rs=read(raw/'summary.json')
     md=model(rc,rs)
-    if not rc or not rs or digest(raw,rs,verify=True)!=m.get('raw_parameter_sha256'):
+    if not rc or not rs or digest(raw,rs,verify=True,cache=cache)!=m.get('raw_parameter_sha256'):
         raise ValueError('Raw ancestor missing or hash invalid')
     stage_plan=m['plan']
     levels=['raw']+[s['level'] for s in stage_plan]
@@ -50,7 +50,7 @@ def load_manifest(path):
             raise ValueError('Broken staged parameter ancestry')
         run=Path(r['run_dir']); report=read(run/'summary.json'); cfg=read(run/'config.json')
         sha=r['parameter_sha256']
-        if digest(run,report,verify=True)!=sha or not same_model(md,model(cfg,report)):
+        if digest(run,report,verify=True,cache=cache)!=sha or not same_model(md,model(cfg,report)):
             raise ValueError('Saved staged parameters or model differ from manifest')
         if i:
             spec=stage_plan[i-1]
@@ -283,10 +283,10 @@ def main(argv=None):
     dest.mkdir(parents=True,exist_ok=True)
     with (dest/'.collect.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        groups=defaultdict(list);warnings=[]
+        groups=defaultdict(list);warnings=[];digest_cache={}
         for file in sorted(root.rglob('symmetry_stages.json')):
             try:
-                w=load_manifest(file)
+                w=load_manifest(file,digest_cache)
                 if w:
                     r=w['rows'][0]
                     groups[(model_key(r),w['signature'],float(r['V']))].append(w)
