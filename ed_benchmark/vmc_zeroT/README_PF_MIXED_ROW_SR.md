@@ -79,3 +79,40 @@ python -u ed_benchmark/vmc_zeroT/benchmark_pf_mixed_row.py \
 
 This benchmark replays identical initial parameters and chain RNG for each
 mode; it does not measure long-run convergence or Monte Carlo autocorrelation.
+
+## 288-site raw late-budget follow-up
+
+With the same three threads, geometry and couplings, using Nf=88,
+16384 samples and a PS-CO-even seed (32 chains, micro=120, burn=6,
+thin=1), the automatic solver chose parameter-space CG. The two
+matched A/B/C then C/B/A repetitions measured:
+
+| row rank | mixed iterations | median full step (s) | median SR (s) |
+| ---: | ---: | ---: | ---: |
+| 64 | 0 | 127.36 | 79.03 |
+| 256 | 0 | 113.77 | 67.15 |
+| 256 | 200 | 94.47 | 49.08 |
+
+The combination was 1.35x for the measured full raw iteration and
+1.61x for SR. All six sampled energies, occupations and RNG endpoints
+were identical; the requested shift was 0.05, all residuals below
+1e-6 and the largest accepted parameter-update L2 difference relative
+to the rank-64 solve was 9.86e-7. The cumulative process RSS peaked at
+about 4.14 GiB for these mixed runs. The raw evidence is
+`reference_results/pf_mixed_row_20270102/288_psco_16384.json`.
+
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_mixed_dual.py \
+    --output results/benchmark_288_psco_16384.json --sites 288 \
+    --samples 16384 --seed ps_co_even --passes 2 \
+    --modes 64:0:0 256:0:0 256:200:0
+```
+
+For a new 288-site run that alternates large and smaller raw sample
+budgets, the optional `RAW_SR_MIXED_DUAL=1` from
+`README_PF_MIXED_DUAL_SR.md` can be used along with the row settings:
+when the sample space is smaller the guarded compact sample factor
+has priority, and when the parameter space is smaller the row solver
+uses its guarded mixed warm start. If the mixed direct factor fails,
+the pre-existing sample solver settings govern the fallback; actual
+factor use and residual should be checked in the trace.
