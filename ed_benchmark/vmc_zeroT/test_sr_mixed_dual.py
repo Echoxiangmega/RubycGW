@@ -46,3 +46,42 @@ def test_dual_flag_accuracy_guard_and_default():
     p=argparse.ArgumentParser();add_options(p)
     a=resolved(vars(p.parse_args(['--sr-mixed-dual'])))
     assert '--sr-mixed-dual' in train_args(a,dict(steps=1,momentum='gamma',point='A1',tr=False,phase=0),'raw','out',1)
+
+
+def test_mixed_dual_tiled_compact_gram():
+    rng=np.random.default_rng(349)
+    z=(rng.normal(size=(192,402))+1j*rng.normal(size=(192,402)))/8.
+    j=rng.normal(size=(len(z),4))/8.
+    for d,complex_layout in ((PfDesign(z.copy(),j,200),True),(RealTRDesign(z.copy(),j,200),False)):
+        f=rng.normal(size=d.shape[0]);g=d.T@f
+        p=len(g);m=len(z);nj=j.shape[1]
+        base=(d.nbytes+(16 if complex_layout else 8)*m*m+32*m*nj+16*nj*nj+64*p)
+        src=d.z if complex_layout else d.x
+        full=base+.5*d.nbytes
+        limited=(base+.5*d.j.nbytes+128*m*(8 if complex_layout else 4))/2**20
+        x,t=mixed_dual_direction(d,g,f,.05,tol=1.e-8,max_mib=limited)
+        y,u=mixed_dual_direction(d,g,f,.05,tol=1.e-8,max_mib=full/2**20+1.)
+        assert 64<=t['sr_mixed_dual_tile_columns']<src.shape[1]
+        assert u['sr_mixed_dual_tile_columns']==src.shape[1]
+        assert t['sr_mixed_dual_memory_bound_bytes']<=limited*2**20+1
+        assert t['sr_fixed_shift_relative_residual']<=1.002e-8
+        assert u['sr_fixed_shift_relative_residual']<=1.002e-8
+        np.testing.assert_allclose(x,y,rtol=3e-6,atol=2e-7)
+
+
+def test_wide_holomorphic_checked_cg_pilot():
+    rng=np.random.default_rng(515)
+    z=(rng.normal(size=(24,144))+1j*rng.normal(size=(24,144)))/4.
+    d=PfDesign(z,rng.normal(size=(24,4))/4.,140)
+    f=rng.normal(size=d.shape[0]);g=d.T@f
+    from unrestricted_ansatz import _wide_pf_sample_pilot
+    assert _wide_pf_sample_pilot(d,82671,16384)
+    assert not _wide_pf_sample_pilot(d,20463,4096)
+    assert not _wide_pf_sample_pilot(d,82671,4096)
+    # Force the large-layout dispatch rule on a tiny numerical unit fixture.
+    with patch('unrestricted_ansatz._wide_pf_sample_pilot',return_value=True), patch('unrestricted_sr.mixed_dual_direction',side_effect=AssertionError('wide easy design should avoid full Gram')):
+        u,i=sr_direction(d,g,shift=.05,tol=1.e-6,solver='auto',dual_max_rows=1,
+            sample_force=f,mixed_dual=True,mixed_until=200,
+            maxiter=100,precondition_rank=16,mixed_max_mib=64)
+    assert i['sr_mixed_dual_fallback']=='wide_holomorphic_exact_pilot'
+    assert i['sr_fixed_shift_relative_residual']<=1.002e-6 and i['sr_shift_effective']==.05

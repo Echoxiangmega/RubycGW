@@ -99,7 +99,7 @@ def _single_precision_sample_products(design, rank, max_mib):
 
 
 def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
-                        maxiter=100, rank=64, progress=None, mixed_until=0, mixed_max_mib=None):
+                        maxiter=100, rank=64, progress=None, mixed_until=0, mixed_max_mib=None, iteration_limit=None):
     """Exact ridge SR through sample CG with a column-block preconditioner.
 
     Solve (R R.T + shift I)y=f, x=R.T y, only when R.T f=g.
@@ -113,6 +113,8 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     """
     if not isinstance(mixed_until,(int,np.integer)) or not 0<=mixed_until<=3*maxiter:
         raise ValueError('Early mixed SR iterations must be in [0,3*maxiter]')
+    if iteration_limit is not None and (not isinstance(iteration_limit,(int,np.integer)) or iteration_limit<1):
+        raise ValueError('Invalid sample CG pilot limit')
     if np.iscomplexobj(design) or shift <= 0 or rank < 1:
         raise ValueError('Sample CG requires real derivatives, positive shift and rank')
     force = np.asarray(sample_force)
@@ -185,7 +187,8 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     hard_budget = 6*maxiter
     extended = False
     extension_residual = None
-    for iteration in range(1,hard_budget+1):
+    loop_limit=hard_budget if iteration_limit is None else min(hard_budget,iteration_limit)
+    for iteration in range(1,loop_limit+1):
         approximate=mixed is not None and iteration<=mixed_until
         if approximate:
             with np.errstate(over='ignore',invalid='ignore'):
@@ -204,7 +207,7 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
         y += alpha*search
         residual_sample -= alpha*product
         if progress:progress(iteration,float('inf'),f'sample SR CG iterations={iteration}')
-        checkpoint = iteration in (1,maxiter,base_budget,5*maxiter,hard_budget)
+        checkpoint = iteration in (1,maxiter,base_budget,5*maxiter,hard_budget,loop_limit)
         check = iteration%8==0 or checkpoint
         if check:
             # R.T times the maintained sample residual is a cheap
@@ -307,28 +310,44 @@ def mixed_dual_direction(design, gradient, force, shift, tol=1.e-6,
     m=len(design.z) if complex_layout else len(design)
     # Original compact design, single-precision copy, two Gram buffers,
     # BLAS/factor scratch and the small Jastrow Woodbury correction.
-    mem=(1.5*design.nbytes+(16 if complex_layout else 8)*m*m+
-         32*m*nj+16*nj*nj+64*p)
+    base_mem=(design.nbytes+(16 if complex_layout else 8)*m*m+
+              32*m*nj+16*nj*nj+64*p)
+    mem=base_mem+.5*design.nbytes
+    source=design.z if complex_layout else design.x
+    dtype=np.complex64 if complex_layout else np.float32
+    # When a second full Jacobian would breach the requested memory limit,
+    # accumulate the SAME compact Gram in contiguous column tiles. This
+    # uses more BLAS calls but avoids keeping another multi-GiB design.
+    # No column is removed or downsampled; the final residual is still
+    # checked with the original FP64 operator.
+    tile=source.shape[1]
     if max_mib is not None and mem>max_mib*2**20:
-        raise MemoryError('Mixed direct SR exceeds max-mib')
+        room=max_mib*2**20-base_mem-.5*design.j.nbytes
+        width=int(room//(m*np.dtype(dtype).itemsize))
+        tile=min(tile,2048,width)
+        if tile<min(64,source.shape[1]):
+            raise MemoryError('Mixed direct SR exceeds max-mib')
+        mem=base_mem+.5*design.j.nbytes+m*tile*np.dtype(dtype).itemsize
     start=time.perf_counter()
     if progress:progress(0,1,'mixed compact sample-space factor')
     with np.errstate(over='ignore',invalid='ignore'):
         j=design.j.astype(np.float32)
-        if complex_layout:
-            z=design.z.astype(np.complex64)
-            if not np.isfinite(z).all() or not np.isfinite(j).all():
+        if not np.isfinite(j).all():
+            raise FloatingPointError('Nonfinite single-precision SR design')
+        gram=None
+        product=cherk if complex_layout else ssyrk
+        for start_col in range(0,source.shape[1],tile):
+            x=np.ascontiguousarray(source[:,start_col:start_col+tile],dtype=dtype)
+            if not np.isfinite(x).all():
                 raise FloatingPointError('Nonfinite single-precision SR design')
-            gram=cherk(1.,z.T,trans=2,lower=1)
-            del z
-        else:
-            x=design.x.astype(np.float32)
-            if not np.isfinite(x).all() or not np.isfinite(j).all():
-                raise FloatingPointError('Nonfinite single-precision SR design')
-            gram=ssyrk(1.,x.T,trans=1,lower=1)
+            trans=2 if complex_layout else 1
+            if gram is None:
+                gram=product(1.,x.T,trans=trans,lower=1)
+            else:
+                gram=product(1.,x.T,beta=1.,c=gram,trans=trans,lower=1,overwrite_c=True)
             del x
-            if nj:
-                gram=ssyrk(1.,j.T,beta=1.,c=gram,trans=1,lower=1,overwrite_c=True)
+        if not complex_layout and nj:
+            gram=ssyrk(1.,j.T,beta=1.,c=gram,trans=1,lower=1,overwrite_c=True)
         gram.flat[::m+1]+=np.float32(shift)
     if not np.isfinite(gram).all():
         raise FloatingPointError('Nonfinite mixed direct SR Gram')
@@ -362,6 +381,7 @@ def mixed_dual_direction(design, gradient, force, shift, tol=1.e-6,
                 sr_mixed_dual_setup_seconds=setup,sr_mixed_dual_seconds=time.perf_counter()-start,
                 sr_mixed_dual_refinements=len(errors),sr_mixed_dual_error_history=errors,
                 sr_mixed_dual_memory_bound_bytes=int(mem),
+                sr_mixed_dual_tile_columns=int(tile),
                 cg_iterations=0,cg_info=0,cg_solver_info=0,cg_first_info=0,cg_retried=False,
                 cg_relative_residual=error,cg_first_relative_residual=errors[0],
                 sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,

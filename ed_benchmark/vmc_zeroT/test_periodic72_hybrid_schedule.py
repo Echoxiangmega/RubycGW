@@ -57,3 +57,15 @@ class HybridSchedule(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+def test_raw_memory_upper_bound_warns_on_full_large_seed():
+    from periodic72_hybrid_schedule import raw_design_upper_bound
+    plan=dict(steps=200,phase_switches=[20,80,150],phase_samples=[2048,4096,8192,16384])
+    assert raw_design_upper_bound(plan,288*287//2,4,7,3)>8*2**30
+    assert raw_design_upper_bound(plan,10224,4,7,3)<8*2**30
+    # In a tiny schedule, skipped phases never enter the budget.
+    plan=dict(steps=1,phase_switches=[0,0,0],phase_samples=[65536,65536,65536,1024])
+    assert raw_design_upper_bound(plan,100,2,4,3)==16*106*1027
+    plan=dict(steps=0,phase_switches=[0,0,0],phase_samples=[65536]*4)
+    assert raw_design_upper_bound(plan,100,2,4,3)==0

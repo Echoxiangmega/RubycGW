@@ -709,6 +709,12 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
                      'derivative_block_bytes':peak_block,'gradient_bytes':grad.nbytes}
 
 
+def _wide_pf_sample_pilot(jac,p,rows):
+    """Conservative region where a large complex Gram may be wasteful."""
+    from fullpf_sr import PfDesign
+    return isinstance(jac,PfDesign) and p>=40000 and rows>=8192 and p>=2.5*rows
+
+
 def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                  solver='cg',dual_max_rows=2048,progress=None,sample_force=None,
                  preconditioner='auto',precondition_rank=64,mixed_until=0,mixed_max_mib=None,
@@ -767,7 +773,22 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
     mixed_dual_fallback = 'not_eligible_for_sample_factor' if mixed_dual else None
     if mixed_dual and sample_force is not None and rows<p and rows>dual_max_rows:
-        from unrestricted_sr import mixed_dual_direction
+        from unrestricted_sr import mixed_dual_direction,sample_cg_direction
+        # A wide holomorphic Jacobian can have a very well-conditioned
+        # sample-space system. Building its entire Gram would then cost
+        # far more than solving it. Try a bounded exact CG pilot only
+        # for this layout; the same original residual is mandatory.
+        wide_pilot=_wide_pf_sample_pilot(jac,p,rows)
+        if wide_pilot:
+            try:
+                direction,info=sample_cg_direction(jac,gradient,sample_force,shift,tol,maxiter,
+                    precondition_rank,progress,iteration_limit=min(96,maxiter))
+                info.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback='wide_holomorphic_exact_pilot',
+                    sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
+                    sr_mixed_skip_reason='wide_holomorphic_exact_pilot')
+                return direction,info
+            except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError,TypeError):
+                if progress:progress(0,1,'Wide exact SR pilot did not converge; trying mixed factor')
         try:
             return mixed_dual_direction(jac,gradient,sample_force,shift,tol,mixed_max_mib,
                                         progress=progress)

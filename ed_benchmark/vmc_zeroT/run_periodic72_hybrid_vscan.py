@@ -77,6 +77,14 @@ def restricted_stage(a,full,p,tp,cfg,stage,source,physical,steps,level,seed,raw_
     if source is not None and vap.digest(np.load(source/'final_params.npz')['theta'])!=parent_sha:
         raise ValueError('Restricted source does not match expanded starting parameters')
     v=namespace(a,level,steps,seed)
+    if level=='raw' and raw_plan is not None and not v.sr_scratch_dir:
+        estimate=raw_schedule.raw_design_upper_bound(raw_plan,p.norb if tied else full.norb,
+                                                     full.nb,full.nj,full.pf_threads)
+        if estimate>v.max_mib*2**20:
+            print(f'[memory] raw compact derivative upper bound {estimate/2**30:.2f} GiB '
+                  f'exceeds MAX_MIB={v.max_mib} MiB on this {"tied" if tied else "unrestricted"} seed. '
+                  'Unique draws may be fewer; budget a larger allocation/MAX_MIB or local SR_SCRATCH_DIR '
+                  'before reaching the largest raw training stage.',flush=True)
     identity=dict(model=cfg,full_projection=physical.description(),
         quotient_images=len(sec.coeff),parent_sha=parent_sha,training=vars(v))
     raw_order_count=getattr(a,'raw_order_samples',None) or a.opts['order_samples']

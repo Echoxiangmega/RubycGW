@@ -192,3 +192,71 @@ python -u ed_benchmark/vmc_zeroT/benchmark_pf_latest_raw_matched.py \
 ```
 See `reference_results/pf_mixed_dual_20270102/latest_raw_matched.jsonl`
 and `launcher_288_raw_only.csv`.
+
+## Large-design memory and avoidance of unnecessarily expensive factors
+
+For an already enabled mixed-dual route, if the full float32 compact copy
+would exceed MAX_MIB but the original compact matrix, Gram and a column
+tile fit, form the SAME sample Gram by contiguous column tiles. This
+keeps every parameter and sample and checks against the original double
+operator. It does not force the mixed factor when the memory bound
+cannot fit a useful tile. Per-step trace records
+`sr_mixed_dual_tile_columns` and the conservative memory bound.
+
+A useful negative result: the actual unrestricted 288-site, Nf=88,
+8192-sample raw matrix (82671 real parameters, 8192 unique roots) occupies
+5.046 GiB. A full mixed factor would need a conservative 8781 MiB,
+whereas a 2048-column tiled factor fits within 8192 MiB. But the exact
+sample CG for this well-conditioned matrix converges in 32 iterations
+(10.16 s in this replay), and the tiled factor took 67.33 s! A lower
+memory footprint is not a speedup by itself.
+
+The production mixed-dual dispatcher therefore first tries a bounded
+EXACT sample CG solve for wide holomorphic designs: at least 40000
+parameters, at least 8192 real sample rows and parameter/row ratio >=2.5.
+The pilot runs up to 96 iterations with the original residual/shift
+check; if it converges, no extra Gram or float32 copy is allocated.
+Otherwise the guarded mixed factor remains eligible, followed by the
+original fallback on failure. Smaller or real-TR layouts are not
+subjected to this pilot. The default (mixed dual off) remains unchanged.
+
+For the actual unrestricted 288-site fixture, two reversed-order pairs
+gave exact CG 13.045 s median vs wide pilot 13.030 s. Both used 32
+iterations, the same direction exactly, shift .05, residual 9.793e-7.
+The trace records `sr_mixed_dual_fallback=wide_holomorphic_exact_pilot`.
+This avoids triggering the much slower full/tiled factor on these easy
+unrestricted random seeds; it does not claim that all full-space states
+are equally conditioned.
+
+The tiled factor itself was verified on the real-TR 144-site, 8192-sample,
+96-image gauge-refined reference pool (4584 unique roots). Full factor
+conservative memory 1243.59 MiB, tiled factor under a forced 901.275 MiB
+budget using 1024-column tiles, median SR 3.001 vs 3.048 s (original
+CG 3.936 s), original residual 4.18e-7 vs 6.78e-7. Thus tiling primarily
+extends memory eligibility with no loss of accuracy, not a general
+speed claim. Eleven selected SR tests pass (including limited memory,
+real and complex tiling, wide pilot, original residual acceptance and
+fallback).
+
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_tiled_dual.py . \
+    --output results/tiled144.json --samples 8192
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_wide_dual_pilot.py . \
+    --output results/wide288.json --samples 8192
+```
+
+Actual replay JSONs are in `reference_results/pf_dual_memory_20270103/`.
+
+### Raw sample budget warning
+
+A 288-site unrestricted random seed and a 72-tied seed have very
+different derivative memory. For the former, 16384 unique training
+roots alone require about 10.1 GiB compact FP64 storage, before solver
+scratch. The raw scheduler now prints a conservative upper-bound
+warning if an actually used phase could exceed MAX_MIB with no local
+SR scratch. This is diagnostic only: it neither reduces the sample
+budget nor changes a stage identity or refuses a potentially viable
+pool (unique draws can be fewer than requested).
+Use a suitable actual Slurm memory allocation and MAX_MIB, or a
+local sufficiently large SSD SR_SCRATCH_DIR. Do not treat MAX_MIB
+as a Slurm memory request; do not assume all random seeds are tied.

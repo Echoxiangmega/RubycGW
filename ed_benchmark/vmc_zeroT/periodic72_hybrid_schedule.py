@@ -84,3 +84,18 @@ def phase(p,i):
     # Exactly the old geometric decay for ordinary budgets. If a short stage
     # contains <5 steps, use one subdivision per step rather than skip rates.
     return decay_training_phase(dict(p,lr_decay_parts=min(p['lr_decay_parts'],edges[index+1]-edges[index])),i)
+
+
+def raw_design_upper_bound(plan,norb,nb,nj,workers=1):
+    """Upper bound for raw compact complex derivative workspace, in bytes.
+
+    Raw identity sampling can have fewer unique configurations than the
+    requested draws. This is a conservative warning, not a rejection
+    or a change to the requested sample counts.
+    """
+    if not plan['steps']:
+        return 0
+    switches=[0,*plan['phase_switches'],plan['steps']]
+    used=[n for i,n in enumerate(plan['phase_samples']) if switches[i+1]>switches[i]]
+    m=max(used,default=0)
+    return 16*(norb+nb+nj)*(m+workers) if m else 0
