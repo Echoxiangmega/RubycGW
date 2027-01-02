@@ -442,7 +442,7 @@ def _parameter_selected_rows(design, ids):
 
 
 def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
-                               rank=64, max_mib=None, progress=None, x0=None, mixed_until=0):
+                               rank=64, max_mib=None, progress=None, x0=None, mixed_until=0, refine_mixed=True):
     """Exact fixed-shift parameter CG with a small row-block preconditioner.
 
     S = D.T D. Keep the selected high-norm rows R exactly in the
@@ -501,6 +501,7 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
     used_warm=False
     mixed_retry=False
     mixed_used=0; mixed_skip=None; mixed_bytes=0; mixed_residual=None
+    refinement_used=0; refinement_residual=None; refinement_accepted=False
     # Inexact products are permitted only to propose a warm start. The
     # final solve and all acceptance checks use the original double design.
     if mixed_until:
@@ -521,12 +522,31 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
                               M=M,x0=x0,rtol=tol,atol=0.,maxiter=mixed_until,
                               callback=warm_callback)
                     norm=max(1.e-30,np.linalg.norm(gradient))
-                    mixed_residual=float(np.linalg.norm(mv(warm)-gradient)/norm)
+                    defect=gradient-mv(warm)
+                    mixed_residual=float(np.linalg.norm(defect)/norm)
                     original_residual=(float(np.linalg.norm(mv(x0)-gradient)/norm)
                                        if x0 is not None else 1.)
                     if np.isfinite(mixed_residual) and mixed_residual<original_residual:
                         x0=warm
                         used_warm=True
+                        # Correct the ORIGINAL double residual using the
+                        # inexpensive mixed operator only as an approximate
+                        # inverse. The residual itself is never rounded to
+                        # single precision. A loose relative correction is
+                        # enough once the first warm start is close.
+                        if refine_mixed and mixed_until>=100 and 10*tol < mixed_residual <= 1.e-2:
+                            correction_tol=min(.25,max(.005,.5*tol/mixed_residual))
+                            def refinement_callback(_):
+                                nonlocal refinement_used
+                                refinement_used+=1
+                            correction,_=cg(LinearOperator((p,p),matvec=approx,dtype=float),defect,
+                                M=M,rtol=correction_tol,atol=0.,maxiter=min(mixed_until,2*maxiter),
+                                callback=refinement_callback)
+                            proposal=warm+correction
+                            refinement_residual=float(np.linalg.norm(mv(proposal)-gradient)/norm)
+                            if np.isfinite(refinement_residual) and refinement_residual<mixed_residual:
+                                x0=proposal
+                                refinement_accepted=True
                     else:
                         mixed_skip='warm_start_residual_not_improved'
                 except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError):
@@ -563,5 +583,8 @@ def parameter_row_cg_direction(design, gradient, shift, tol=1.e-6, maxiter=100,
         info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=mixed_used,
                     sr_mixed_precision_bytes=mixed_bytes,sr_mixed_skip_reason=mixed_skip,
                     sr_mixed_warm_residual=mixed_residual,sr_mixed_seconds=mixed_seconds,
-                    sr_mixed_exact_retry=mixed_retry,sr_mixed_warm_accepted=used_warm)
+                    sr_mixed_exact_retry=mixed_retry,sr_mixed_warm_accepted=used_warm,
+                    sr_mixed_refinement_iterations=refinement_used,
+                    sr_mixed_refinement_residual=refinement_residual,
+                    sr_mixed_refinement_accepted=refinement_accepted)
     return direction,info

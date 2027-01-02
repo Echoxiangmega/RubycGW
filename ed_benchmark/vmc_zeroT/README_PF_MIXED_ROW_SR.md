@@ -116,3 +116,66 @@ has priority, and when the parameter space is smaller the row solver
 uses its guarded mixed warm start. If the mixed direct factor fails,
 the pre-existing sample solver settings govern the fallback; actual
 factor use and residual should be checked in the trace.
+
+## Guarded second mixed correction (2027-01-03)
+
+On a large parameter-space solve, the first FP32 warm start can have an
+original residual around 1e-4 even after 200 iterations. Instead of
+immediately doing a large number of double matvecs, form the defect of
+the **original FP64 normal equation**. A bounded loose mixed CG solve
+on that defect proposes a correction. Accept it as a new warm start
+only if it actually reduces the original residual. The final exact CG,
+original fixed-shift check and retry from the original initial vector
+are unchanged. No sample, parameter or sector is omitted.
+
+The new route applies only with mixed iterations already enabled
+(at least 100), residual >10 times the requested tolerance and <=.01.
+Near-converged warm starts use the existing exact final CG, avoiding
+extra work on the smaller 144-site case. The correction takes at most
+min(mixed iterations, 2*CG maxiter) additional mixed iterations.
+Trace columns report its iterations, original residual and whether
+it was accepted. No new launcher flag is required.
+
+Actual periodic72 raw 288-site, Nf=88, PS-CO-even, 16384 samples,
+32 chains, micro=120, 3 PF/BLAS threads, rank256, mixed200, shift=.05:
+
+| Same fixed FP64 design | Existing mixed warm start | With residual correction |
+| --- | ---: | ---: |
+| SR median wall (s) | 50.27 | 37.79 |
+| Exact CG iterations | 199 | 0 |
+| Original relative residual | 9.90e-7 | 9.41e-7 |
+
+The tested 144-site 8192-sample pool already had a mixed warm residual
+3.82e-6 and no reliable speed advantage from forcing another correction;
+the new production guard skips it. Rank512 and mixed300 options were
+also compared, but rank256/mixed200 remains a good general setting.
+
+A separate two-pair AB/BA matched **full raw step** compared the previous
+implementation (4f53b86) and this correction with exactly the same new
+solver flags, sample pool and initial PF parameters:
+
+| | Previous | With correction |
+| --- | ---: | ---: |
+| Full step median (s) | 98.60 | 81.50 |
+| SR median (s) | 50.40 | 37.01 |
+| CPU seconds | 283.02 | 233.08 |
+
+The additional full-step speedup is 1.21x (SR 1.36x) on this case,
+not on every stage or a whole V scan. Sampled energy and every chain
+endpoint/RNG hash agreed exactly, updates differ in L2 by 5.35e-9;
+both shifts .05 and both original residuals <1e-6. Four selected SR
+unit tests passed, including forced residual correction, bad warm
+trajectory exact retry, and memory fallback.
+
+Reproduce the fixed design and full step on the specified checkouts:
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_row_refinement.py . \
+    results/row_refine.json --sites 288 --samples 16384 --seed ps_co_even \
+    --modes mixrow256:200:0 mixrow256:200:1 mixrow256:200:1 mixrow256:200:0
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_row_refinement_step.py \
+    results/row_refine_full.jsonl --base /path/to/4f53b86-checkout \
+    --new /path/to/new-checkout --cache /path/to/numba-cache \
+    --cases 288/16384/ps_co_even --pairs 2
+```
+Raw evidence and rank/mixed-budget checks are stored under
+reference_results/pf_row_refinement_20270103/.
