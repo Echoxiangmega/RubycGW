@@ -225,7 +225,7 @@ def _walk(s, constant, inverse, forward, coeff, real, start, logs,
 
 @jit
 def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
-                   boundaries,burn,thin,frames,global_filter,local_filter,lazy=False):
+                   boundaries,burn,thin,frames,global_filter,local_filter,lazy=False,table=None):
     """One-image identity projector: the outer correction is exactly one.
 
     Preserve the same proposal boundaries and sorting as the general
@@ -233,6 +233,7 @@ def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
     segments and evaluate signed amplitudes only at saved frames. The
     original accepted-move rebuild/residual clocks are retained.
     """
+    _check_image_table(s,table)
     x = start.copy()
     saved = np.empty((frames,len(x)),np.int64)
     amplitudes = np.empty((frames,1),np.complex128)
@@ -243,7 +244,7 @@ def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
         sl = slice(boundaries[step],boundaries[step+1])
         length = sl.stop-sl.start
         result,last = _chain_segment(s,x,slots[sl],empties[sl],glob[sl],repl,
-                 logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,last,lazy)
+                 logu[sl],length,0,1,1,False,balance[sl],global_filter,local_filter,last,lazy,table)
         inner += result[2]
         screened += result[10]
         y = result[1]
@@ -254,7 +255,7 @@ def _walk_identity(s,constant,start,logs,slots,empties,glob,repl,logu,balance,
         if step >= burn and (step+1-burn)%thin == 0:
             k = (step+1-burn)//thin-1
             if dirty:
-                logs = _root_logs(s,x.reshape(1,-1),constant)
+                logs = _root_logs(s,x.reshape(1,-1),constant,table)
                 if not np.isfinite(logs[0]):
                     raise FloatingPointError('Raw sampler reached a node')
                 dirty = False
@@ -341,22 +342,25 @@ class ProjectedSampler:
         micro = 1 if self.direct else self.micro
         bounds, warm, stride = correction_schedule(burn,thin,frames,micro,self.correction_span)
         tests = len(bounds)-1
-        visits = tests*self.chains*len(sec.coeff) if len(sec.coeff)>1 else 0
-        table = image_table(s,visits)
         rng = self.rng
         slots, empty, glob, repl, logu = proposals(rng,self.chains,steps*micro,
             self.trial.g.Ns,self.trial.nf,self.global_probability)
+        identity = (not self.direct and not sec.real and len(sec.coeff)==1
+                    and sec.coeff[0]!=0 and np.array_equal(sec.forward[0],np.arange(self.trial.g.Ns)))
+        # Share the fixed-theta orbital table with raw full proposals.
+        # Keep the existing projected inner-chain path (no table there).
+        visits=(samples+len(repl) if identity else
+                (tests*self.chains*len(sec.coeff) if len(sec.coeff)>1 else 0))
+        table=image_table(s,visits)
         bal = balance_choices(rng,slots.shape,self.balanced_probability,self.global_probability)
         pick = rng.random((self.chains,tests))
         outer = np.log(rng.random((self.chains,tests)))
-        identity = (not self.direct and not sec.real and len(sec.coeff)==1
-                    and sec.coeff[0]!=0 and np.array_equal(sec.forward[0],np.arange(self.trial.g.Ns)))
         def run(i):
             if identity:
                 return _walk_identity(s,prep.jconstant,self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],bounds,warm,stride,frames,
                          getattr(self.trial,'global_filter',False),getattr(self.trial,'local_filter',False),
-                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40))
+                         getattr(self.trial,'pf_lazy_moves',self.trial.nf>=40),table)
             return _walk(s,prep.jconstant,sec.inverse,sec.forward,sec.coeff,sec.real,
                          self.occ[i],logs[i],slots[i],empty[i],glob[i],repl,
                          logu[i],bal[i],pick[i],outer[i],bounds,warm,stride,frames,

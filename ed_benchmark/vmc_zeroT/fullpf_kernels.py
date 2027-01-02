@@ -768,9 +768,9 @@ def balance_choices(rng, shape, probability, global_probability):
 @jit
 def _chain(s, start, slots, empties, global_ids, replacements, logu,
            sweep_size, burn, thin, frames, dense, balance=None, global_filter=False,
-           local_filter=False,lazy=False):
+           local_filter=False,lazy=False,table=None):
     result,_ = _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
-                            sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,None,lazy)
+                            sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,None,lazy,table)
     return result
 
 
@@ -825,7 +825,7 @@ def _local_rows(s,x,r,y,ry,filled,slot,changes=None):
 @jit
 def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
                    sweep_size,burn,thin,frames,dense,balance,global_filter,local_filter,
-                   resume=None,lazy=False):
+                   resume=None,lazy=False,table=None):
     # The caller may retain the most recent accepted endpoint *within*
     # one fixed-theta walk. Particle labels change on sorting the physical
     # configuration. Permute both indices of both skew matrices together.
@@ -857,7 +857,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             since = steps
             reused = True
     if not reused:
-        a = _matrix(s, x, r)
+        a = _matrix(s, x, r,None,table)
         logabs,inv,safe = _rebuild(a)
         lp = logabs + _jastrow(s,x)
     if not np.isfinite(lp):
@@ -867,6 +867,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
     rebuilds -= int(reused)
     work = _move_workspace(len(x),len(s[0]))
     changes = work[3],work[4]
+    trial_a=np.empty((0,0),np.complex128)
     for step in range(len(slots)):
         gi = global_ids[step]
         balanced, idle = False,False
@@ -910,7 +911,7 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             full = not np.isfinite(delta) or abs(ratio) < 1.e-10
         if full:
             fallbacks += int(gi < 0)
-            trial_a = _matrix(s, y, ry)
+            trial_a = _matrix(s, y, ry,None,table)
             if gi >= 0 and not dense and safe:
                 logabs = _global_logabs(trial_a)
             else:
@@ -930,7 +931,9 @@ def _chain_segment(s,start,slots,empties,global_ids,replacements,logu,
             since += 1
             lp += delta
             if full or since >= 32 or not _commit_move(a, inv, ids, vals, counts, d, small, wt, since % 8 == 0,lazy):
-                a = _matrix(s, x, r)
+                # A nonempty fixed-theta table makes the complete
+                # proposal matrix exactly the rebuild matrix.
+                a = trial_a if full and table is not None and len(table) else _matrix(s, x, r,None,table)
                 logabs,inv,safe = _rebuild(a)
                 lp = logabs + _jastrow(s,x)
                 since = 0
@@ -990,11 +993,15 @@ def draw(sampler, theta, samples, burn, thin, progress=None, dense=False):
         getattr(trial, 'global_probability', .05))
     balance = balance_choices(sampler.rng,slots.shape,getattr(trial,'balanced_probability',0.),
                               getattr(trial,'global_probability',.05))
+    # For larger roots prefer the small five-neighborhood cache; the
+    # full table competes with the hot inverse/backflow work in LLC.
+    available=5*16*len(s[0])**2 if len(s[0])>=288 else None
+    table=image_table(s,len(repl),available)
     def run(b):
         return _chain(s, sampler.occ[b], slots[b], empties[b], glob[b], repl, logu[b],
                       sampler.sweep_size, burn, thin, frames, dense, balance[b],
                       getattr(trial,'global_filter',False),getattr(trial,'local_filter',False),
-                      getattr(trial,'pf_lazy_moves',trial.nf>=40))
+                      getattr(trial,'pf_lazy_moves',trial.nf>=40),table)
     results = _map(run, list(range(chains)), trial.pf_threads)
     sampler.occ = np.stack([r[1] for r in results])
     accepted, accepted_global, ratios, builds, fallbacks, nbal, abal, stuck, screened = np.sum(
