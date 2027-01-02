@@ -135,7 +135,8 @@ def step(t,theta,chain,v,a,burn,iteration,restriction=None):
                               solver='auto',dual_max_rows=a.dual_rows,sample_force=f,
                               precondition_rank=getattr(a,'sr_precondition_rank',64),
                               mixed_until=getattr(a,'sr_mixed_iterations',0),mixed_max_mib=a.max_mib,
-                              parameter_row_rank=getattr(a,'sr_parameter_row_rank',0))
+                              parameter_row_rank=getattr(a,'sr_parameter_row_rank',0),
+                              mixed_dual=getattr(a,'sr_mixed_dual',False))
         if not np.isfinite(d).all() or g@d < 0:
             raise FloatingPointError('Invalid projected SR direction')
         delta = -a.lr*d
@@ -362,6 +363,8 @@ def run(a):
         signature.pop('control_subset_samples',None);signature.pop('control_subset_sigma',None)
     if not signature.get('control_subset_progressive',False):signature.pop('control_subset_progressive',None)
     if not signature.get('sr_parameter_row_rank',0):signature.pop('sr_parameter_row_rank',None)
+    if not signature.get('sr_mixed_dual',False):signature.pop('sr_mixed_dual',None)
+    else:signature['sr_mixed_dual_max_mib']=a.max_mib
     if not signature.get('sr_mixed_iterations',0):signature.pop('sr_mixed_iterations',None)
     else:signature['sr_mixed_max_mib']=a.max_mib
     if not signature.get('sector_jitter',0.):
@@ -490,6 +493,7 @@ def main(argv=None):
     p.add_argument('--control-subset-progressive',action='store_true',help='Optional nested two-look candidate gate with full-pool old energies')
     p.add_argument('--overlap-fraction',type=float,default=0.,help='Early overlap-only trust-region fraction before final energy control')
     p.add_argument('--optimal-tr-phase',action='store_true',help='Estimate optimal real component from exact complex energy pool')
+    p.add_argument('--sr-mixed-dual',action='store_true',help='Optional single-precision compact sample factor, final exact double residual')
     for name,value in (('steps',0),('samples',256),('eval-samples',1024),('chains',16),
                        ('burn',4),('raw-burn',0),('thin',2),('eval-burn',64),('eval-thin',2),
                        ('micro',None),('seed',93011),('threads',1),('max-mib',3072),

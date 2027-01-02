@@ -64,6 +64,12 @@ if [[ -n "${RAW_ORDER_SAMPLES:-}" ]]; then args+=(--raw-order-samples "$RAW_ORDE
 if [[ -n "${RAW_SWEEP_SIZE:-}" ]]; then args+=(--raw-micro "$RAW_SWEEP_SIZE"); fi
 if [[ -n "${RAW_THIN:-}" ]]; then args+=(--raw-thin "$RAW_THIN"); fi
 if [[ -n "${RAW_SR_MIXED_ITERATIONS:-}" ]]; then args+=(--raw-sr-mixed-iterations "$RAW_SR_MIXED_ITERATIONS"); fi
+if [[ "${SR_MIXED_DUAL:-0}" == 1 ]]; then args+=(--sr-mixed-dual); fi
+if [[ -n "${RAW_SR_MIXED_DUAL:-}" ]]; then
+    if [[ "$RAW_SR_MIXED_DUAL" == 1 ]]; then args+=(--raw-sr-mixed-dual)
+    elif [[ "$RAW_SR_MIXED_DUAL" == 0 ]]; then args+=(--no-raw-sr-mixed-dual)
+    else echo 'RAW_SR_MIXED_DUAL must be 0 or 1' >&2; exit 2; fi
+fi
 if [[ -n "${RAW_SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--raw-sr-parameter-row-rank "$RAW_SR_PARAMETER_ROW_RANK"); fi
 if [[ -n "${RAW_OVERLAP_FRACTION:-}" ]]; then args+=(--raw-overlap-fraction "$RAW_OVERLAP_FRACTION"); fi
 if [[ -n "${IRREP_START_TRIALS:-}" ]]; then args+=(--irrep-start-trials "$IRREP_START_TRIALS"); fi

@@ -282,6 +282,95 @@ def sample_cg_direction(design, gradient, sample_force, shift, tol=1e-6,
     raise SampleSRConvergenceError(residual,tol,direction,iteration)
 
 
+
+def mixed_dual_direction(design, gradient, force, shift, tol=1.e-6,
+                         max_mib=None, max_refine=8, progress=None):
+    """Single-precision compact sample Cholesky used for corrections only.
+
+    The accepted direction solves the ORIGINAL double normal equation.
+    Accumulate each D.T delta_y in double precision, avoiding loss due
+    to cancellation of large sample null-space components. Never modify
+    the requested shift or accept a small single-precision residual.
+    """
+    from scipy.linalg.blas import cherk, ssyrk
+    from fullpf_sr import PfDesign, RealTRDesign
+    if not isinstance(design,(PfDesign,RealTRDesign)) or shift<=0:
+        raise ValueError('Mixed direct SR requires compact real derivatives and positive shift')
+    force=np.asarray(force)
+    p=len(gradient);nj=design.j.shape[1]
+    if force.shape!=(len(design),) or not np.isfinite(force).all():
+        raise ValueError('Invalid sample force for mixed direct SR')
+    norm=max(1e-30,np.linalg.norm(gradient))
+    if np.linalg.norm(design.T@force-gradient)/norm>max(1e-12,tol*.01):
+        raise ValueError('Sample force does not reproduce the original gradient')
+    complex_layout=isinstance(design,PfDesign)
+    m=len(design.z) if complex_layout else len(design)
+    # Original compact design, single-precision copy, two Gram buffers,
+    # BLAS/factor scratch and the small Jastrow Woodbury correction.
+    mem=(1.5*design.nbytes+(16 if complex_layout else 8)*m*m+
+         32*m*nj+16*nj*nj+64*p)
+    if max_mib is not None and mem>max_mib*2**20:
+        raise MemoryError('Mixed direct SR exceeds max-mib')
+    start=time.perf_counter()
+    if progress:progress(0,1,'mixed compact sample-space factor')
+    with np.errstate(over='ignore',invalid='ignore'):
+        j=design.j.astype(np.float32)
+        if complex_layout:
+            z=design.z.astype(np.complex64)
+            if not np.isfinite(z).all() or not np.isfinite(j).all():
+                raise FloatingPointError('Nonfinite single-precision SR design')
+            gram=cherk(1.,z.T,trans=2,lower=1)
+            del z
+        else:
+            x=design.x.astype(np.float32)
+            if not np.isfinite(x).all() or not np.isfinite(j).all():
+                raise FloatingPointError('Nonfinite single-precision SR design')
+            gram=ssyrk(1.,x.T,trans=1,lower=1)
+            del x
+            if nj:
+                gram=ssyrk(1.,j.T,beta=1.,c=gram,trans=1,lower=1,overwrite_c=True)
+        gram.flat[::m+1]+=np.float32(shift)
+    if not np.isfinite(gram).all():
+        raise FloatingPointError('Nonfinite mixed direct SR Gram')
+    cf=cho_factor(gram,lower=True,overwrite_a=True,check_finite=False)
+    if complex_layout:
+        def solve(x):
+            return cho_solve(cf,np.asarray(x,dtype=np.complex64).conj(),check_finite=False).conj()
+        if nj:
+            u=solve(j)
+            jc=cho_factor(np.eye(nj,dtype=np.float32)+j.T@u.real,check_finite=False)
+        def apply(v):
+            a,b=np.split(v,2)
+            y=solve(a+1j*b)
+            if nj:y-=u@cho_solve(jc,j.T@y.real,check_finite=False)
+            return np.concatenate((y.real,y.imag)).astype(float)
+    else:
+        def apply(v):
+            return cho_solve(cf,v.astype(np.float32),check_finite=False).astype(float)
+    setup=time.perf_counter()-start
+    y=np.zeros_like(force);direction=np.zeros_like(gradient);residual=force.copy()
+    errors=[]
+    for i in range(max_refine):
+        dy=apply(residual)
+        y+=dy;direction+=design.T@dy
+        error=float(np.linalg.norm(design.T@(design@direction)+shift*direction-gradient)/norm)
+        errors.append(error)
+        if np.isfinite(error) and error<=tol*(1.+1e-3)+1e-12:
+            if progress:progress(1,1,f'mixed direct SR residual={error:.3g}')
+            return direction,dict(sr_solver_used='mixed_dual_refined',sr_cg_space='sample',
+                sr_preconditioner='mixed_compact_cholesky',sr_mixed_dual_used=True,
+                sr_mixed_dual_setup_seconds=setup,sr_mixed_dual_seconds=time.perf_counter()-start,
+                sr_mixed_dual_refinements=len(errors),sr_mixed_dual_error_history=errors,
+                sr_mixed_dual_memory_bound_bytes=int(mem),
+                cg_iterations=0,cg_info=0,cg_solver_info=0,cg_first_info=0,cg_retried=False,
+                cg_relative_residual=error,cg_first_relative_residual=errors[0],
+                sr_fixed_shift_relative_residual=error,sr_regularization_retries=0,
+                sr_shift_effective=shift,sr_shift_requested=shift,sr_relative_shift=0.)
+        if not np.isfinite(error) or error>=1. or (i>0 and error>.95*errors[-2]):
+            break
+        residual=force-(design@direction+shift*y)
+    raise np.linalg.LinAlgError(f'Mixed direct SR residual did not converge: {errors}')
+
 def woodbury_direction(design,gradient,shift,tol=1e-6,progress=None,sample_force=None):
     """Solve (R.T R + shift I)x=g for arbitrary real g, including null parts.
 

@@ -47,6 +47,7 @@ def add_options(p,prefix=''):
             kw['choices']=('off','ab','extended')
         p.add_argument(flag,**kw)
     p.add_argument('--'+prefix+'sr-parameter-row-rank',type=int,default=None,dest='sr_parameter_row_rank')
+    p.add_argument('--'+prefix+'sr-mixed-dual',action=argparse.BooleanOptionalAction,default=None,dest='sr_mixed_dual')
     p.add_argument('--'+prefix+'tr-phase-budget',type=int,choices=(1,2),default=None,dest='tr_phase_budget')
     p.add_argument('--'+prefix+'control-subset-samples',type=int,default=None,dest='control_subset_samples')
     p.add_argument('--'+prefix+'control-subset-sigma',type=float,default=None,dest='control_subset_sigma')
@@ -87,6 +88,10 @@ def resolved(options,inherited=None):
     if not 0<=row_rank<=512:raise ValueError('Parameter row preconditioner rank must be in 0..512')
     if row_rank:a['sr_parameter_row_rank']=row_rank
     else:a.pop('sr_parameter_row_rank',None)
+    mixed_dual=options.get('sr_mixed_dual')
+    if mixed_dual is None:mixed_dual=a.get('sr_mixed_dual',False)
+    if mixed_dual:a['sr_mixed_dual']=True
+    else:a.pop('sr_mixed_dual',None)
     phase_budget=options.get('tr_phase_budget')
     if phase_budget is None:phase_budget=a.get('tr_phase_budget',1)
     if phase_budget not in (1,2):raise ValueError('TR phase budget must be 1 or 2')
@@ -189,6 +194,7 @@ def train_args(a,s,source,out,seed):
             args+=['--'+key.replace('_','-'),a[key]]
     if a.get('sr_parameter_row_rank',0):args+=['--sr-parameter-row-rank',a['sr_parameter_row_rank']]
     if a.get('sr_mixed_iterations',0):args+=['--sr-mixed-iterations',a['sr_mixed_iterations']]
+    if a.get('sr_mixed_dual',False):args+=['--sr-mixed-dual']
     if 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control','energy','--control-subset-samples',a['control_subset_samples'],'--control-subset-sigma',a.get('control_subset_sigma',4.)]
     if a.get('control_subset_progressive',False) and 0<a.get('control_subset_samples',0)<a['samples']:args+=['--control-subset-progressive']
     if a.get('optimal_tr_phase',False) and not s['tr']:args+=['--optimal-tr-phase']

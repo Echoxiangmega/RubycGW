@@ -55,11 +55,12 @@ def namespace(a,level,steps,seed):
                  shift=.05 if a.raw_shift is None else a.raw_shift,
                  global_probability=.05,balanced_probability=0.,control=a.raw_control,
                  probes=0,full_from=0,burn=a.raw_burn_steps)
-        for k in ('micro','thin','sr_mixed_iterations','sr_parameter_row_rank'):
+        for k in ('micro','thin','sr_mixed_iterations','sr_parameter_row_rank','sr_mixed_dual'):
             value=getattr(a,'raw_'+k,None)
             if value is not None:d[k]=value
     if not d.get('sr_mixed_iterations',0):d.pop('sr_mixed_iterations',None)
     if not d.get('sr_parameter_row_rank',0):d.pop('sr_parameter_row_rank',None)
+    if not d.get('sr_mixed_dual',False):d.pop('sr_mixed_dual',None)
     return SimpleNamespace(**d)
 
 
@@ -454,6 +455,7 @@ def main(argv=None):
     parser.add_argument('--order-competition-only',action='store_true',help='Fast exact LC/CO/CDW for projected order stages whose basis is off')
     parser.add_argument('--raw-sr-parameter-row-rank',type=int,help='Raw-only parameter row CG preconditioner rank override')
     parser.add_argument('--raw-sr-mixed-iterations',type=int,help='Raw-only mixed SR iteration override')
+    parser.add_argument('--raw-sr-mixed-dual',action=argparse.BooleanOptionalAction,default=None,help='Raw-only mixed compact sample factor override')
     raw_schedule.add_arguments(parser)
     parser.add_argument('--sector-mode',choices=['all','raw-only','fixed'],default='all',
         help='Default: all physical momenta and little-group irreps; fixed is explicit legacy sector only')

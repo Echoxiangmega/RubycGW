@@ -56,6 +56,7 @@ if [[ "${STAGED_SYMMETRY:-1}" == 1 ]]; then
         --scan-root "${SCAN_ROOT:-$OUT_ROOT}")
     if [[ "${TR:-1}" == 0 ]]; then staged+=(--no-tr); fi
     if [[ "${AUTO_SCAN:-1}" == 0 ]]; then staged+=(--no-auto-scan); fi
+    if [[ "${SR_MIXED_DUAL:-0}" == 1 ]]; then staged+=(--sr-mixed-dual); fi
     if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then staged+=(--global-filter); fi
     if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then staged+=(--local-filter); fi
     if [[ -n "${MICRO:-}" ]]; then staged+=(--micro "$MICRO"); fi
@@ -71,6 +72,7 @@ base=(--threads "$threads" --chains "${CHAINS:-32}" --samples "${SAMPLES:-512}"
       --balanced-probability "${BALANCED:-0.4}" --batch "${BATCH:-16}" --max-mib "${MAX_MIB:-3072}"
       --sr-blas-threads "${SR_BLAS_THREADS:-0}" --sr-precondition-rank "${SR_PRECONDITION_RANK:-64}" --sr-parameter-row-rank "${SR_PARAMETER_ROW_RANK:-0}" --sr-mixed-iterations "${SR_MIXED_ITERATIONS:-0}"
       --momentum "${MOMENTUM:-gamma}")
+if [[ "${SR_MIXED_DUAL:-0}" == 1 ]]; then base+=(--sr-mixed-dual); fi
 if [[ "${GLOBAL_FILTER:-0}" == 1 ]]; then base+=(--global-filter); fi
 if [[ "${LOCAL_FILTER:-0}" == 1 ]]; then base+=(--local-filter); fi
 if [[ "${SKIP_BEFORE:-0}" == 1 ]]; then base+=(--skip-before); fi

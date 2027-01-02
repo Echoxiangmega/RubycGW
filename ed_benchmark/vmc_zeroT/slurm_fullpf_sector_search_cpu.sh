@@ -41,6 +41,7 @@ if [[ "${SCREEN_ONLY:-0}" == 1 ]]; then args+=(--screen-only); fi
 if [[ "${TR:-1}" == 0 ]]; then args+=(--no-tr); fi
 if [[ -n "${SR_SCRATCH_DIR:-}" ]]; then args+=(--sr-scratch-dir "$SR_SCRATCH_DIR"); fi
 if [[ -n "${SR_MIXED_ITERATIONS:-}" ]]; then args+=(--sr-mixed-iterations "$SR_MIXED_ITERATIONS"); fi
+if [[ "${SR_MIXED_DUAL:-0}" == 1 ]]; then args+=(--sr-mixed-dual); fi
 if [[ -n "${SR_PARAMETER_ROW_RANK:-}" ]]; then args+=(--sr-parameter-row-rank "$SR_PARAMETER_ROW_RANK"); fi
 if [[ -n "${ORDER_SWEEP_SIZE:-}" ]]; then args+=(--order-micro "$ORDER_SWEEP_SIZE"); fi
 if [[ -n "${ORDER_THIN:-}" ]]; then args+=(--order-thin "$ORDER_THIN"); fi

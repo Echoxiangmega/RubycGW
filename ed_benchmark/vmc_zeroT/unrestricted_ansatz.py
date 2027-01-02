@@ -712,7 +712,7 @@ def energy_gradient(trial, theta, ev, chunk=64, store_jacobian=False, max_jacobi
 def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                  solver='cg',dual_max_rows=2048,progress=None,sample_force=None,
                  preconditioner='auto',precondition_rank=64,mixed_until=0,mixed_max_mib=None,
-                 parameter_row_rank=0):
+                 parameter_row_rank=0,mixed_dual=False):
     """Solve SR with checked residuals and, on failure, stronger damping.
 
     A fixed absolute shift can disappear numerically when rare near-node
@@ -748,6 +748,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             direction,info=jac.primal_direction(gradient,shift,tol,progress)
             if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
                                        sr_mixed_skip_reason='direct_primal_solver')
+            if mixed_dual:info.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback='direct_primal_solver')
             return direction,info
         except (np.linalg.LinAlgError,FloatingPointError) as error:
             fallback_reason = str(error)
@@ -759,10 +760,20 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
             direction,info=woodbury_direction(design,gradient,shift,tol,progress,sample_force=sample_force)
             if mixed_until:info.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
                                        sr_mixed_skip_reason='direct_woodbury_solver')
+            if mixed_dual:info.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback='direct_woodbury_solver')
             return direction,info
         except (np.linalg.LinAlgError,FloatingPointError) as error:
             fallback_reason = str(error)
             if progress:progress(0,1,'Woodbury accuracy guard: falling back to parameter CG')
+    mixed_dual_fallback = 'not_eligible_for_sample_factor' if mixed_dual else None
+    if mixed_dual and sample_force is not None and rows<p and rows>dual_max_rows:
+        from unrestricted_sr import mixed_dual_direction
+        try:
+            return mixed_dual_direction(jac,gradient,sample_force,shift,tol,mixed_max_mib,
+                                        progress=progress)
+        except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError,TypeError) as error:
+            mixed_dual_fallback=str(error)
+            if progress:progress(0,1,'Mixed direct SR guard: using original checked CG')
     sample_fallback = None
     mixed_retry = None
     sample_initial = None
@@ -792,6 +803,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                 direction,info=sample_cg_direction(design,gradient,sample_force,shift,tol,
                     maxiter,precondition_rank,progress)
             info['sr_woodbury_fallback'] = fallback_reason
+            if mixed_dual:info.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback=mixed_dual_fallback)
             return direction,info
         except (ValueError,np.linalg.LinAlgError,FloatingPointError) as error:
             sample_fallback = str(error)
@@ -814,6 +826,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                 parameter_row_rank,mixed_max_mib,progress,x0=sample_initial,mixed_until=mixed_until)
             info.update(sr_parameter_row_rank_requested=parameter_row_rank,
                         sr_sample_fallback=sample_fallback,sr_woodbury_fallback=fallback_reason)
+            if mixed_dual:info.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback=mixed_dual_fallback)
             return direction,info
         except (ValueError,MemoryError,np.linalg.LinAlgError,FloatingPointError,TypeError) as error:
             row_fallback=str(error)
@@ -878,6 +891,7 @@ def sr_direction(jac, gradient, shift=.05, tol=1e-6, maxiter=100, adaptive=True,
                 info_out.update(sr_mixed_iterations_requested=mixed_until,sr_mixed_iterations_used=0,
                                 sr_mixed_skip_reason='exact_parameter_solver',
                                 sr_mixed_retry_exact=mixed_retry)
+            if mixed_dual:info_out.update(sr_mixed_dual_used=False,sr_mixed_dual_fallback=mixed_dual_fallback)
             return direction,info_out
     raise RuntimeError(f'SR CG failed after adaptive damping: info={info}, '
                        f'relative residual={residual:g}; checkpoint is preserved; '
