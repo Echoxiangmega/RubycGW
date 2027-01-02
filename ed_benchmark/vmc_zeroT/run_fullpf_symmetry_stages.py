@@ -7,6 +7,7 @@ Raw continuation in V is deliberately not overwritten by projected parameters.
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -331,6 +332,12 @@ def run_workflow(raw,out,a):
 
 def scan(root,a):
     if not a['auto_scan']:
+        return
+    # Reporting does not change a trained state. Keep the historical
+    # auto_scan option in the stage identity when resuming older roots;
+    # this runtime-only switch deliberately never enters that identity.
+    if os.environ.get('FULLPF_DEFER_AUTO_SCAN') == '1':
+        print('[PF report] deferred; run the independent analysis once all writers finish',flush=True)
         return
     root=Path(a.get('scan_root') or root).resolve()
     run_cmd('collect_fullpf_symmetry_stages.py',[root,'--x-order',a['x_order'],'--y-order',a['y_order']])
