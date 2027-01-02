@@ -71,3 +71,29 @@ The raw results are in
 Inspect `sr_mixed_dual_used`, `sr_mixed_dual_refinements`,
 `sr_mixed_dual_fallback`, and `sr_fixed_shift_relative_residual` in
 the trace rather than assuming this route was used at every step.
+
+## Projected real-TR follow-up (SR component only)
+
+On the saved `reference_results/fullpf_sector_speed/raw144` LC seed
+(144 sites, Nf=44, V/t=4), with a 0.005 release perturbation,
+q=(0,1/2), actual gauge-compensated sg_B1 little-group irrep and
+TR, 96 images, 8192 samples, 32 chains, micro=120, balanced=0.4,
+the same actual pool contained 4584 unique configurations. The
+matched **real-TR** SR solve was 4.37 s median exact sample CG
+versus 2.68 s mixed-direct (1.63x); both used shift 0.05, with
+original parameter residuals 7.28e-7 and 4.18e-7 respectively.
+The difference in direction L2 norm was 7.16e-6.
+
+The measured sampler and exact energy/gradient themselves took
+16.53+52.55 s, so this is not a 1.63x full projected iteration.
+It demonstrates the real-TR factor route in addition to the raw
+complex-layout test. A smaller 4096-sample pool from a different
+initial state had only 1171 unique configurations and retained the
+original small exact Woodbury solver, as intended.
+
+```bash
+python -u ed_benchmark/vmc_zeroT/benchmark_pf_projected_mixed_dual.py \
+    --output results/benchmark_projected_ref_dual.json --samples 8192
+```
+The raw fixed-pool comparison is in
+`reference_results/pf_mixed_dual_20270102/144_projected_ref_8192.json`.
