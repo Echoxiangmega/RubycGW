@@ -1,0 +1,30 @@
+[
+  {
+    "mode": "full",
+    "wall": 7.639287052003056,
+    "core_files": 3,
+    "trajectory_plots": 8,
+    "equal": true
+  },
+  {
+    "mode": "quick",
+    "wall": 5.218949033998797,
+    "core_files": 3,
+    "trajectory_plots": 8,
+    "equal": true
+  },
+  {
+    "mode": "quick",
+    "wall": 5.355542934998084,
+    "core_files": 3,
+    "trajectory_plots": 8,
+    "equal": true
+  },
+  {
+    "mode": "full",
+    "wall": 7.94002010999975,
+    "core_files": 3,
+    "trajectory_plots": 8,
+    "equal": true
+  }
+]
